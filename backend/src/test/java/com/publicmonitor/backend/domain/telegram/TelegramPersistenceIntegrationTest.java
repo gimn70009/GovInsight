@@ -106,6 +106,7 @@ class TelegramPersistenceIntegrationTest {
     }
 
     @Test void 동시에_같은_실패를_재전송해도_한번만_보낸다() throws Exception {
+        recipients(person("123", true));
         Long id = report("COMPLETED", LocalDate.of(2025, 2, 2));
         Long targetId = failedTarget(id);
         var sending = new CountDownLatch(1); var release = new CountDownLatch(1);
@@ -146,6 +147,7 @@ class TelegramPersistenceIntegrationTest {
     }
 
     @Test void 재전송_실패도_커밋되고_삭제된_수신자는_거절한다() {
+        recipients(person("123", true));
         Long id = report("COMPLETED", LocalDate.of(2025, 4, 2));
         Long targetId = failedTarget(id);
         when(client.send(anyString(), anyString())).thenThrow(new TelegramClientException("권한 없음", null));
@@ -166,6 +168,15 @@ class TelegramPersistenceIntegrationTest {
         assertThat(queries.detail(oldSent).report().status()).isEqualTo(TelegramDeliveryStatus.SENT);
         delivery.deliver(queries.detail(oldSent).report().runId()); verifyNoInteractions(client);
         assertThatThrownBy(() -> queries.list(0, 10, LocalDate.of(2025, 6, 2), LocalDate.of(2025, 5, 2), null)).hasMessageContaining("시작 날짜");
+    }
+
+    @Test void 서버의_기본_채팅_ID만으로는_자동_발송하지_않는다() {
+        assertThat(settingsService.find().recipients()).isEmpty();
+        Long id = report("COMPLETED", LocalDate.of(2025, 6, 1));
+        delivery.deliver(queries.detail(id).report().runId());
+        assertThat(queries.detail(id).deliveries()).isEmpty();
+        assertThat(settings.count()).isZero();
+        verifyNoInteractions(client);
     }
 
     @Test void 전체_발송_중지에서는_자동_대상도_만들지_않는다() {

@@ -138,7 +138,7 @@ if (!(Test-Path src/main/resources/application.properties)) {
 <details>
 <summary>선택 기능: Telegram 설정</summary>
 
-서버에 `TELEGRAM_BOT_TOKEN`을 설정하고 `/reports` 화면에서 수신자와 발송 여부를 관리합니다. 최초 저장 전에는 `TELEGRAM_ENABLED`·`TELEGRAM_CHAT_ID` 기본 설정을 사용합니다.
+서버에 `TELEGRAM_BOT_TOKEN`을 설정하고 `/reports` 화면에서 수신자와 발송 여부를 관리합니다. 최초 저장 전 발송 여부는 `TELEGRAM_ENABLED`를 따르며, 수신자는 빈 목록으로 시작합니다. `TELEGRAM_CHAT_ID`·`TELEGRAM_RECIPIENT_NAME`으로 수신자를 자동 등록하지 않습니다. 기존에 저장한 수신자는 유지되며 화면에서 삭제할 수 있습니다.
 
 개인 채팅의 `/start`에 채팅 ID를 답장하려면 `TELEGRAM_COMMANDS_ENABLED=true`로 설정합니다. 봇당 서버 한 대에서만 켜며 다른 `getUpdates` 수신기나 웹훅과 함께 사용하지 않습니다. 받은 ID를 관리 화면에 등록해야 보고서 수신자가 됩니다.
 

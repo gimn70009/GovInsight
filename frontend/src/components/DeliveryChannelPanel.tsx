@@ -1,5 +1,5 @@
-import { useId, type ReactNode } from 'react'
-import { Clock3, Pencil, Plus, Send, Settings2, Trash2 } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Send, Settings2, Trash2 } from 'lucide-react'
 import './DeliveryChannelPanel.css'
 
 export function ChannelAutomation({ channel, enabled, busy, setupHint, onToggle, onSettings }: {
@@ -18,16 +18,30 @@ export function ChannelAutomation({ channel, enabled, busy, setupHint, onToggle,
   </section>
 }
 
-export function ChannelRecipients({ count, selected, busy, onAdd, children }: {
-  count: number; selected: number; busy: boolean; onAdd: () => void; children: ReactNode
+const RECIPIENTS_PER_PAGE = 5
+
+export function ChannelRecipients({ rows, selected, busy, onAdd, children }: {
+  rows: ReactNode[]; selected: number; busy: boolean; onAdd: () => void; children: ReactNode
 }) {
-  return <section className="channel-recipients" aria-label="받는 사람 관리">
+  const count = rows.length
+  const [page, setPage] = useState(0)
+  const totalPages = Math.max(1, Math.ceil(count / RECIPIENTS_PER_PAGE))
+  if (page >= totalPages) setPage(totalPages - 1)
+  const start = page * RECIPIENTS_PER_PAGE
+  return <div className="channel-recipient-group"><section className="channel-recipients" aria-label="받는 사람 관리">
     <header className="channel-recipient-header"><div><h2>받는 사람 <span className="channel-count">{count}</span></h2>
       <p>체크한 사람에게만 보냅니다.<span>{selected}명 선택</span></p></div>
       <button type="button" className="button button--primary" disabled={busy || count >= 20} onClick={onAdd}><Plus size={16} />수신자 추가</button>
     </header>
-    <div className="channel-recipient-list">{children}</div>
+    <div className="channel-recipient-list">{children}{rows.slice(start, start + RECIPIENTS_PER_PAGE)}</div>
   </section>
+    {totalPages > 1 && <nav className="channel-recipient-pagination" aria-label="수신자 페이지">
+      <div className="channel-recipient-controls">
+        <button type="button" aria-label="이전 수신자 페이지" disabled={busy || page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+        <button type="button" aria-label="다음 수신자 페이지" disabled={busy || page + 1 === totalPages} onClick={() => setPage(page + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
+      </div>
+    </nav>}
+  </div>
 }
 
 export function ChannelRecipient({ name, address, enabled, busy, icon, feedback, extraAction, onToggle, onTest, onEdit, onDelete }: {

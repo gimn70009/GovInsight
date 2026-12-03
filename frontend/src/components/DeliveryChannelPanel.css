@@ -34,6 +34,13 @@
 .channel-setup-guide .telegram-help-steps { grid-template-columns:1fr; }
 .channel-setup-guide .telegram-help-note { color:#53657b; font-size:12px; line-height:1.8; }
 .channel-registration-hint { font-size:12px; color:#60738d; line-height:1.8; }
+.channel-recipient-group { display:grid; gap:12px; }
+.channel-recipient-pagination { display:flex; justify-content:flex-end; }
+.channel-recipient-controls { display:flex; gap:8px; }
+.channel-recipient-controls button { display:grid; place-items:center; width:40px; height:40px; padding:0; border:1px solid #ccd9ea; border-radius:8px; background:#fff; color:#526b8b; transition:background .15s,color .15s; }
+.channel-recipient-controls button:hover:not(:disabled) { background:#edf4ff; color:#2165c4; }
+.channel-recipient-controls button:focus-visible { outline:3px solid #7daff2; outline-offset:2px; }
+.channel-recipient-controls button:disabled { color:#afbdce; border-color:#dbe4ef; background:#f8fbff; cursor:not-allowed; }
 @media(max-width:760px) {
  .channel-panel { gap:12px; padding:14px 0 16px; }
  .channel-automation { padding:17px 15px; flex-wrap:wrap; gap:14px; }
