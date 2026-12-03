@@ -35,6 +35,10 @@ public class TelegramDelivery extends BaseEntity {
     private LocalDateTime sentAt;
     @Column(name = "message_id")
     private Long messageId;
+    @Column(name = "sent_part_count", nullable = false, columnDefinition = "NUMBER(10) DEFAULT 0")
+    private int sentPartCount;
+    @Column(name = "format_version", nullable = false, columnDefinition = "NUMBER(10) DEFAULT 0")
+    private int formatVersion;
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
@@ -46,6 +50,11 @@ public class TelegramDelivery extends BaseEntity {
         return delivery;
     }
     public void begin(LocalDateTime at) { attemptCount++; attemptedAt = at; errorMessage = null; }
+    public void partSent(long messageId) { this.messageId = messageId; sentPartCount++; }
+    public void prepareFormatting() {
+        // Retain old boundaries when resuming messages sent before decorated formatting existed.
+        if (sentPartCount == 0) formatVersion = 1;
+    }
     public void complete(long messageId, LocalDateTime at) {
         this.messageId = messageId; sentAt = at; status = TelegramDeliveryState.SENT; errorMessage = null;
     }

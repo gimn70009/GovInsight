@@ -1,75 +1,76 @@
 package com.publicmonitor.backend.domain.report;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class ReportTelegramTemplateTest {
-    private String card(String title, String summary, String url) {
-        return "▸ " + title + "\n기관: 기관\n요약: " + summary
-                + "\n• 제출·의견 기한: 2026년 10월 31일 24:00까지"
-                + "\n원문: [게시글 보기](" + url + ")";
+    @Test void decoratesNoticeBoundariesAndKeySectionsWithoutChangingEmailContent() {
+        String email = "보고서\n신규 2건\n\n공고 01 · 기회점수 80점 · 신규\n공공기관: 기관\n"
+                + "사업 유형: 기술개발\n사업 담당기관: 주관 · 기관\n사업명: 공고 A\n지원규모: 5억 원\n사업 설명: 설명 & <태그>\n"
+                + "제출기한: 2026년 12월 31일\n\n종합 검토: 검토 의견\n우선 확인사항:\n1. 요건 확인\n2. 서류 준비\n"
+                + "준비 일정: 7일\n공고 원문: https://example.org/?a=1&b=2\n"
+                + "\n공고 02 · 기회점수 미산정 · 변경\n사업명: 공고 B\n";
+        String telegram = String.join("", ReportTelegramTemplate.render(email, 1));
+        assertThat(telegram).contains("━━━━━━━━━━━━━━\n📌 공고 01", "━━━━━━━━━━━━━━\n📌 공고 02",
+                "📅 제출기한:", "🔎 종합 검토:", "✅ 우선 확인사항:", "🗓️ 준비 일정:", "🔗 공고 원문:");
+        String undecorated = telegram.replace("━━━━━━━━━━━━━━\n📌 ", "")
+                .replace("📅 제출기한:", "제출기한:").replace("🔎 종합 검토:", "종합 검토:")
+                .replace("✅ 우선 확인사항:", "우선 확인사항:").replace("🗓️ 준비 일정:", "준비 일정:")
+                .replace("🔗 공고 원문:", "공고 원문:");
+        assertThat(undecorated).isEqualTo(email);
+        assertThat(email).doesNotContain("📌", "━━━━━━━━━━━━━━");
+        assertThat(ReportTelegramTemplate.render(email, 0)).isEqualTo(ReportTelegramTemplate.split(email));
     }
 
-    @Test void shortReportsKeepEverySummarySentence() {
-        String body = card("공고", "첫 문장입니다. 두 번째 문장입니다.", "https://example.org/notice");
-        assertThat(ReportTelegramTemplate.render("보고서", body)).isEqualTo("보고서\n\n" + body);
+    @Test void decorationCountsTowardMessageLimitAndDoesNotRemoveAnyNotice() {
+        String email = ("공고 01 · 기회점수 80점 · 신규\n사업 설명: " + "설명😀".repeat(500)
+                + "\n제출기한: 미정\n종합 검토: 검토\n우선 확인사항:\n1. 확인\n준비 일정: 7일\n공고 원문: https://example.org\n\n").repeat(8);
+        var messages = ReportTelegramTemplate.render(email, 1);
+        assertThat(messages).hasSizeGreaterThan(1);
+        assertThat(messages).allSatisfy(part -> {
+            assertThat(part.length()).isLessThanOrEqualTo(4096);
+            assertThat(Character.isLowSurrogate(part.charAt(0))).isFalse();
+            assertThat(Character.isHighSurrogate(part.charAt(part.length() - 1))).isFalse();
+        });
+        assertThat(String.join("", messages).split("📌 공고", -1)).hasSize(9);
     }
 
-    @Test void newScheduleLabelsRemainSeparateThroughTelegramFormatting() {
-        String body = "▸ 공고\n• 공고일: 2026년 10월 6일\n• 관련 일정: 설명회 2026년 10월 20일\n"
-                + "• 제출·의견 기한: 원문 확인 필요";
-        String html = ReportBodyFormatter.telegramHtml(ReportTelegramTemplate.render("보고서", body));
-        assertThat(html).contains("<b>• 공고일:</b> 2026년 10월 6일", "<b>• 관련 일정:</b> 설명회 2026년 10월 20일",
-                "<b>• 제출·의견 기한:</b> 원문 확인 필요");
+    @Test void shortTextIsSentUnchanged() {
+        String body = "사업명: 공고\n지원규모: 5억 원\n종합 검토: 내용 & <태그> [원문](https://example.org)";
+        assertThat(ReportTelegramTemplate.split(body)).containsExactly(body);
     }
 
-    @Test void longSummariesUseChannelSpecificDisplayAndKeepActionFields() {
-        String summary = "지원 조건을 안내합니다. ".repeat(400);
-        String body = "신규 1건\n\n" + card("공고", summary, "https://example.org/notice?q=1&x=2");
-        String telegram = ReportTelegramTemplate.render("보고서", body);
-        assertThat(telegram).contains("요약 전문은 게시글 상세", "2026년 10월 31일 24:00까지",
-                "[게시글 보기](https://example.org/notice?q=1&x=2)");
-        assertThat(ReportBodyFormatter.displayLength(telegram)).isLessThanOrEqualTo(4096);
-        String email = ReportEmailTemplate.render("보고서", body);
-        String visibleSummary = java.util.regex.Pattern.compile(
-                "<p data-report-summary-item[^>]*>(.*?)</p>").matcher(email).results()
-                .map(match -> match.group(1)).collect(java.util.stream.Collectors.joining(" "));
-        assertThat(visibleSummary).isEqualTo("지원 조건을 안내합니다. 지원 조건을 안내합니다.");
-        assertThat(body).contains(summary);
+    @Test void longTextRetainsAllNoticesFieldsLinksAndWhitespace() {
+        String body = "보고서\n" + ("공고 · 기회점수 80점\n사업 설명: " + "설명".repeat(600)
+                + "\n종합 검토: 참여 가능\n우선 확인사항: 인증 필요\n준비 일정: 7일\n공고 원문: https://example.org/?a=1&b=2\n\n").repeat(20);
+        var parts = ReportTelegramTemplate.split(body);
+        assertThat(parts).hasSizeGreaterThan(1);
+        assertThat(String.join("", parts)).isEqualTo(body);
+        assertThat(parts).allSatisfy(part -> assertThat(part.length()).isBetween(1, 4096));
     }
 
-    @Test void longReportsKeepBusinessFactsWhenProjectingTheirSummary() {
-        String metadata = "\n공고 성격: 사업 기회\n사업 유형: R&D·기술개발\n사업 방식: 연구개발비 지원";
-        String facts = "\n• 금액·규모: 과제당 연 최대 5억 원, 최대 3년\n  ↳ 자부담 25% 이상"
-                + "\n• 참여 역할: 국내 주관기관\n• 제출 주체·대상: 기업부설연구소 보유 필수"
-                + "\n  ↳ 대기업 단독 신청 불가";
-        String body = "신규 1건\n\n" + card("공고", "지원 조건을 안내합니다. ".repeat(400),
-                "https://example.org/notice?q=1&x=2")
-                .replace("\n요약:", metadata + "\n요약:")
-                .replace("\n원문:", facts + "\n원문:");
-        String telegram = ReportTelegramTemplate.render("보고서", body);
-        assertThat(telegram).contains(metadata, facts, "요약 전문은 게시글 상세",
-                "[게시글 보기](https://example.org/notice?q=1&x=2)");
-        assertThat(ReportBodyFormatter.displayLength(telegram)).isLessThanOrEqualTo(4096);
-        assertThat(body).doesNotContain("요약 전문은 게시글 상세");
+    @Test void boundaryAndSurrogatePairsRemainIntact() {
+        for (String body : java.util.List.of("가".repeat(4096), "가".repeat(4097), "가".repeat(4095) + "😀끝", "😀".repeat(5000))) {
+            var parts = ReportTelegramTemplate.split(body);
+            assertThat(String.join("", parts)).isEqualTo(body);
+            assertThat(parts).allSatisfy(part -> {
+                assertThat(part.length()).isLessThanOrEqualTo(4096);
+                assertThat(Character.isLowSurrogate(part.charAt(0))).isFalse();
+                assertThat(Character.isHighSurrogate(part.charAt(part.length() - 1))).isFalse();
+            });
+        }
     }
 
-    @Test void wholeCardsAreOmittedWithoutSplittingLongUrlsOrSurrogates() {
-        String url = "https://example.org/notice?key=" + "x".repeat(1800);
-        String body = "신규 100건\n\n" + (card("😀공고", "요약입니다.", url) + "\n\n").repeat(100);
-        String telegram = ReportTelegramTemplate.render("긴 제목😀".repeat(40), body);
-        assertThat(telegram).contains("그 외", "](https://example.org/notice?key=" + "x".repeat(1800) + ")");
-        assertThat(ReportBodyFormatter.displayLength(telegram)).isLessThanOrEqualTo(4096);
-        assertThat(telegram).doesNotContain("�");
+    @Test void linkLinesThatFitOneMessageAreNotCutInTheMiddle() {
+        String url = "공고 원문: https://example.org/?key=" + "a".repeat(3000);
+        String body = "사업 설명: " + "나".repeat(1500) + "\n" + url + "\n";
+        var parts = ReportTelegramTemplate.split(body);
+        assertThat(String.join("", parts)).isEqualTo(body);
+        assertThat(parts).anySatisfy(part -> assertThat(part).contains(url));
     }
 
-    @Test void longLinkAddressesDoNotConsumeVisibleMessageBudget() {
-        String body = card("공고", "완전한 요약입니다.", "https://example.org/?x=" + "a".repeat(6000));
-        assertThat(ReportTelegramTemplate.render("보고서", body)).isEqualTo("보고서\n\n" + body);
-    }
-
-    @Test void oversizedUnstructuredLegacyReportsStaySubjectToExistingRejection() {
-        String body = "본문".repeat(3000);
-        assertThat(ReportTelegramTemplate.render("보고서", body)).isEqualTo("보고서\n\n" + body);
+    @Test void emptyContentIsNotSent() {
+        assertThatIllegalArgumentException().isThrownBy(() -> ReportTelegramTemplate.split("  "));
+        assertThatIllegalArgumentException().isThrownBy(() -> ReportTelegramTemplate.split(null));
     }
 }

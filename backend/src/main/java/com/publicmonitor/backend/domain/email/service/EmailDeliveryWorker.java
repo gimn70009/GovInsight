@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 
 import com.publicmonitor.backend.domain.report.service.ReportDeliveryAttemptService;
+import com.publicmonitor.backend.domain.report.service.ReportDeliveryContentService;
 @Lazy @Service @RequiredArgsConstructor
 public class EmailDeliveryWorker {
     private final EmailDeliveryRepository deliveries;
@@ -20,7 +21,7 @@ public class EmailDeliveryWorker {
     private final EmailProperties properties;
     private final Clock clock;
     private final ReportDeliveryAttemptService attempts;
-    private final EmailReportContentService contentService;
+    private final ReportDeliveryContentService contentService;
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void sendPending(Long id) {
         if (!attempts.claimEmail(id)) return;
@@ -62,7 +63,7 @@ public class EmailDeliveryWorker {
         }
         var report = d.getReport();
         try {
-            var content = contentService.build(report);
+            var content = contentService.getOrCreate(report.getId());
             client.sendReport(d.getAddress(), report.getTitle(), content);
             d.complete(now());
         }

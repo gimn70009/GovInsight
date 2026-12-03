@@ -33,7 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     "app.local-admin.enabled=false", "app.monitoring.schedule.enabled=false", "spring.jpa.show-sql=false"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({com.publicmonitor.backend.domain.report.service.ReportDeliveryAttemptService.class, JpaAuditingConfig.class, TelegramReportDeliveryService.class, TelegramDeliveryWorker.class,
+@Import({com.publicmonitor.backend.domain.report.service.ReportDeliveryContentService.class, com.publicmonitor.backend.domain.report.service.ReportDeliveryAttemptService.class, JpaAuditingConfig.class, TelegramReportDeliveryService.class, TelegramDeliveryWorker.class,
         TelegramDeliveryPreparationService.class, TelegramSettingsService.class, TelegramReportQueryService.class,
         TelegramPersistenceIntegrationTest.Config.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -47,6 +47,7 @@ class TelegramPersistenceIntegrationTest {
     @Autowired TelegramReportDeliveryService delivery;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean TelegramClient client;
+    @MockitoBean com.publicmonitor.backend.domain.email.service.EmailReportContentService contentBuilder;
     @TestConfiguration static class Config {
         @Bean Clock clock() { return Clock.systemUTC(); }
         @Bean TelegramProperties properties() { return new TelegramProperties(true, "test-token", "123", Duration.ofSeconds(1), Duration.ofSeconds(1), ""); }
@@ -56,7 +57,11 @@ class TelegramPersistenceIntegrationTest {
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
             deliveries.deleteAllInBatch(); reports.deleteAllInBatch(); settings.deleteAll(); em.flush();
         });
-        reset(client);
+        reset(client, contentBuilder);
+        when(contentBuilder.build(any())).thenAnswer(invocation -> {
+            MonitoringReport report = invocation.getArgument(0);
+            return new com.publicmonitor.backend.domain.email.EmailMessageContent(report.getTitle() + "\n\n" + report.getSummary(), "<p>메일 본문</p>");
+        });
     }
     void recipients(TelegramRecipientRequest... recipients) {
         var current = settingsService.find();
@@ -83,8 +88,8 @@ class TelegramPersistenceIntegrationTest {
     @Test void 일부_실패를_격리하고_실패자만_재전송하며_이력_대상을_보존한다() {
         recipients(person("123", true), person("456", true), person("789", false));
         Long id = report("COMPLETED", LocalDate.of(2025, 1, 2));
-        when(client.send(eq("123"), anyString())).thenThrow(new TelegramClientException("차단됨", null));
-        when(client.send(eq("456"), anyString())).thenReturn(100L);
+        when(client.sendPlainText(eq("123"), anyString())).thenThrow(new TelegramClientException("차단됨", null));
+        when(client.sendPlainText(eq("456"), anyString())).thenReturn(100L);
         delivery.deliver(queries.detail(id).report().runId());
         var detail = queries.detail(id);
         assertThat(detail.report().status()).isEqualTo(TelegramDeliveryStatus.PARTIAL);
@@ -93,14 +98,14 @@ class TelegramPersistenceIntegrationTest {
         assertThat(queries.list(0, 10, LocalDate.of(2025, 1, 2), LocalDate.of(2025, 1, 2), TelegramDeliveryStatus.PARTIAL).totalElements()).isEqualTo(1);
         assertThat(queries.list(0, 10, null, null, TelegramDeliveryStatus.FAILED).totalElements()).isZero();
         var failed = detail.deliveries().stream().filter(d -> d.status() == TelegramDeliveryState.FAILED).findFirst().orElseThrow();
-        when(client.send(eq("123"), anyString())).thenReturn(101L);
+        when(client.sendPlainText(eq("123"), anyString())).thenReturn(101L);
         recipients(new TelegramRecipientRequest("123", "새 이름", true), person("456", true), person("999", true));
         assertThat(delivery.retry(failed.deliveryId(), new TelegramRetryRequest("123", 1)).status()).isEqualTo(TelegramDeliveryState.SENT);
         delivery.deliver(detail.report().runId());
-        verify(client, times(2)).send("123", "테스트 보고서\n\n저장된 본문");
-        verify(client, times(1)).send(eq("456"), anyString());
-        verify(client, never()).send(eq("789"), anyString());
-        verify(client, never()).send(eq("999"), anyString());
+        verify(client, times(2)).sendPlainText("123", "테스트 보고서\n\n저장된 본문");
+        verify(client, times(1)).sendPlainText(eq("456"), anyString());
+        verify(client, never()).sendPlainText(eq("789"), anyString());
+        verify(client, never()).sendPlainText(eq("999"), anyString());
         assertThat(queries.detail(id).report().status()).isEqualTo(TelegramDeliveryStatus.SENT);
         assertThat(queries.detail(id).deliveries()).extracting(TelegramRecipientDeliveryResponse::name).contains("이름 123");
     }
@@ -110,7 +115,7 @@ class TelegramPersistenceIntegrationTest {
         Long id = report("COMPLETED", LocalDate.of(2025, 2, 2));
         Long targetId = failedTarget(id);
         var sending = new CountDownLatch(1); var release = new CountDownLatch(1);
-        when(client.send(anyString(), anyString())).thenAnswer(invocation -> {
+        when(client.sendPlainText(anyString(), anyString())).thenAnswer(invocation -> {
             sending.countDown(); assertThat(release.await(5, TimeUnit.SECONDS)).isTrue(); return 77L;
         });
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -121,7 +126,7 @@ class TelegramPersistenceIntegrationTest {
             assertThat(first.get(10, TimeUnit.SECONDS).status()).isEqualTo(TelegramDeliveryState.SENT);
             assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(com.publicmonitor.backend.domain.telegram.exception.TelegramException.class);
         } finally { release.countDown(); }
-        verify(client, times(1)).send(anyString(), anyString());
+        verify(client, times(1)).sendPlainText(anyString(), anyString());
         assertThat(queries.detail(id).deliveries().getFirst().attemptCount()).isEqualTo(2);
     }
 
@@ -131,7 +136,7 @@ class TelegramPersistenceIntegrationTest {
         Long runId = queries.detail(id).report().runId();
         var arrived = new CountDownLatch(2);
         var active = new AtomicInteger(); var maxActive = new AtomicInteger();
-        when(client.send(anyString(), anyString())).thenAnswer(invocation -> {
+        when(client.sendPlainText(anyString(), anyString())).thenAnswer(invocation -> {
             int n = active.incrementAndGet(); maxActive.accumulateAndGet(n, Math::max); arrived.countDown();
             try { assertThat(arrived.await(5, TimeUnit.SECONDS)).isTrue(); return 88L; }
             finally { active.decrementAndGet(); }
@@ -142,7 +147,7 @@ class TelegramPersistenceIntegrationTest {
             first.get(15, TimeUnit.SECONDS); second.get(15, TimeUnit.SECONDS);
         }
         assertThat(maxActive.get()).isBetween(2, 3);
-        verify(client, times(1)).send(eq("123"), anyString()); verify(client, times(1)).send(eq("456"), anyString());
+        verify(client, times(1)).sendPlainText(eq("123"), anyString()); verify(client, times(1)).sendPlainText(eq("456"), anyString());
         assertThat(queries.detail(id).report().sentCount()).isEqualTo(2);
     }
 
@@ -150,12 +155,12 @@ class TelegramPersistenceIntegrationTest {
         recipients(person("123", true));
         Long id = report("COMPLETED", LocalDate.of(2025, 4, 2));
         Long targetId = failedTarget(id);
-        when(client.send(anyString(), anyString())).thenThrow(new TelegramClientException("권한 없음", null));
+        when(client.sendPlainText(anyString(), anyString())).thenThrow(new TelegramClientException("권한 없음", null));
         assertThat(delivery.retry(targetId, new TelegramRetryRequest("123", 1)).status()).isEqualTo(TelegramDeliveryState.FAILED);
         assertThat(queries.detail(id).deliveries().getFirst().attemptCount()).isEqualTo(2);
         recipients(person("456", true));
         assertThatThrownBy(() -> delivery.retry(targetId, new TelegramRetryRequest("123", 2))).hasMessageContaining("수신 대상");
-        verify(client, times(1)).send(anyString(), anyString());
+        verify(client, times(1)).sendPlainText(anyString(), anyString());
     }
 
     @Test void 기존_수신자_미기록_이력과_날짜_페이징을_보존한다() {
@@ -179,6 +184,26 @@ class TelegramPersistenceIntegrationTest {
         verifyNoInteractions(client);
     }
 
+    @Test void 분할_발송_진행을_저장하고_재전송시_성공한_부분을_반복하지_않는다() {
+        recipients(person("123", true));
+        String first = "가".repeat(4096);
+        doReturn(new com.publicmonitor.backend.domain.email.EmailMessageContent(first + "나머지 본문", "<p>메일 본문</p>")).when(contentBuilder).build(any());
+        when(client.sendPlainText(eq("123"), anyString())).thenReturn(100L)
+                .thenThrow(new TelegramClientException("발송 실패", 429)).thenReturn(101L);
+        Long id = report("COMPLETED", LocalDate.of(2025, 6, 1));
+        delivery.deliver(queries.detail(id).report().runId());
+        var saved = deliveries.findByReportIdOrderById(id).getFirst();
+        assertThat(saved.getSentPartCount()).isEqualTo(1);
+        assertThat(saved.getFormatVersion()).isEqualTo(1);
+        assertThat(saved.getStatus()).isEqualTo(TelegramDeliveryState.FAILED);
+        delivery.retry(saved.getId(), new TelegramRetryRequest("123", 1));
+        assertThat(deliveries.findByReportIdOrderById(id).getFirst().getSentPartCount()).isEqualTo(2);
+        verify(client, times(1)).sendPlainText("123", first);
+        verify(client, times(2)).sendPlainText("123", "나머지 본문");
+        verify(contentBuilder, times(1)).build(any());
+        assertThat(queries.detail(id).report().status()).isEqualTo(TelegramDeliveryStatus.SENT);
+    }
+
     @Test void 전체_발송_중지에서는_자동_대상도_만들지_않는다() {
         settingsService.update(new UpdateTelegramSettingsRequest(null, false, List.of(person("123", true))));
         Long id = report("COMPLETED", LocalDate.of(2025, 6, 2));
@@ -196,11 +221,11 @@ class TelegramPersistenceIntegrationTest {
         verifyNoInteractions(client);
         settingsService.update(new UpdateTelegramSettingsRequest(off.version(), true,
                 List.of(person("123", true), person("456", false))));
-        when(client.send(eq("123"), anyString())).thenReturn(1234L);
+        when(client.sendPlainText(eq("123"), anyString())).thenReturn(1234L);
         Long nextReport = report("COMPLETED", LocalDate.of(2025, 7, 3));
         delivery.deliver(queries.detail(nextReport).report().runId());
-        verify(client, times(1)).send(eq("123"), anyString());
-        verify(client, never()).send(eq("456"), anyString());
+        verify(client, times(1)).sendPlainText(eq("123"), anyString());
+        verify(client, never()).sendPlainText(eq("456"), anyString());
         assertThat(queries.detail(nextReport).report().status()).isEqualTo(TelegramDeliveryStatus.SENT);
     }
 

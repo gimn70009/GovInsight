@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     "app.local-admin.enabled=false", "app.monitoring.schedule.enabled=false", "spring.jpa.show-sql=false"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({com.publicmonitor.backend.domain.report.service.ReportDeliveryAttemptService.class, JpaAuditingConfig.class, EmailReportDeliveryService.class, EmailDeliveryWorker.class,
+@Import({com.publicmonitor.backend.domain.report.service.ReportDeliveryContentService.class, com.publicmonitor.backend.domain.report.service.ReportDeliveryAttemptService.class, JpaAuditingConfig.class, EmailReportDeliveryService.class, EmailDeliveryWorker.class,
     EmailDeliveryPreparationService.class, EmailSettingsService.class, ReportDeliveryQueryService.class, EmailPersistenceIntegrationTest.Config.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class EmailPersistenceIntegrationTest {
@@ -49,6 +49,7 @@ class EmailPersistenceIntegrationTest {
     @Autowired EmailDeliveryPreparationService preparation;
     @Autowired EmailDeliveryWorker worker;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired com.publicmonitor.backend.domain.report.service.ReportDeliveryContentService sharedContent;
     @MockitoBean EmailClient client;
     @MockitoBean EmailReportContentService contentService;
     private static final EmailMessageContent CONTENT = new EmailMessageContent("사업명: 요약 표", "<table><tr><td>요약 표</td></tr></table>");
@@ -71,6 +72,47 @@ class EmailPersistenceIntegrationTest {
             var run = MonitoringRun.create(MonitoringTriggerType.MANUAL, 1, LocalDateTime.now()); em.persist(run);
             var report = MonitoringReport.pending(run); report.complete("테스트 보고서", "저장된 본문", LocalDateTime.now()); em.persist(report); em.flush(); return report.getId();
         });
+    }
+    @Test void channelsAndRecipientsReuseOnePersistedContentEvenAfterBuilderChanges() {
+        recipients(person("a@example.com", true), person("b@example.com", true));
+        Long id = report();
+        var telegramText = String.join("", com.publicmonitor.backend.domain.report.ReportTelegramTemplate.split(sharedContent.getOrCreate(id).plainText()));
+        when(contentService.build(any())).thenReturn(new EmailMessageContent("새로 바뀐 분석", "<p>새 분석</p>"));
+        service.deliver(query.detail(id).report().runId());
+        verify(client).sendReport("a@example.com", "테스트 보고서", CONTENT);
+        verify(client).sendReport("b@example.com", "테스트 보고서", CONTENT);
+        assertThat(telegramText).isEqualTo(CONTENT.plainText());
+        assertThat(sharedContent.getOrCreate(id)).isEqualTo(CONTENT);
+        var saved = reports.findById(id).orElseThrow();
+        assertThat(saved.getDeliveryText()).isEqualTo(CONTENT.plainText());
+        assertThat(saved.getDeliveryHtml()).isEqualTo(CONTENT.html());
+        verify(contentService, times(1)).build(any());
+    }
+
+    @Test void concurrentFirstReadsBuildContentOnlyOnce() throws Exception {
+        Long id = report();
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> { start.await(); return sharedContent.getOrCreate(id); });
+            var second = executor.submit(() -> { start.await(); return sharedContent.getOrCreate(id); });
+            start.countDown();
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(CONTENT);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(CONTENT);
+        }
+        verify(contentService, times(1)).build(any());
+    }
+
+    @Test void failedContentBuildDoesNotPersistAPartialSnapshotOrSendEmail() {
+        recipients(person("a@example.com", true));
+        Long id = report();
+        when(contentService.build(any())).thenThrow(new IllegalStateException("테스트 생성 실패"));
+        assertThatThrownBy(() -> sharedContent.getOrCreate(id)).isInstanceOf(IllegalStateException.class);
+        var saved = reports.findById(id).orElseThrow();
+        assertThat(saved.getDeliveryText()).isNull();
+        assertThat(saved.getDeliveryHtml()).isNull();
+        verifyNoInteractions(client);
+        doReturn(CONTENT).when(contentService).build(any());
+        assertThat(sharedContent.getOrCreate(id)).isEqualTo(CONTENT);
     }
     @Test void settingsPersistNormalizeReorderAndRejectStaleWritesAndDuplicates() {
         recipients(person("A@gmail.com", true), person("b@naver.com", false));
