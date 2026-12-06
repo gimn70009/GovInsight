@@ -58,15 +58,16 @@ export default function EmailRecipients({ onSettingsChange, onNotify }: { onSett
     {loading ? <Loading /> : !settings ? <div className="delivery-load-error"><InlineError message={error} /><button className="button button--secondary" onClick={() => void load()}>다시 불러오기</button></div> : <div className="channel-panel">
       <ChannelAutomation channel="이메일" enabled={settings.enabled} busy={busy}
         setupHint={!settings.configured ? '보내는 계정을 설정하면 켤 수 있어요.' : undefined} onToggle={toggleDelivery} onSettings={openSenderSettings} />
-      <ChannelRecipients count={recipients.length} selected={recipients.filter(r => r.enabled).length} busy={busy}
-        onAdd={() => { setActionError(''); setEditor({ index: null, recipient: { name: '', address: '', enabled: true } }) }}>
-        {actionError && !editor && !removing && !testing && !showSettings && <div className="delivery-load-error"><InlineError message={actionError} /><button className="button button--subtle" disabled={busy} onClick={() => { setActionError(''); void load() }}>설정 새로고침</button></div>}
-        {recipients.length === 0 ? <EmptyState icon={<Mail />} title="보고서를 받을 사람을 추가하세요" description="Gmail, 네이버 등 사용하는 이메일 주소를 등록하세요." /> : recipients.map((recipient, index) => <ChannelRecipient key={recipient.address}
+      <ChannelRecipients selected={recipients.filter(r => r.enabled).length} busy={busy}
+        rows={recipients.map((recipient, index) => <ChannelRecipient key={recipient.address}
           name={recipient.name} address={recipient.address} enabled={recipient.enabled} busy={busy} icon={<Mail size={18} />}
           onToggle={() => void run(async () => { await persist(recipients.map((r, i) => i === index ? { ...r, enabled: !r.enabled } : r)) })}
           onTest={() => { if (!settings.configured) { openSenderSettings(); return } setActionError(''); setTesting(recipient) }}
           onEdit={() => { setActionError(''); setEditor({ index, recipient: { ...recipient } }) }}
           onDelete={() => { setActionError(''); setRemoving(recipient) }} />)}
+        onAdd={() => { setActionError(''); setEditor({ index: null, recipient: { name: '', address: '', enabled: true } }) }}>
+        {actionError && !editor && !removing && !testing && !showSettings && <div className="delivery-load-error"><InlineError message={actionError} /><button className="button button--subtle" disabled={busy} onClick={() => { setActionError(''); void load() }}>설정 새로고침</button></div>}
+        {recipients.length === 0 && <EmptyState icon={<Mail />} title="보고서를 받을 사람을 추가하세요" description="Gmail, 네이버 등 사용하는 이메일 주소를 등록하세요." />}
       </ChannelRecipients>
     </div>}
 

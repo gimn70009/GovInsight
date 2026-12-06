@@ -29,7 +29,6 @@ public class TelegramSettings extends BaseEntity {
     public static TelegramSettings fromDefaults(TelegramProperties properties) {
         var settings = new TelegramSettings();
         settings.enabled = properties.enabled();
-        if (!properties.chatId().isBlank()) settings.recipients.add(new TelegramRecipient(properties.chatId(), properties.recipientName(), true));
         return settings;
     }
     public void update(boolean enabled, List<TelegramRecipient> recipients) {

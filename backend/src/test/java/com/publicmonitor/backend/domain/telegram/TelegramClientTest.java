@@ -66,6 +66,16 @@ class TelegramClientTest {
     }
 
     @Test
+    void plainReportTextIsSentWithoutMarkupInterpretation() {
+        server.expect(requestTo("https://api.telegram.org/bottest-token/sendMessage"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath("$.parse_mode").doesNotExist())
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath("$.text").value("<안내> & [원문](https://example.org)\n2026년"))
+                .andRespond(withSuccess("{\"ok\":true,\"result\":{\"message_id\":779}}", MediaType.APPLICATION_JSON));
+        assertThat(client.sendPlainText("123456", "<안내> & [원문](https://example.org)\n2026년")).isEqualTo(779L);
+        server.verify();
+    }
+
+    @Test
     void 봇과_채팅_확인은_메시지를_발송하지_않는다() {
         server.expect(requestTo("https://api.telegram.org/bottest-token/getMe"))
                 .andRespond(withSuccess("""

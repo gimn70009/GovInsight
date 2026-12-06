@@ -20,7 +20,15 @@ public class TelegramClient {
     }
 
     public long send(String chatId, String text) {
-        var response = call("sendMessage", new MessageRequest(chatId, ReportBodyFormatter.telegramHtml(text), "HTML", new LinkPreviewOptions(true)), MessageResponse.class);
+        return sendMessage(new MessageRequest(chatId, ReportBodyFormatter.telegramHtml(text), "HTML", new LinkPreviewOptions(true)));
+    }
+
+    public long sendPlainText(String chatId, String text) {
+        return sendMessage(new PlainMessageRequest(chatId, text, new LinkPreviewOptions(true)));
+    }
+
+    private long sendMessage(Object request) {
+        var response = call("sendMessage", request, MessageResponse.class);
         if (response == null || !response.ok() || response.result() == null) {
             throw invalidResponse();
         }
@@ -106,6 +114,8 @@ public class TelegramClient {
     private record MessageRequest(@JsonProperty("chat_id") String chatId, String text,
                                   @JsonProperty("parse_mode") String parseMode,
                                   @JsonProperty("link_preview_options") LinkPreviewOptions linkPreviewOptions) {}
+    private record PlainMessageRequest(@JsonProperty("chat_id") String chatId, String text,
+                                       @JsonProperty("link_preview_options") LinkPreviewOptions linkPreviewOptions) {}
     private record LinkPreviewOptions(@JsonProperty("is_disabled") boolean disabled) {}
     private record ChatRequest(@JsonProperty("chat_id") String chatId) {}
     private record MessageResponse(boolean ok, Message result) {}
