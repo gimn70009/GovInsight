@@ -57,6 +57,12 @@ public class MonitoringReport extends BaseEntity {
     @Column(name = "summary", columnDefinition = "CLOB")
     private String summary;
 
+    @Column(name = "delivery_text", columnDefinition = "CLOB")
+    private String deliveryText;
+
+    @Column(name = "delivery_html", columnDefinition = "CLOB")
+    private String deliveryHtml;
+
     @Enumerated(EnumType.STRING)
     @Column(
             name = "status",
@@ -124,6 +130,15 @@ public class MonitoringReport extends BaseEntity {
         this.status = MonitoringReportStatus.COMPLETED;
         this.generatedAt = generatedAt;
         this.errorMessage = null;
+    }
+
+    public void freezeDeliveryContent(String text, String html) {
+        if (status != MonitoringReportStatus.COMPLETED || deliveryText != null || deliveryHtml != null)
+            throw new IllegalStateException("완료된 보고서의 발송 내용은 한 번만 확정할 수 있습니다.");
+        if (text == null || text.isBlank() || html == null || html.isBlank())
+            throw new IllegalArgumentException("발송 내용이 비어 있습니다.");
+        deliveryText = text;
+        deliveryHtml = html;
     }
 
     public boolean isTelegramSent() {

@@ -2,50 +2,43 @@ package com.publicmonitor.backend.domain.report;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
-/** Telegram-only projection; the saved report retains complete summaries. */
+/** Lossless plain-text delivery of the same content used by email. */
 public final class ReportTelegramTemplate {
     private static final int LIMIT = 4096;
-    private static final String SEPARATOR = "\n\n────────────────\n\n";
+    private static final Pattern NOTICE = Pattern.compile("(?m)^공고 \\d+ · 기회점수 (?:\\d+점|미산정) · [^\\r\\n]+$");
 
     private ReportTelegramTemplate() {}
 
-    public static String render(String title, String body) {
-        String original = title + "\n\n" + body;
-        if (fits(original)) return original;
-        // Only project structured reports. Let the caller reject oversized legacy prose.
-        String[] sections = body.replace("\r\n", "\n").split("(?m)(?=^▸ )");
-        if (sections.length < 2) return original;
-        List<String> blocks = new ArrayList<>();
-        blocks.add(title + "\n\n" + clean(sections[0]));
-        List<String> cards = new ArrayList<>();
-        for (int i = 1; i < sections.length; i++) {
-            cards.add(clean(sections[i]).replaceAll("(?m)^요약: [^\n]*",
-                    "요약: 요약 전문은 게시글 상세에서 확인해 주세요."));
-        }
-        for (int i = 0; i < cards.size(); i++) {
-            int remaining = cards.size() - i - 1;
-            String candidate = String.join(SEPARATOR, blocks) + SEPARATOR + cards.get(i);
-            String tail = remaining == 0 ? "" : SEPARATOR + omitted(remaining);
-            if (!fits(candidate + tail)) {
-                blocks.add(omitted(cards.size() - i));
-                break;
+    public static List<String> render(String text, int formatVersion) {
+        if (formatVersion == 0) return split(text);
+        if (formatVersion != 1) throw new IllegalArgumentException("지원하지 않는 텔레그램 표시 버전입니다.");
+        if (text == null || text.isBlank()) throw new IllegalArgumentException("발송 내용이 비어 있습니다.");
+        String formatted = NOTICE.matcher(text).replaceAll("━━━━━━━━━━━━━━\n📌 $0");
+        formatted = formatted.replaceAll("(?m)^제출기한:", "📅 제출기한:")
+                .replaceAll("(?m)^종합 검토:", "🔎 종합 검토:")
+                .replaceAll("(?m)^우선 확인사항:", "✅ 우선 확인사항:")
+                .replaceAll("(?m)^준비 일정:", "🗓️ 준비 일정:")
+                .replaceAll("(?m)^공고 원문:", "🔗 공고 원문:");
+        return split(formatted);
+    }
+
+    public static List<String> split(String text) {
+        if (text == null || text.isBlank()) throw new IllegalArgumentException("발송 내용이 비어 있습니다.");
+        var messages = new ArrayList<String>();
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(start + LIMIT, text.length());
+            if (end < text.length()) {
+                // Prefer a paragraph/line boundary; never split a UTF-16 surrogate pair.
+                int newline = text.lastIndexOf('\n', end - 1);
+                if (newline > start && !text.substring(start, newline + 1).isBlank()) end = newline + 1;
+                if (Character.isHighSurrogate(text.charAt(end - 1)) && Character.isLowSurrogate(text.charAt(end))) end--;
             }
-            blocks.add(cards.get(i));
+            messages.add(text.substring(start, end));
+            start = end;
         }
-        String projected = String.join(SEPARATOR, blocks);
-        return fits(projected) ? projected : original;
-    }
-
-    private static String clean(String block) {
-        return block.replaceAll("(?m)^─{3,}[ \\t]*$", "").strip();
-    }
-
-    private static String omitted(int count) {
-        return "그 외 " + count + "건은 이메일 보고서 또는 보고서 상세에서 확인해 주세요.";
-    }
-
-    private static boolean fits(String value) {
-        return ReportBodyFormatter.displayLength(value) <= LIMIT;
+        return List.copyOf(messages);
     }
 }

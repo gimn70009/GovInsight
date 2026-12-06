@@ -1,7 +1,7 @@
 package com.publicmonitor.backend.domain.telegram.service;
 import com.publicmonitor.backend.domain.report.entity.MonitoringReportStatus;
-import com.publicmonitor.backend.domain.report.ReportBodyFormatter;
 import com.publicmonitor.backend.domain.report.ReportTelegramTemplate;
+import com.publicmonitor.backend.domain.report.service.ReportDeliveryContentService;
 import com.publicmonitor.backend.domain.telegram.*;
 import com.publicmonitor.backend.domain.telegram.entity.*;
 import com.publicmonitor.backend.domain.telegram.exception.*;
@@ -22,6 +22,7 @@ public class TelegramDeliveryWorker {
     private final TelegramProperties properties;
     private final Clock clock;
     private final ReportDeliveryAttemptService attempts;
+    private final ReportDeliveryContentService contentService;
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void sendPending(Long id) {
         if (!attempts.claimTelegram(id)) return;
@@ -58,10 +59,22 @@ public class TelegramDeliveryWorker {
         if (begin) d.begin(now());
         if (properties.botToken().isBlank()) { d.fail("서버의 봇 토큰을 확인해 주세요."); return; }
         var report = d.getReport();
-        String message = ReportTelegramTemplate.render(report.getTitle(), report.getSummary());
-        if (ReportBodyFormatter.displayLength(message) > 4096) { d.fail("Telegram 메시지 최대 길이를 초과했습니다."); return; }
-        try { d.complete(client.send(d.getChatId(), message), now()); }
-        catch (TelegramClientException e) { d.fail(e.getMessage()); }
+        d.prepareFormatting();
+        var messages = ReportTelegramTemplate.render(contentService.getOrCreate(report.getId()).plainText(), d.getFormatVersion());
+        int firstPart = d.getSentPartCount();
+        try {
+            for (int part = firstPart; part < messages.size(); part++) {
+                if (part > firstPart) Thread.sleep(1100);
+                d.partSent(client.sendPlainText(d.getChatId(), messages.get(part)));
+            }
+            d.complete(d.getMessageId(), now());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            d.fail("발송이 중단됐습니다. 수신 여부를 확인한 뒤 재전송해 주세요.");
+        } catch (TelegramClientException e) {
+            String progress = d.getSentPartCount() == 0 ? "" : d.getSentPartCount() + "/" + messages.size() + "개 메시지 발송 완료. ";
+            d.fail(progress + e.getMessage());
+        }
     }
     private LocalDateTime now() { return LocalDateTime.now(clock.withZone(ZoneId.of("Asia/Seoul"))); }
 }

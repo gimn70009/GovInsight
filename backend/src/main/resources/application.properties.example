@@ -33,12 +33,11 @@ springdoc.swagger-ui.groups-order=asc
 springdoc.swagger-ui.operations-sorter=method
 springdoc.swagger-ui.tags-sorter=alpha
 # Telegram final report delivery after completed manual and scheduled runs.
-# Enabled/chat-id are defaults until an administrator saves /telegram settings.
+# Enabled is the default until an administrator saves /telegram settings.
+# Recipients are registered only through the report delivery screen.
 # The bot token always remains server-side.
 app.telegram.enabled=${TELEGRAM_ENABLED:false}
 app.telegram.bot-token=${TELEGRAM_BOT_TOKEN:}
-app.telegram.chat-id=${TELEGRAM_CHAT_ID:}
-app.telegram.recipient-name=${TELEGRAM_RECIPIENT_NAME:}
 app.telegram.connect-timeout=${TELEGRAM_CONNECT_TIMEOUT:3s}
 app.telegram.read-timeout=${TELEGRAM_READ_TIMEOUT:10s}
 # Enable on only one server per bot; replies to new private /start messages.

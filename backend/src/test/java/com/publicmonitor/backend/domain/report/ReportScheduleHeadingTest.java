@@ -57,11 +57,9 @@ class ReportScheduleHeadingTest {
         assertThat(html).contains(ENGLISH, KOREAN).doesNotContain("data-report-fact=\"관련 일정\"");
     }
 
-    @Test void telegramRetainsLanguageHeadingsInBothDirectAndProjectedReports() {
+    @Test void telegramRetainsBothLanguageHeadingsAcrossMessages() {
         String body = "▸ 국제 공동개발 공고\n요약: " + "공개 사업 안내. ".repeat(500)
                 + "\n• " + LABEL + ": " + ENGLISH + "\n  ↳ " + KOREAN;
-        assertThat(ReportTelegramTemplate.render("보고서", body)).contains(ENGLISH, KOREAN);
-        assertThat(ReportTelegramTemplate.render("보고서", "▸ 공고\n• " + LABEL + ": "
-                + ENGLISH + "\n  ↳ " + KOREAN)).contains(ENGLISH, KOREAN);
+        assertThat(String.join("", ReportTelegramTemplate.split(body))).isEqualTo(body).contains(ENGLISH, KOREAN);
     }
 }

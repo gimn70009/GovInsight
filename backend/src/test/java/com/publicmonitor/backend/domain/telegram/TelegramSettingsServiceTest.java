@@ -16,10 +16,10 @@ class TelegramSettingsServiceTest {
     final TelegramProperties properties = new TelegramProperties(true, "test-token", "123", Duration.ofSeconds(1), Duration.ofSeconds(1), "");
     final TelegramSettingsService service = new TelegramSettingsService(repository, properties);
     TelegramRecipientRequest recipient(String id, boolean enabled) { return new TelegramRecipientRequest(id, "팀", enabled); }
-    @Test void 최초_조회는_기존_수신자를_보존하고_DB를_변경하지_않는다() {
+    @Test void 최초_조회는_서버의_채팅_ID가_있어도_빈_목록이며_DB를_변경하지_않는다() {
         var result = service.find();
         assertThat(result.enabled()).isTrue();
-        assertThat(result.recipients()).extracting(TelegramRecipientRequest::chatId).containsExactly("123");
+        assertThat(result.recipients()).isEmpty();
         assertThat(result.version()).isNull();
         verify(repository, never()).saveAndFlush(any());
     }
@@ -41,10 +41,10 @@ class TelegramSettingsServiceTest {
         assertThat(stopped.recipients().getFirst().enabled()).isFalse();
         assertThat(service.update(new UpdateTelegramSettingsRequest(null, true, List.of())).recipients()).isEmpty();
     }
-    @Test void 기본_이름은_서버_설정에서_가져오고_저장된_이름은_덮어쓰지_않는다() {
+    @Test void 서버의_기본_이름으로_수신자를_추가하지_않고_저장된_수신자는_보존한다() {
         var namedProperties = new TelegramProperties(true, "test-token", "123", Duration.ofSeconds(1), Duration.ofSeconds(1), "기본 사용자");
         var namedService = new TelegramSettingsService(repository, namedProperties);
-        assertThat(namedService.find().recipients().getFirst().name()).isEqualTo("기본 사용자");
+        assertThat(namedService.find().recipients()).isEmpty();
         var saved = TelegramSettings.fromDefaults(namedProperties);
         saved.update(true, List.of(new TelegramRecipient("123", "직접 정한 이름", true)));
         when(repository.findById(1L)).thenReturn(Optional.of(saved));

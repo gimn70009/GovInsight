@@ -185,12 +185,8 @@ export default function TelegramPage({ embedded = false, onSettingsChange, onNot
     </section> : <div className="channel-panel">
       <ChannelAutomation channel="텔레그램" enabled={settings.enabled} busy={busy}
         setupHint={!settings.botConfigured ? '보내는 봇을 설정하면 켤 수 있어요.' : undefined} onToggle={toggleDelivery} onSettings={openSenderSettings} />
-      <ChannelRecipients count={recipients.length} selected={activeCount} busy={busy}
-        onAdd={() => { setActionError(''); setEditor({ index: null, recipient: { name: '', chatId: '', enabled: true } }) }}>
-    {actionError && !editor && !removing && !sendTarget && !showSettings && <div className="telegram-action-error"><InlineError message={actionError} />
-      <button className="button button--subtle" disabled={busy} onClick={() => { setActionError(''); void loadSettings() }}>설정 새로고침</button></div>}
-
-        {recipients.length === 0 ? <EmptyState icon={<Users />} title="보고서를 받을 사람을 추가하세요" description="텔레그램 봇에서 받은 채팅 ID를 등록하세요." /> : recipients.map((r, i) => <ChannelRecipient key={r.chatId}
+      <ChannelRecipients selected={activeCount} busy={busy}
+        rows={recipients.map((r, i) => <ChannelRecipient key={r.chatId}
           name={r.name} address={r.chatId} enabled={r.enabled} busy={busy} icon={<Send size={18} />}
           onToggle={() => void runAction(async () => { await persist(recipients.map((old, n) => n === i ? { ...old, enabled: !old.enabled } : old)) })}
           onTest={() => { if (!settings.botConfigured) { openSenderSettings(); return } setActionError(''); setSendTarget({ recipient: r }) }}
@@ -198,6 +194,11 @@ export default function TelegramPage({ embedded = false, onSettingsChange, onNot
           onDelete={() => { setActionError(''); setRemoving(r) }}
           feedback={connections[r.chatId] && <span className={connections[r.chatId].chatConnected ? 'telegram-connected' : 'telegram-check-error'}>{connections[r.chatId].chatConnected ? <><Check size={12} />연결 확인됨</> : connections[r.chatId].message}</span>}
           extraAction={<button type="button" className="icon-button" aria-label={displayName(r) + ' 연결 확인'} title="연결 확인" disabled={busy} onClick={() => { if (!settings.botConfigured) { openSenderSettings(); return } check(r) }}><Link2 size={16} /></button>} />)}
+        onAdd={() => { setActionError(''); setEditor({ index: null, recipient: { name: '', chatId: '', enabled: true } }) }}>
+    {actionError && !editor && !removing && !sendTarget && !showSettings && <div className="telegram-action-error"><InlineError message={actionError} />
+      <button className="button button--subtle" disabled={busy} onClick={() => { setActionError(''); void loadSettings() }}>설정 새로고침</button></div>}
+
+        {recipients.length === 0 && <EmptyState icon={<Users />} title="보고서를 받을 사람을 추가하세요" description="텔레그램 봇에서 받은 채팅 ID를 등록하세요." />}
       </ChannelRecipients>
     </div>}
 
