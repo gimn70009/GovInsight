@@ -339,7 +339,7 @@ def test_small_model_uses_strict_schema_and_no_automatic_retries(monkeypatch):
     settings = ReportBriefSettings(api_key="test-key")
     runner = enrichment.SmallModelBriefRunner(settings)
     assert asyncio.run(runner.extract(build_context(request().documents[0], 16000))) == output()
-    assert factory.call_args.kwargs["model"] == "gpt-5-mini"
+    assert factory.call_args.kwargs["model"] == "gpt-6-luna"
     assert factory.call_args.kwargs["max_retries"] == 0
     assert factory.return_value.with_structured_output.call_args.kwargs["strict"] is True
 

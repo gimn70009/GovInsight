@@ -109,7 +109,8 @@ def test_real_pdf_request_and_shared_table_contract(tmp_path):
         assert request.headers["authorization"] == "Bearer unit-test-secret"
         assert payload["store"] is False
         assert payload["max_output_tokens"] == 4096
-        assert payload["reasoning"] == {"effort": "minimal"}
+        assert payload["model"] == "gpt-6-luna"
+        assert payload["reasoning"] == {"effort": "low"}
         assert payload["text"]["format"]["strict"] is True
         assert payload["text"]["format"]["schema"]["additionalProperties"] is False
         file = payload["input"][0]["content"][0]

@@ -114,18 +114,20 @@ def test_sdk_single_request_cheap_model_caps_and_usage_log(monkeypatch, caplog):
             return httpx.Response(
                 200,
                 json={
-                    "id": "chatcmpl-focused-test",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": "gpt-5-nano",
-                    "choices": [
+                    "id": "resp-focused-test",
+                    "object": "response",
+                    "created_at": 0,
+                    "model": "gpt-6-luna",
+                    "status": "completed",
+                    "output": [
                         {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": answer.model_dump_json()},
+                            "type": "message", "id": "msg-focused", "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "output_text", "text": answer.model_dump_json(),
+                                         "annotations": []}],
                         }
                     ],
-                    "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+                    "usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
                 },
             )
 
@@ -142,9 +144,10 @@ def test_sdk_single_request_cheap_model_caps_and_usage_log(monkeypatch, caplog):
         result = asyncio.run(scenario())
     assert result.statements[0].text == quote
     assert len(payloads) == 1
-    assert payloads[0]["model"] == "gpt-5-mini"
-    assert payloads[0]["reasoning_effort"] == "low"
-    assert payloads[0]["max_completion_tokens"] == 8192
+    assert payloads[0]["model"] == "gpt-6-luna"
+    assert payloads[0]["reasoning"] == {"effort": "low"}
+    assert payloads[0]["max_output_tokens"] == 8192
+    assert payloads[0]["text"]["format"]["strict"] is True
     assert options[0]["max_retries"] == 0
     assert '"input_tokens": 120' in caplog.text
     assert quote not in caplog.text and "test-not-real" not in caplog.text

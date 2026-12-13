@@ -228,6 +228,8 @@ class VlmOcr:
         }
         if self.settings.model.startswith("gpt-5"):
             payload["reasoning"] = {"effort": "minimal"}
+        elif self.settings.model.startswith("gpt-6"):
+            payload["reasoning"] = {"effort": "low"}
         async with client.stream(
             "POST", "https://api.openai.com/v1/responses",
             headers={"Authorization": f"Bearer {self.settings.api_key}"}, json=payload,

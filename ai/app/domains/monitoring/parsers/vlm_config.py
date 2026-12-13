@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 class VlmOcrSettings:
     api_key: str = field(default="", repr=False)
     enabled: bool = True
-    model: str = "gpt-5-mini"
+    model: str = "gpt-6-luna"
     max_pages_per_file: int = 2
     max_files_per_document: int = 2
     max_calls_per_document: int = 4
@@ -25,7 +25,7 @@ class VlmOcrSettings:
         enabled = os.getenv("VLM_OCR_ENABLED", "true").strip().lower()
         if enabled not in {"true", "false"}:
             raise ValueError("invalid VLM_OCR_ENABLED")
-        model = os.getenv("VLM_OCR_MODEL", "gpt-5-mini").strip()
+        model = os.getenv("VLM_OCR_MODEL", "gpt-6-luna").strip()
         if not model:
             raise ValueError("invalid VLM_OCR_MODEL")
         return cls(

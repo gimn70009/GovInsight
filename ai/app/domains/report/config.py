@@ -14,7 +14,7 @@ _MAX_SAFE_TOTAL_TIMEOUT_SECONDS = 90.0
 class ReportBriefSettings:
     api_key: str = field(default="", repr=False)
     enabled: bool = True
-    model: str = "gpt-5-mini"
+    model: str = "gpt-6-luna"
     reasoning_effort: str = "low"
     timeout_seconds: float = 30
     total_timeout_seconds: float = 60
@@ -63,7 +63,7 @@ class ReportBriefSettings:
         return cls(
             api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             enabled=enabled == "true",
-            model=os.getenv("REPORT_BRIEF_MODEL", "gpt-5-mini").strip(),
+            model=os.getenv("REPORT_BRIEF_MODEL", "gpt-6-luna").strip(),
             reasoning_effort=os.getenv("REPORT_BRIEF_REASONING_EFFORT", "low").strip().lower(),
             **values,
         )
