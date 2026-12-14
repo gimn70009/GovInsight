@@ -243,6 +243,13 @@ class VlmOcr:
         result = json.loads(body)
         if not isinstance(result, dict):
             raise ValueError("invalid response")
+        usage = result.get("usage")
+        if isinstance(usage, dict):
+            counts = {key: value for key, value in usage.items()
+                      if key in {"input_tokens", "output_tokens", "total_tokens"}
+                      and type(value) is int and value >= 0}
+            logger.info("vlm_ocr_usage document_key=%s model=%s usage=%s",
+                        self.document_key, self.settings.model, counts)
         if result.get("status") != "completed":
             details = result.get("incomplete_details")
             # Inspect only documented fixed reasons; provider text never reaches logs.
