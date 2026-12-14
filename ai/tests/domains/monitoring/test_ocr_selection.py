@@ -37,3 +37,12 @@ def test_specific_heading_wins_over_short_incidental_reference():
 def test_scans_without_text_use_bounded_page_order():
     assert select_ocr_pages(["", "", ""], [0, 1, 2], 2) == [0, 1]
     assert select_ocr_pages(["", "", ""], [0, 1, 2], 1) == [0]
+
+
+def test_expanded_budget_reads_additional_submission_and_exclusion_pages():
+    texts = ["제출서류\n공통 서류", "신청 자격\n참여 요건", "선택 제출서류\n증빙 자료",
+             "지원 제외\n제한 사항", "일반 표", "목차\n제출서류 .... 3"]
+    selected = select_ocr_pages(texts, list(range(6)), 4)
+    assert set(selected) == {0, 1, 2, 3}
+    assert len(set(selected)) == 4
+    assert select_ocr_pages(texts, list(range(6)), 2) == selected[:2]

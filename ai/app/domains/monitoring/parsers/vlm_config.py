@@ -11,10 +11,10 @@ from dotenv import load_dotenv
 class VlmOcrSettings:
     api_key: str = field(default="", repr=False)
     enabled: bool = True
-    model: str = "gpt-5-mini"
-    max_pages_per_file: int = 2
+    model: str = "gpt-6-luna"
+    max_pages_per_file: int = 4
     max_files_per_document: int = 2
-    max_calls_per_document: int = 4
+    max_calls_per_document: int = 8
     timeout_seconds: int = 240
     page_timeout_seconds: int = 120
     max_output_tokens: int = 4096
@@ -25,16 +25,16 @@ class VlmOcrSettings:
         enabled = os.getenv("VLM_OCR_ENABLED", "true").strip().lower()
         if enabled not in {"true", "false"}:
             raise ValueError("invalid VLM_OCR_ENABLED")
-        model = os.getenv("VLM_OCR_MODEL", "gpt-5-mini").strip()
+        model = os.getenv("VLM_OCR_MODEL", "gpt-6-luna").strip()
         if not model:
             raise ValueError("invalid VLM_OCR_MODEL")
         return cls(
             api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             enabled=enabled == "true",
             model=model,
-            max_pages_per_file=_integer("VLM_OCR_MAX_PAGES_PER_FILE", 2, 2),
+            max_pages_per_file=_integer("VLM_OCR_MAX_PAGES_PER_FILE", 4, 4),
             max_files_per_document=_integer("VLM_OCR_MAX_FILES_PER_DOCUMENT", 2, 2),
-            max_calls_per_document=_integer("VLM_OCR_MAX_CALLS_PER_DOCUMENT", 4, 4),
+            max_calls_per_document=_integer("VLM_OCR_MAX_CALLS_PER_DOCUMENT", 8, 8),
             timeout_seconds=_integer("VLM_OCR_TIMEOUT_SECONDS", 240, 600),
             page_timeout_seconds=_integer("VLM_OCR_PAGE_TIMEOUT_SECONDS", 120, 300),
             max_output_tokens=_integer("VLM_OCR_MAX_OUTPUT_TOKENS", 4096, 8192),

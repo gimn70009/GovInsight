@@ -655,7 +655,9 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
   const analysisNotice = missingAnalysisNotice(detail)
   const applicationExpired = isApplicationExpired(detail.analysis)
   const eligible = analysis
-    ? applicationExpired ? ['지원 불가능', 'danger'] as const : eligibility[analysis.eligibility]
+    ? analysis.proposal.documentType === 'GENERAL_NOTICE'
+      ? ['신청 대상 아님', 'neutral'] as const
+      : applicationExpired ? ['지원 불가능', 'danger'] as const : eligibility[analysis.eligibility]
     : null
   const changeImpact = analysis ? getChangeImpact(detail, analysis.favorableOrNot) : null
   const proposalSections = (analysis?.proposal.sections ?? [])
@@ -709,7 +711,11 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
               <span><Sparkles size={18} /></span>
               <div><small>AI ANALYSIS</small><h3>이 문서, 이렇게 이해하면 돼요</h3></div>
             </div>
-            <p className="summary-text">{analysis.summary}</p>
+            <div className="summary-text">
+              {analysis.summary.split(/(?:\r?\n[ \t]*){2,}/u)
+                .map(paragraph => paragraph.trim()).filter(Boolean)
+                .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
+            </div>
           </section>
           <section className="detail-section">
             <h3>핵심 내용</h3>
@@ -741,7 +747,9 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
                     <span>{index + 1}</span>
                     <div>
                       <h4>{section.title}</h4>
-                      <p>{section.body}</p>
+                      {section.body.split(/(?:\r?\n[ \t]*){2,}/u)
+                        .map(paragraph => paragraph.trim()).filter(Boolean)
+                        .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
                     </div>
                   </article>
                 ))}

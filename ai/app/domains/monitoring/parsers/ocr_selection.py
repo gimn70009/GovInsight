@@ -24,7 +24,7 @@ def _score(text: str, pattern: re.Pattern) -> int:
 
 
 def select_ocr_pages(texts: list[str], candidates: list[int], limit: int) -> list[int]:
-    """At most one best page per topic; a shared page is requested only once."""
+    """Cover both topics first, then remaining relevant pages within the limit."""
     selected = []
     found_topics = 0
     for pattern in (_SUBMISSION, _ELIGIBILITY):
@@ -34,8 +34,16 @@ def select_ocr_pages(texts: list[str], candidates: list[int], limit: int) -> lis
             found_topics += 1
             if best[0] not in selected:
                 selected.append(best[0])
+    ranked = sorted(
+        ((index, max(_score(text, _SUBMISSION), _score(text, _ELIGIBILITY)))
+         for index, text in enumerate(texts)),
+        key=lambda pair: (-pair[1], pair[0]),
+    )
+    for index, score in ranked:
+        if score and index not in selected:
+            selected.append(index)
     # Unsearchable scans have no reliable topic signal before the paid call.
-    if found_topics < 2:
+    if found_topics < 2 and len(selected) < limit:
         for index in candidates:
             if index not in selected and not _TOC.search(texts[index]):
                 selected.append(index)

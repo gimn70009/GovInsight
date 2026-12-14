@@ -24,6 +24,7 @@ from app.domains.analysis.proposals.capabilities import (
 )
 from app.domains.analysis.proposals.eligibility_scope import application_source_text
 from app.domains.analysis.proposals.scoring import score_preparation
+from app.domains.analysis.proposals.submission_context import PREFERENCE_CONDITION
 from app.domains.analysis.proposals.submission_requirements import reconcile_submission_documents
 from app.domains.analysis.proposals.submission_review import separate_submission_reviews
 from app.domains.analysis.proposals.submission_validation import validate_submission_documents
@@ -101,7 +102,8 @@ DRAFT_PROMPT = """
   첨부 문서면 ATTACHMENT를 사용하고 실제 attachmentName, sectionTitle, location과
   입력 문서에 존재하는 원문을 그대로 옮긴 짧은 excerpt를 제공합니다.
 - requirementLevel은 필수 MANDATORY, 특정 대상만 필요한 CONDITIONAL, 선택 OPTIONAL,
-  공고 의무가 아닌 내부 권장 RECOMMENDED로 구분합니다.
+  내부 권장 RECOMMENDED로 구분합니다. 가점 증빙은 해당 신청자만 CONDITIONAL이며,
+  제출서류의 대체·면제 기준을 신청 자격으로 바꾸지 않습니다.
 - stage는 신청 APPLICATION, 평가 EVALUATION, 선정 후 POST_SELECTION, 협약 AGREEMENT,
   수행 EXECUTION, 결과보고 REPORTING으로 구분합니다.
 - 신청 단계의 제출 자료와 선정 이후 자료를 혼동하지 않습니다. 특히 선정 후 국제계약서나
@@ -906,6 +908,18 @@ def _requirement_kind(clause: str) -> str | None:
         and "년" in normalized
         and any(term in normalized for term in ("이상", "경과", "이내", "미만"))
     ):
+        # A company-age branch in a document table selects evidence to submit;
+        # it does not establish a minimum/maximum age for participation.
+        submission_rule = re.search(
+            r"(?:서류|제표|보고서|증명|확인서).*(?:제출|대체)|제출.*(?:서류|제표|보고서|증명)",
+            normalized,
+        )
+        eligibility_rule = re.search(
+            r"신청자격|지원대상|(?:신청|참여)(?:할수|가능)|(?:기업|기관)만(?:신청|참여)",
+            normalized,
+        )
+        if submission_rule and not eligibility_rule:
+            return None
         return "OPERATING_PERIOD"
     return None
 
@@ -1059,8 +1073,10 @@ def _build_preparation_highlights(preparation: ProposalPreparation) -> None:
                 CompanyEvidenceLevel.OFFICIAL_DOCUMENT, CompanyEvidenceLevel.USER_CONFIRMED,
             } else 0,
         )
-    groups = [sorted(preparation.eligibility_checklist, key=rank),
-              sorted(preparation.submission_documents, key=rank)]
+    documents = [item for item in preparation.submission_documents
+                 if PREFERENCE_CONDITION not in item.applies_to
+                 and not item.next_action.startswith(PREFERENCE_CONDITION)]
+    groups = [sorted(preparation.eligibility_checklist, key=rank), sorted(documents, key=rank)]
     selected = [group[0] for group in groups if group]
     gaps = [StrategyGap(gap=item.title, next_action=item.next_action,
                         owner="담당자 지정 필요", target_timing="신청 일정에 맞춰 확인합니다.",

@@ -142,14 +142,17 @@ def test_sdk_requests_use_cheap_model_strict_output_caps_and_safe_usage_logs(mon
                 verdicts=[dict(index=0, approved=True, errors=[])], uncovered_source_ids=[]
             )
             return httpx.Response(200, json={
-                "id": "chatcmpl-cost-test", "object": "chat.completion", "created": 0,
-                "model": "gpt-5-nano", "choices": [{
-                    "index": 0, "finish_reason": "stop",
-                    "message": {"role": "assistant", "content": output.model_dump_json()},
+                "id": "resp-cost-test", "object": "response", "created_at": 0,
+                "model": "gpt-6-luna", "status": "completed", "output": [{
+                    "id": "msg-cost", "type": "message", "role": "assistant",
+                    "status": "completed", "content": [{
+                        "type": "output_text", "text": output.model_dump_json(),
+                        "annotations": [],
+                    }],
                 }],
                 "usage": {
-                    "prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150,
-                    "completion_tokens_details": {"reasoning_tokens": 5},
+                    "input_tokens": 120, "output_tokens": 30, "total_tokens": 150,
+                    "output_tokens_details": {"reasoning_tokens": 5},
                 },
             })
 
@@ -164,13 +167,15 @@ def test_sdk_requests_use_cheap_model_strict_output_caps_and_safe_usage_logs(mon
         result = asyncio.run(scenario())
     assert result.statements == draft().statements
     assert len(payloads) == 2
-    assert all(p["model"] == "gpt-5-mini" and p["reasoning_effort"] == "low" for p in payloads)
-    assert [p["max_completion_tokens"] for p in payloads] == [2048, 1024]
+    assert all(p["model"] == "gpt-6-luna" and p["reasoning"] == {"effort": "low"}
+               for p in payloads)
+    assert [p["max_output_tokens"] for p in payloads] == [2048, 1024]
+    assert all(p["text"]["format"]["strict"] is True for p in payloads)
     assert all(o["max_retries"] == 0 for o in options)
     assert '"input_tokens": 120' in caplog.text and '"output_tokens": 30' in caplog.text
     assert "test-not-a-real-key" not in caplog.text
     assert request().sources[0].excerpt not in caplog.text
-    data = json.loads(payloads[0]["messages"][-1]["content"])
+    data = json.loads(payloads[0]["input"][-1]["content"])
     assert "raw_excerpt" not in data["rows"][0] and "text" not in data["rows"][0]
 
 
