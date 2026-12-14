@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 FILE_NAME_WITH_EXTENSION = re.compile(
-    r"(?i)^(.+?\.([a-z0-9]{1,10}))(?=\s*(?:[\[(,]|$))"
+    r"(?i)^(.+?\.([a-z0-9]{1,10}))(?=\s*(?:[\[(,]|$)|\s+(?:다운로드|미리보기|download)(?:\s|$))"
 )
 FILE_SIZE_SUFFIX = re.compile(
     r"(?i)\s*(?:[\[(]\s*)?\d+(?:[.,]\d+)?\s*(?:bytes?|kb|mb|gb)\s*[\])]?[\s,]*$"
