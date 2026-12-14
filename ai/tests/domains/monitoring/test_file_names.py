@@ -14,6 +14,10 @@ from app.domains.monitoring.file_names import (
         ("공고문.hwpx (1.5 MB)", "공고문.hwpx"),
         ("공고문.hwpx,", "공고문.hwpx"),
         ("공고문.HWPX\u200b ", "공고문.HWPX"),
+        ("연구과제 공고.hwpx 다운로드", "연구과제 공고.hwpx"),
+        ("사업 공고.PDF 미리보기", "사업 공고.PDF"),
+        ("application.docx download", "application.docx"),
+        ("공고.hwpx 수정본.pdf", "공고.hwpx 수정본.pdf"),
     ],
 )
 def test_normalizes_attachment_file_name(raw_name: str, expected_name: str) -> None:

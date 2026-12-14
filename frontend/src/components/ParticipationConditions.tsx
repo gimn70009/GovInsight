@@ -20,7 +20,7 @@ function sourceSection(source: RuleSource) {
     .replace('[확인서 적용 예외] ', '공고 적용 예외 · ')
 }
 
-function RuleEvidence({ item, detail }: { item: ParticipationRule; detail: DocumentDetail }) {
+function RuleEvidence({ item, detail }: { item: Pick<ParticipationRule, 'sources'>; detail: DocumentDetail }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const id = useId()
   // Keep distinct originals, including conflicting text; only remove exact duplicate citations.

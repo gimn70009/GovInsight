@@ -467,7 +467,7 @@ def test_participation_model_settings_do_not_inherit_other_sections(monkeypatch)
     monkeypatch.delenv("PARTICIPATION_REWRITE_REASONING_EFFORT", raising=False)
     monkeypatch.setenv("REPORT_BRIEF_MODEL", "unrelated-model")
     settings = RewriteSettings.from_env()
-    assert settings.model == "gpt-5-mini"
+    assert settings.model == "gpt-6-luna"
     assert settings.reasoning_effort == "low"
 
 

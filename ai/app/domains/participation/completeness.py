@@ -9,12 +9,13 @@ def compact(value):
 
 
 LAW = re.compile(r"[「｢『]([^」｣』]+)[」｣』](?:\s*(제\s*\d+\s*조(?:의\s*\d+)?))?")
+LAW_ALIAS = re.compile(r"[（(]\s*이하\s*[「｢『][^」｣』]+[」｣』]\s*(?:이?라\s*한다)[.。]?\s*[）)]")
 EFFECT = re.compile(r"협약\s*(?:해약|해지)|선정\s*취소|참여\s*제한|제재|환수")
 
 
 def legal_references(quote):
     """Extract named authorities and optional articles without inferring equivalents."""
-    return list(dict.fromkeys(compact(m.group(0)) for m in LAW.finditer(quote)))
+    return list(dict.fromkeys(compact(m.group(0)) for m in LAW.finditer(LAW_ALIAS.sub("", quote))))
 
 
 def expanded_law_aliases(original, texts):

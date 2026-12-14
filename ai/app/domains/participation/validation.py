@@ -1,6 +1,7 @@
 import re
 from difflib import SequenceMatcher
 
+from .language import has_ungrounded_hanja
 from .preprocess import clean
 from .schemas import Draft, RewriteRequest
 
@@ -61,6 +62,8 @@ def validate(
                 "unsupported_quote: 인용은 원문의 연속 구절만 그대로 복사하세요. "
                 "생략부호로 이어 붙이지 마세요",
             )
+        if has_ungrounded_hanja(text, item.supporting_quotes):
+            fail(index, "ungrounded_hanja")
         supported = "\n".join(item.supporting_quotes) + " " + item.group_label
         original_numbers = {number.replace(",", "") for number in NUMBERS.findall(supported)}
         if any(number.replace(",", "") not in original_numbers for number in NUMBERS.findall(text)):

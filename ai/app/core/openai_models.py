@@ -1,7 +1,7 @@
 """The async OpenAI features used by GovInsight, without a local tokenizer.
 
 LangChain still owns agent execution and callbacks. This adapter intentionally
-supports non-streaming Chat Completions with Pydantic structured outputs only.
+supports non-streaming Responses and legacy Chat Completions with structured outputs.
 """
 
 import json
@@ -16,6 +16,8 @@ from langchain_core.runnables import RunnableLambda
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from openai import AsyncOpenAI, pydantic_function_tool
 from pydantic import BaseModel, Field, SecretStr
+
+from app.core.openai_responses import responses_payload, responses_result
 
 
 class ChatOpenAI(BaseChatModel):
@@ -42,6 +44,7 @@ class ChatOpenAI(BaseChatModel):
         raise NotImplementedError("GovInsight model calls must use ainvoke")
 
     async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        use_responses = self.model.startswith("gpt-6")
         payload = {
             "model": self.model,
             "messages": convert_to_openai_messages(messages),
@@ -53,19 +56,22 @@ class ChatOpenAI(BaseChatModel):
             payload["max_completion_tokens"] = self.max_tokens
         if stop is not None:
             payload["stop"] = stop
+        if use_responses:
+            payload = responses_payload(payload, messages)
         client = AsyncOpenAI(
             api_key=self.api_key.get_secret_value(), timeout=self.timeout,
             max_retries=self.max_retries, http_client=self.http_async_client,
         )
         try:
-            raw = await client.chat.completions.with_raw_response.create(**payload)
+            endpoint = client.responses if use_responses else client.chat.completions
+            raw = await endpoint.with_raw_response.create(**payload)
             completion = raw.parse()
             headers = {
                 key: raw.headers[key]
                 for key in ("x-request-id", "openai-processing-ms")
                 if key in raw.headers
             } if self.include_response_headers else {}
-            return _chat_result(completion, headers)
+            return (responses_result if use_responses else _chat_result)(completion, headers)
         finally:
             # Injected clients are owned by their caller; default clients never leak.
             if self.http_async_client is None:

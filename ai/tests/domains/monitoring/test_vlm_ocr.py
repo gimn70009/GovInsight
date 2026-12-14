@@ -109,7 +109,8 @@ def test_real_pdf_request_and_shared_table_contract(tmp_path):
         assert request.headers["authorization"] == "Bearer unit-test-secret"
         assert payload["store"] is False
         assert payload["max_output_tokens"] == 4096
-        assert payload["reasoning"] == {"effort": "minimal"}
+        assert payload["model"] == "gpt-6-luna"
+        assert payload["reasoning"] == {"effort": "low"}
         assert payload["text"]["format"]["strict"] is True
         assert payload["text"]["format"]["schema"]["additionalProperties"] is False
         file = payload["input"][0]["content"][0]
@@ -408,12 +409,12 @@ def test_config_defaults_and_bad_values(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "secret-never-repr")
     settings = VlmOcrSettings.from_env()
-    assert settings.enabled and settings.max_pages_per_file == 2
+    assert settings.enabled and settings.max_pages_per_file == 4
     assert settings.max_files_per_document == 2
     assert settings.page_timeout_seconds == 120 and settings.timeout_seconds == 240
-    assert settings.max_calls_per_document == 4 and settings.max_output_tokens == 4096
+    assert settings.max_calls_per_document == 8 and settings.max_output_tokens == 4096
     assert "secret-never-repr" not in repr(settings)
-    for value in ["0", "-1", "5", "nan", "oops"]:
+    for value in ["0", "-1", "9", "nan", "oops"]:
         monkeypatch.setenv("VLM_OCR_MAX_CALLS_PER_DOCUMENT", value)
         with pytest.raises(ValueError):
             VlmOcrSettings.from_env()
@@ -474,18 +475,19 @@ def test_log_distinguishes_candidate_pages_requests_and_cache(monkeypatch):
     service = ocr(lambda req: response())
     # Identical pages can reuse the first result; 20 candidates do not mean 20 calls.
     pages, warning = service.enhance(PdfReader(io.BytesIO(scan_pdf(pages=20))), [""] * 20)
-    assert pages[0] and pages[1] and not any(pages[2:]) and warning is None
-    assert "candidates=20 selected_pages=1,2 completed=2 requests=1 cache_hits=1" in messages[0]
-    assert ("document_calls=1 document_call_limit=4 stop_reason=completed error_type=none"
+    assert all(pages[:4]) and not any(pages[4:]) and warning is None
+    assert "candidates=20 selected_pages=1,2,3,4 completed=4 requests=1 cache_hits=3" in messages[0]
+    assert ("document_calls=1 document_call_limit=8 stop_reason=completed error_type=none"
             in messages[0])
     assert "error_code=none" in messages[0]
 
 
-@pytest.mark.parametrize("name", ["VLM_OCR_MAX_FILES_PER_DOCUMENT", "VLM_OCR_MAX_PAGES_PER_FILE"])
-def test_config_rejects_more_than_two_files_or_pages(monkeypatch, name):
+@pytest.mark.parametrize("name, value", [("VLM_OCR_MAX_FILES_PER_DOCUMENT", "3"),
+                                        ("VLM_OCR_MAX_PAGES_PER_FILE", "5")])
+def test_config_rejects_exceeding_file_or_page_limit(monkeypatch, name, value):
     from app.domains.monitoring.parsers import vlm_config
     monkeypatch.setattr(vlm_config, "load_dotenv", lambda *a: None)
-    monkeypatch.setenv(name, "3")
+    monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):
         VlmOcrSettings.from_env()
 
@@ -495,7 +497,7 @@ def test_legacy_run_limit_does_not_cap_new_document_budgets(monkeypatch):
     monkeypatch.setattr(vlm_config, "load_dotenv", lambda *a: None)
     monkeypatch.setenv("VLM_OCR_MAX_CALLS_PER_RUN", "1")
     monkeypatch.delenv("VLM_OCR_MAX_CALLS_PER_DOCUMENT", raising=False)
-    assert VlmOcrSettings.from_env().max_calls_per_document == 4
+    assert VlmOcrSettings.from_env().max_calls_per_document == 8
 
 
 def test_two_single_page_files_exhaust_file_slots_before_call_budget():
@@ -540,7 +542,7 @@ def test_cache_hits_still_respect_two_file_limit():
     assert service.calls == 1 and service.files == 2
 
 
-def test_seven_notices_get_two_files_two_pages_each_across_sources(monkeypatch):
+def test_seven_notices_get_two_files_with_expanded_page_budget_across_sources(monkeypatch):
     from app.domains.monitoring.downloaders import AttachmentDownloader
     from app.domains.monitoring.parsers import vlm_config
     from app.domains.monitoring.schemas.collected_document import (
@@ -589,15 +591,16 @@ def test_seven_notices_get_two_files_two_pages_each_across_sources(monkeypatch):
         lambda req: httpx.Response(200, content=contents[str(req.url)]),
     ))
     results = asyncio.run(downloader.enrich_results(sources))
-    assert len(calls) == 28 and len(services) == 7
-    assert all(service.calls == 4 and service.files == 2 for service in services)
+    assert len(calls) == 42 and len(services) == 7
+    assert all(service.calls == 6 and service.files == 2 for service in services)
     assert len({service.document_key for service in services}) == 7
     for result in results:
         for document in result.documents:
             for attachment in document.attachments[:2]:
                 assert attachment.parse_status == "COMPLETED"
-                assert attachment.extracted_text.count("[표]") == 2
-                assert "기존 추출문" in attachment.extracted_text  # unselected third page
+                assert attachment.extracted_text.count("[표]") == 3
+                # All three pages were selected.
+                assert "기존 추출문" not in attachment.extracted_text
                 assert attachment.error_message is None
             third = document.attachments[2]
             assert third.parse_status == "COMPLETED" and "[표]" not in third.extracted_text
@@ -605,7 +608,7 @@ def test_seven_notices_get_two_files_two_pages_each_across_sources(monkeypatch):
     # Reusing a downloader for another collection creates fresh per-notice counters;
     # the successful global page cache avoids repeating paid requests.
     asyncio.run(downloader.enrich_results(sources[:1]))
-    assert len(services) == 9 and len(calls) == 28
+    assert len(services) == 9 and len(calls) == 42
     assert all(service.calls == 0 and service.files == 2 for service in services[-2:])
 
 

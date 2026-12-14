@@ -1,9 +1,12 @@
+import asyncio
 import json
+import logging
 import re
 from datetime import datetime
 from urllib.parse import urljoin
 
 from playwright.async_api import Browser, Error, Page, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from app.domains.monitoring.collectors.site_profiles import (
     DEFAULT_PROFILE,
@@ -25,11 +28,24 @@ from app.domains.monitoring.schemas.collected_document import (
 from app.domains.monitoring.schemas.request import MonitoringSourceRequest
 
 PAGE_TIMEOUT_MS = 10_000
+PAGE_ATTEMPTS = 2
+PAGE_RETRY_DELAY_SECONDS = 0.5
+logger = logging.getLogger(__name__)
+ERROR_PAGE_TITLE = re.compile(
+    r"(?:error|(?:\d{3}\s*[-:]?\s*)?(?:internal server error|service unavailable|"
+    r"bad gateway|gateway timeout|access denied|forbidden|not found)|오류|에러)",
+    re.IGNORECASE,
+)
 TITLE_SELECTORS = ("h1", ".board-view-title", ".view-title", ".title")
 CONTENT_SELECTORS = ("article", "main", ".board-view-content", ".view-content", ".content")
 DATE_SELECTORS = ("time", "[datetime]", ".date", ".write-date", ".view-date")
 ATTACHMENT_EXTENSIONS = ("pdf", "hwp", "hwpx", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip")
 DATE_PATTERN = re.compile(r"(20\d{2})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})")
+
+
+class InvalidCollectionPage(ValueError):
+    """A temporary error or empty response must not become a stored document."""
+
 
 # Playwright Chromium을 사용해 여러 모니터링 소스를 순서대로 수집
 class PlaywrightCollector:
@@ -56,10 +72,10 @@ class PlaywrightCollector:
         page = await browser.new_page()
         page.set_default_timeout(PAGE_TIMEOUT_MS)
         try:
-            await page.goto(source.list_url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
             if is_direct_document_url(source.list_url):
-                document = await self._extract_document(page, source.list_url)
+                document = await self._collect_document(page, source.list_url)
                 return SourceCollectionResult(source_id=source.source_id, documents=[document])
+            await self._load_page(page, source.list_url)
             list_profile = get_site_profile(source.list_url)
             if list_profile.list_ready_selector:
                 await page.wait_for_selector(list_profile.list_ready_selector, state="attached")
@@ -120,8 +136,48 @@ class PlaywrightCollector:
         url: str,
         fallback_published_at: datetime | None = None,
     ) -> CollectedDocument:
-        await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
-        return await self._extract_document(page, url, fallback_published_at)
+        document = await self._load_page(
+            page, url, extract_document=True, fallback_published_at=fallback_published_at,
+        )
+        assert document is not None
+        return document
+
+    async def _load_page(
+        self,
+        page: Page,
+        url: str,
+        *,
+        extract_document: bool = False,
+        fallback_published_at: datetime | None = None,
+    ) -> CollectedDocument | None:
+        for attempt in range(1, PAGE_ATTEMPTS + 1):
+            try:
+                response = await page.goto(
+                    url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS,
+                )
+                if response is not None and response.status >= 400:
+                    message = f"수집 페이지 HTTP 오류: {response.status}"
+                    if response.status in {408, 425, 429} or response.status >= 500:
+                        raise InvalidCollectionPage(message)
+                    raise ValueError(message)
+                if ERROR_PAGE_TITLE.fullmatch((await page.title()).strip()):
+                    raise InvalidCollectionPage(
+                        "사이트가 정상 게시글 대신 오류 페이지를 반환했습니다.",
+                    )
+                if extract_document:
+                    return await self._extract_document(page, url, fallback_published_at)
+                return None
+            except (InvalidCollectionPage, PlaywrightTimeoutError) as exception:
+                logger.warning(
+                    "Collection page unavailable url=%s attempt=%s/%s reason=%s",
+                    url, attempt, PAGE_ATTEMPTS,
+                    str(exception) if isinstance(exception, InvalidCollectionPage)
+                    else "navigation_timeout",
+                )
+                if attempt == PAGE_ATTEMPTS:
+                    raise
+                await asyncio.sleep(PAGE_RETRY_DELAY_SECONDS)
+        return None
 
     async def _extract_document(
         self,
@@ -135,14 +191,20 @@ class PlaywrightCollector:
             title = await _first_text(page, TITLE_SELECTORS)
         if not title:
             title = (await page.title()).strip()
+            if ERROR_PAGE_TITLE.fullmatch(title):
+                raise InvalidCollectionPage("사이트가 정상 게시글 대신 오류 페이지를 반환했습니다.")
         if not title:
-            raise ValueError(f"게시글 제목을 찾을 수 없습니다: {url}")
+            raise InvalidCollectionPage(f"게시글 제목을 찾을 수 없습니다: {url}")
 
         content_text = None
         if profile.content_html_selector:
             content_text = await _html_field_text(page, profile.content_html_selector)
         if not content_text:
             content_text = await _first_text(page, profile.content_selectors)
+
+        attachments = await _collect_attachments(page, url)
+        if not content_text and not attachments:
+            raise InvalidCollectionPage("게시글 본문과 첨부파일을 모두 찾을 수 없습니다.")
 
         return CollectedDocument(
             original_url=url,
@@ -153,7 +215,7 @@ class PlaywrightCollector:
                 _parse_datetime(await _first_date_value(page, profile.date_selectors))
                 or fallback_published_at
             ),
-            attachments=await _collect_attachments(page, url),
+            attachments=attachments,
         )
 
 

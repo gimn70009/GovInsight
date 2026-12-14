@@ -98,7 +98,7 @@ def test_no_conversion_without_enabled_key_and_available_budget(state):
     elif state == "files":
         ocr.files = 2
     else:
-        ocr.calls = 4
+        ocr.calls = ocr.settings.max_calls_per_document
     result = HwpVlmParser(Local(), ocr, SimpleNamespace(convert=unexpected)).parse(Path("a.hwp"))
     assert result.text == Local().parse(None).text
 

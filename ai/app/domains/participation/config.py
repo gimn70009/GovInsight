@@ -19,6 +19,6 @@ class RewriteSettings:
             raise ValueError("Invalid participation rewrite reasoning effort")
         return cls(
             os.getenv("OPENAI_API_KEY", "").strip(),
-            os.getenv("PARTICIPATION_REWRITE_MODEL", "gpt-5-mini").strip(),
+            os.getenv("PARTICIPATION_REWRITE_MODEL", "gpt-6-luna").strip(),
             effort,
         )

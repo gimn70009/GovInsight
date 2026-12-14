@@ -25,6 +25,9 @@ final class GroupedSubmissionTable {
         }
         if (names.size() != 1 || groups.size() != 1 || names.getFirst().equals(groups.getFirst())) return null;
         int name = names.getFirst(), group = groups.getFirst();
+        // A numeric 구분 column is a row number, not a recipient/obligation group.
+        if (Arrays.stream(rows).skip(1).noneMatch(row ->
+                GROUP.matcher(row.split("\\t", -1)[group].replaceAll("\\s+", "")).matches())) return null;
         boolean listed = Arrays.stream(rows).skip(1).anyMatch(row -> items(row.split("\\t", -1)[name]).size() > 1);
         if (!listed) return null;
         if (!headers.get(name).startsWith("제출") && !context.matches("(?s).*(?:제출|신청|접수|구비)\\s*(?:서류|자료).*")) return null;

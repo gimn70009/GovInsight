@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 /** Conservative source-structure checks shared with Python completeness.py. */
 final class ParticipationCompleteness {
     private static final Pattern LAW = Pattern.compile("[「｢『]([^」｣』]+)[」｣』](?:\\s*(제\\s*\\d+\\s*조(?:의\\s*\\d+)?))?");
+    private static final Pattern LAW_ALIAS = Pattern.compile("[（(]\\s*이하\\s*[「｢『][^」｣』]+[」｣』]\\s*(?:이?라\\s*한다)[.。]?\\s*[）)]");
     private static final Pattern EFFECT = Pattern.compile("협약\\s*(?:해약|해지)|선정\\s*취소|참여\\s*제한|제재|환수");
 
     static String reviewReason(String text, List<String> details, List<String> quotes, String kind) {
@@ -13,7 +14,7 @@ final class ParticipationCompleteness {
         String displayed = expandLawAliases(evidence, text + " " + String.join(" ", details));
         long rows = evidence.lines().filter(line -> line.contains("\t")).distinct().count();
         if ("ELIGIBILITY".equals(kind) && rows <= 1) {
-            var laws = LAW.matcher(evidence).results().map(m -> compact(m.group())).distinct().toList();
+            var laws = LAW.matcher(LAW_ALIAS.matcher(evidence).replaceAll("")).results().map(m -> compact(m.group())).distinct().toList();
             if (laws.size() >= 2 && laws.stream().anyMatch(law -> !displayed.contains(law)))
                 return "LEGAL_SCOPE_INCOMPLETE";
         }

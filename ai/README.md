@@ -25,11 +25,21 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 | 설정 | 용도·기본값 |
 | --- | --- |
 | `OPENAI_API_KEY` | 실제 분석·초안 생성에 필요한 API 키 |
-| `OPENAI_MODEL`, `PROPOSAL_MODEL` | 분석·제안 모델, 기본 `gpt-5-mini` |
+| `OPENAI_MODEL`, `PROPOSAL_MODEL` | 분석·제안 모델, 기본 `gpt-6-luna` |
 | `SPRING_BOOT_BASE_URL` | 결과를 전달할 백엔드, 기본 `http://127.0.0.1:8080` |
 | `ANALYSIS_CONCURRENCY` | 문서 분석·후속 사업 제안 생성의 단계별 동시 처리 수, 기본 `3` |
 
 처리 시간·재시도·ZIP 제한은 [.env.example](.env.example)에서 확인할 수 있습니다. 기존 `.env`의 `ANALYSIS_CONCURRENCY`가 `2`이면 `3`으로 변경하고 AI 서버를 재시작합니다. 실행 환경에 별도로 지정한 값은 `.env`와 코드 기본값보다 우선합니다.
+
+## 종료된 모델에서 전환
+
+`gpt-5-mini`는 2026-12-11 API 종료로 `404 model_not_found`를 반환합니다. 기본 모델을 `gpt-6-luna`로 전환했습니다. 2026-12-14 공개 표준 단가는 100만 텍스트 토큰당 입력 $0.10·출력 $0.50이며, 기존 $0.25·$2.00보다 낮습니다. 캐시 쓰기 등 별도 과금과 실제 토큰·재시도 횟수에 따라 총비용은 달라집니다. [모델 종료 안내](https://developers.openai.com/api/docs/deprecations) · [모델 가격](https://developers.openai.com/api/docs/models/gpt-6-luna)
+
+`.env`나 프로세스 환경변수에 이전 모델을 지정했다면 `OPENAI_MODEL`, `PROPOSAL_MODEL`, `REPORT_BRIEF_MODEL`, `PARTICIPATION_REWRITE_MODEL`, `SUBMISSION_NOTES_MODEL`, `VLM_OCR_MODEL`의 해당 값을 `gpt-6-luna`로 바꾸고 AI 서버를 재시작하세요. 모델 설정이 없으면 새 기본값이 적용됩니다. 실패한 분석은 모니터링을 다시 실행해야 생성됩니다.
+
+GPT-6 호출은 Responses API를 사용하고 기존 `minimal` 추론 강도는 `low`로 변환합니다. 기존 호출 수·출력 상한을 유지하며 고가 모델 자동 전환은 없습니다. 임베딩 모델은 변경하지 않습니다.
+
+이미 저장된 신청 자격·제출 안내의 실패 캐시는 서버 재시작이나 모델 기본값 변경만으로 지워지지 않습니다. 이번 전환은 해당 캐시나 기존 보고서를 일괄 재생성하지 않습니다.
 
 ## 실행
 
@@ -85,7 +95,7 @@ HWP·HWPX는 **원본 구조를 WebAssembly로 렌더링 → 로컬 PDF 변환 �
 
 ```dotenv
 VLM_OCR_ENABLED=true
-VLM_OCR_MODEL=gpt-5-mini
+VLM_OCR_MODEL=gpt-6-luna
 VLM_OCR_MAX_PAGES_PER_FILE=2
 VLM_OCR_MAX_FILES_PER_DOCUMENT=2
 VLM_OCR_MAX_CALLS_PER_DOCUMENT=4
@@ -179,7 +189,7 @@ AI와 백엔드를 함께 반영하면 다음 모니터링에서 다시 수집�
 
 ## 보고서 제출 안내 모델
 
-보고서 생성 시 `gpt-5-mini`가 대상·기한·제출처·문의·서류를 원문 근거와 함께 추출합니다. 사업 제안이 없어도 동작하며 저장 체크리스트는 후보로만 사용합니다. 모델이 원문에서 확인한 서류·제출 조건으로 목록을 구성하고, 확인되지 않은 기존 항목은 자동 복사하지 않습니다. 보고서 전체 문장 생성이나 발송 단계에는 모델을 호출하지 않습니다.
+보고서 생성 시 `gpt-6-luna`가 대상·기한·제출처·문의·서류를 원문 근거와 함께 추출합니다. 사업 제안이 없어도 동작하며 저장 체크리스트는 후보로만 사용합니다. 모델이 원문에서 확인한 서류·제출 조건으로 목록을 구성하고, 확인되지 않은 기존 항목은 자동 복사하지 않습니다. 보고서 전체 문장 생성이나 발송 단계에는 모델을 호출하지 않습니다.
 
 기존 `OPENAI_API_KEY`를 사용합니다. 기본 활성화이며 `REPORT_BRIEF_ENABLED=false`로 끄면 기존 템플릿 추출만 사용합니다. `.env.example`의 `REPORT_BRIEF_*` 설정으로 모델, 추론 강도, 입력 길이, 시간과 동시 처리 상한을 조정합니다. `REPORT_BRIEF_REASONING_EFFORT`의 기본값은 `low`이며 `minimal`, `low`, `medium`, `high`를 허용합니다. 추론 강도는 캐시 키에도 포함됩니다. 기본은 공고당 30초/전체 기본 60초·최대 90초/동시 3건/16,000자입니다. 실패는 해당 공고만 대체 처리하며 보고서 하단에 안내합니다.
 
@@ -193,7 +203,7 @@ AI와 백엔드를 함께 반영하면 다음 모니터링에서 다시 수집�
 
 첨부 입력은 총 120,000자/파일당 40,000자 안에서 분량을 배분하여 뒤쪽 공고문 누락을 줄입니다. 모델 입력 16,000자는 공고·접수 안내를 우선 배정합니다. 누락된 필드는 저장 분석 문장이 아닌 표제가 있는 원문 구절로만 보완합니다. 기존 보고서는 재전송이 아니라 새 보고서 생성이 필요합니다.
 
-기존 환경변수에 `REPORT_BRIEF_MODEL=gpt-5-nano`가 지정되어 있으면 기본값 변경보다 우선합니다. mini를 적용하려면 `REPORT_BRIEF_MODEL=gpt-5-mini`로 바꾼 뒤 AI 서버를 재시작하세요. PDF 줄 복원은 새 파싱부터 적용되며 기존 파싱 결과의 재사용은 별도입니다.
+기존 환경변수는 기본값보다 우선합니다. 종료된 `gpt-5-mini` 또는 `gpt-5-nano`가 지정되어 있으면 `REPORT_BRIEF_MODEL=gpt-6-luna`로 바꾼 뒤 AI 서버를 재시작하세요. PDF 줄 복원은 새 파싱부터 적용되며 기존 파싱 결과의 재사용은 별도입니다.
 
 ## 분석 시도 ID와 보고서 조건 검증
 
@@ -246,7 +256,7 @@ API 키·회사 자료·공고 원문·모델 응답·예외 메시지·전체 H
 한 개의 금액 발췌만 있는 경우도 공백 제외 15자 이상이며 실제 금액과 과제당·총예산 같은 범위가 명시되고 원문에서 유일한 경우에만 같은 복구를 허용합니다. 재배열된 모델 인용을 그대로 신뢰하는 방식이 아니라 실제 연속 원문으로 교체하며, 주변 예산 조건을 빠뜨린 표시문은 계속 거부합니다.
 
 
-보고서 추론 강도는 공개 공고와 역할별 검증 입력 6건의 실제 비교를 거쳐 `low`를 기본값으로 선택했습니다. 같은 gpt-5-mini/5,000 출력 토큰 조건에서 low는 6건 모두 30초 안에 구조화 응답을 완료했고, medium은 긴 공고 3건에서 추론으로 출력 상한에 도달했습니다. 세 강도 모두 복잡한 예산 조건 일부는 원문 정리문으로 대체됐으므로 모델 강도 자체가 정확도를 보장하지 않습니다. 비교 조건·시간·한계는 `docs/DESIGN.md`의 이메일 후속 표시 절에 기록합니다. 기존 환경에 `REPORT_BRIEF_REASONING_EFFORT`가 있으면 그 값이 우선하며, 새 기본값은 AI 재시작 후 새 보고서 생성에 적용됩니다.
+보고서 추론 강도는 `low`를 기본값으로 유지합니다. 기존 모델의 지연·품질 비교 결과는 새 모델에 그대로 적용할 수 없으며, 기존 환경에 `REPORT_BRIEF_REASONING_EFFORT`가 있으면 그 값이 우선합니다. 모델 교체 후 실제 공고의 품질·총비용은 별도 확인이 필요합니다.
 
 
 참여 역할 표시는 예산·지원기간만 설명하는 별도 각주를 분리합니다. 필수 파트너·기관 제외·컨소시엄 유지 등 참여조건은 그대로 보존합니다. 보고서 표시 전용 글머리표 정리기는 `▸IRIS`처럼 공백이 없는 문서 기호도 처리하며, 체크박스 선택은 먼저 해석합니다. 전화·이메일·URL·숫자나 실제 단어는 바꾸지 않습니다. 원문과 모델 설정은 유지하며 새 보고서부터 표시 정리가 적용됩니다.
@@ -313,6 +323,6 @@ POST /internal/monitoring/participation-rewrite와 /participation-rewrite/stream
 
 요청은 `sources[{id,text}], documents[{id,title,sourceId,excerpt,stage,appliesTo}], incomplete`, 응답은 `notes[{sourceId,quote,text,scope,documentId,scopeQuote,appliesTo}], status`입니다. 상태는 READY/PARTIAL/UNAVAILABLE이며 Java가 작업 대기 상태 PENDING을 관리합니다. 각각의 인용과 범위를 검증하며 표시문에만 깨진 기호를 제외하고 저장 원문은 수정하지 않습니다.
 
-기본 `SUBMISSION_NOTES_ENABLED=true`, `SUBMISSION_NOTES_MODEL=gpt-5-mini`, 기존 `OPENAI_API_KEY`를 사용합니다. 모델 문맥은 최대 32,000자, 출력 6,000토큰, 전체 45초·동시 2개·재시도 없음입니다. 결과 영속화와 동일 입력의 단일 호출은 백엔드가 담당합니다. 모델/프롬프트 정책을 바꿔 기존 결과 재생성이 필요하면 Python `prompts.VERSION`과 Java `SubmissionNotesService.VERSION`을 함께 갱신하세요. 실패/부분 결과도 같은 정책·입력에서는 재사용합니다.
+기본 `SUBMISSION_NOTES_ENABLED=true`, `SUBMISSION_NOTES_MODEL=gpt-6-luna`, 기존 `OPENAI_API_KEY`를 사용합니다. 모델 문맥은 최대 32,000자, 출력 6,000토큰, 전체 45초·동시 2개·재시도 없음입니다. 결과 영속화와 동일 입력의 단일 호출은 백엔드가 담당합니다. 모델/프롬프트 정책을 바꿔 기존 결과 재생성이 필요하면 Python `prompts.VERSION`과 Java `SubmissionNotesService.VERSION`을 함께 갱신하세요. 실패/부분 결과도 같은 정책·입력에서는 재사용합니다.
 
 모의 회귀는 `.venv\Scripts\python.exe -m pytest tests/domains/submission tests/domains/report -q`로 실행합니다. 실제 모델 검증 결과는 Git 제외 빌드 산출물에만 기록하며 키나 전체 원문을 일반 로그에 남기지 않습니다.

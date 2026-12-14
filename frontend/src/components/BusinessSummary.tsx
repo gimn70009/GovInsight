@@ -92,10 +92,10 @@ function SubmissionDocumentRow({ item, detail, notes, commonNotes }: { item: Sub
     </tr>
     {evidenceOpen && <tr className="business-summary__document-evidence-row">
       <td colSpan={2}><div id={evidenceId} className="business-summary__document-source">
-        <strong>{documentLabel} · 원문 근거</strong>
-        <SubmissionSource source={item.source} detail={detail} />
         {!conditional && hasGuidance && <div className="business-summary__document-details"
           role="region" aria-label={`${names.join(' · ')} 제출 안내`}>{guidance}</div>}
+        <strong>{documentLabel} · 원문 근거</strong>
+        <SubmissionSource source={item.source} detail={detail} />
       </div></td>
     </tr>}
   </Fragment>

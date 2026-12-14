@@ -33,7 +33,7 @@ _EXCEPTION = re.compile(r"다만|경우|한하여|한해|해당|제외|면제|�
 @dataclass(frozen=True)
 class NotesSettings:
     api_key: str = field(default="", repr=False)
-    model: str = "gpt-5-mini"
+    model: str = "gpt-6-luna"
     enabled: bool = True
     timeout: float = 45.0
 
@@ -42,7 +42,7 @@ class NotesSettings:
         load_dotenv(Path(__file__).resolve().parents[3] / ".env")
         return cls(
             api_key=os.getenv("OPENAI_API_KEY", "").strip(),
-            model=os.getenv("SUBMISSION_NOTES_MODEL", "gpt-5-mini").strip(),
+            model=os.getenv("SUBMISSION_NOTES_MODEL", "gpt-6-luna").strip(),
             enabled=os.getenv("SUBMISSION_NOTES_ENABLED", "true").lower() == "true",
         )
 

@@ -157,6 +157,7 @@
 .business-summary__formats-toggle { color: #50657e; background: #f7f9fc; border-color: #d8e1ec; cursor: pointer; }
 .business-summary__formats-toggle:hover, .business-summary__formats-toggle[aria-expanded="true"] { color: #245392; background: #edf4fd; border-color: #adc8eb; }
 .business-summary__document-details { margin-top: 14px; padding-top: 14px; border-top: 1px solid #e7edf5; }
+.business-summary__document-source > .business-summary__document-details:first-child { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 14px; }
 .business-summary__document-formats { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .business-summary__document-formats > strong { color: #53667d; font-size: 12px; font-weight: 600; }
 .business-summary__document-formats > ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
