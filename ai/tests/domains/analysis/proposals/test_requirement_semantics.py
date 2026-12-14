@@ -52,3 +52,12 @@ def test_bonus_list_does_not_turn_into_unconditional_submission_obligations():
 def test_duplicate_quotes_with_different_scope_are_not_assumed_optional():
     text = "□ 가점 증빙서류\n인증 확인서\n□ 공통 제출서류\n인증 확인서"
     assert not preference_submission("인증 확인서", text)
+
+
+def test_mixed_project_type_and_preference_section_is_not_bonus_only():
+
+    assert not preference_submission(
+        "구매증빙 사진",
+        "□ 제출서류\n◦ 선택 제출서류: 신청 과제유형 및 우대사항 확인 후 해당서류 제출\n"
+        "구매증빙 사진",
+    )

@@ -20,6 +20,8 @@ def preference_submission(quote: str, text: str) -> bool:
         before = text[:positions[match.start()]]
         headings = list(re.finditer(r"(?m)^\s*(?:[□■]|\d+[.]\s+)\s*[^\n]+", before))
         block = before[headings[-1].start():] if headings else before[-1200:]
+        if re.search(r"(?:과제|신청|지원)\s*유형[^\n]*우대", block):
+            return False
         if not re.search(r"(?:우대|가점).{0,60}(?:증빙|서류|신청|받고자)", block):
             return False
         # A later common/required submission subsection starts a new obligation.

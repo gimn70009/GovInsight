@@ -18,14 +18,14 @@ import java.util.regex.Pattern;
 final class SubmissionDocumentResolver {
     private static final int MAX_TEXT = 200_000;
     private static final int MAX_BLOCK = 8_000;
-    private static final String DOCUMENT = "체크리스트|계획서|신청서|공적조서|동의서|확인서|증명서|증명원|확약서|서약서|추천서|제안서|보고서|재무제표|등록증|등기부등본|등본|초본|증빙양식|증빙서류|증빙자료|이력서|사본|공문|발표자료";
-    private static final Pattern TITLE = Pattern.compile("^.{0,150}?(?:" + DOCUMENT + ")[\\\"”’']?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매|개))?(?:\\h*[（(][^\\n]{0,100}[)）])?\\h*$");
-    private static final Pattern HEADING = Pattern.compile("^(?:(?:[□■○◦●ㅇ•*-]|\\d+[.)])\\h*)?[<\\[(（]?\\h*((?:(?:협약|선정|평가)[가-힣\\h]{0,12})?(?:제\\h*출|신\\h*청|접\\h*수|구\\h*비)\\h*(?:서\\h*류|자\\h*료)(?:\\h*(?:목록|안내))?)\\h*[>\\])）]?\\h*[:：]?\\h*(.*)$");
+    private static final String DOCUMENT = "체크리스트|계획서|신청서|공적조서|동의서|확인서|증명서|증명원|확약서|서약서|추천서|제안서|보고서|재무제표|등록증|등기부등본|등본|초본|증빙양식|증빙서류|증빙자료|이력서|사본|공문|발표자료|요약서|지정증|지정서|대조표|각서|신고서|고유번호증|운영규정|사업실적|협정서";
+    private static final Pattern TITLE = Pattern.compile("^.{0,150}?(?:" + DOCUMENT + ")[\\\"”’']?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매|개|식))?(?:\\h*[（(][^\\n]{0,100}[)）])?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매|개|식))?\\h*$");
+    private static final Pattern HEADING = Pattern.compile("^(?:(?:[□■○◦●ㅇ•*-]|\\d+[.)]|[가-하][.)])\\h*)?[<\\[(（]?\\h*((?:(?:협약|선정|평가)[가-힣\\h]{0,12})?(?:제\\h*출|신\\h*청|접\\h*수|구\\h*비)\\h*(?:서\\h*류|자\\h*료)(?:\\h*(?:목록|안내))?)\\h*[>\\])）]?\\h*[:：]?\\h*(.*)$");
     private static final Pattern PREFIX = Pattern.compile("^(?:[①-⑳□○◦●ㅇ•-]|\\d+[.)])\\h*");
     private static final Pattern REFERENCE = Pattern.compile("^[\\[(（](?:붙임|별첨|첨부|서식|별지|양식)\\h*(?:제\\h*)?[\\d, .-]+(?:호)?[\\])）]\\h*");
     private static final Pattern COLUMN = Pattern.compile("(?:유형\\h*\\d+|주관(?:연구개발)?기관|공동(?:연구개발)?기관|영리기관|비영리기관|개인기업|법인기업)");
     private static final Pattern MARK = Pattern.compile("[○◯O●◎✓√X×✕✗-]", Pattern.CASE_INSENSITIVE);
-    private static final Pattern OUTLINE = Pattern.compile("^(?:[□■]|\\d+[.)]\\h*|[가-하][.)]\\h*)");
+    private static final Pattern OUTLINE = Pattern.compile("^(?:[□■]|\\d+(?:[.)]\\h*|\\h+)|[가-하][.)]\\h*)");
     private static final Pattern BOUNDARY = Pattern.compile("^(?:[<\\[(（]?\\h*)?(?:평가\\h*및\\h*선정절차|신청[·ㆍ\\h]*접수$|문의처|유의사항|서류\\h*작성|(?:신청|제출|접수)\\h*(?:방법|방식|기간|기한|장소|일정)|평가\\h*(?:방법|기준)|선정\\h*절차|지원\\h*(?:내용|자격)|첨부\\h*파일|붙임\\h*\\d|서식\\h*\\d|별지\\h*\\d)");
     private static final Pattern BLOCKED = Pattern.compile("^(?:[□■\\[<(]|\\d+[.)])?\\h*(?:참고\\h*자료|작성\\h*예시|작성\\h*견본|양식\\h*목록|첨부\\h*목록)");
     private static final Pattern EXCLUDED_FILE = Pattern.compile("(?i)예시|견본|FAQ|참고자료|신청서|계획서|동의서|서식|양식|운영지침");
@@ -342,7 +342,9 @@ final class SubmissionDocumentResolver {
             if (instruction.length() > 800 || instruction.matches(".*(?:예시|견본|참고용).*")) continue;
             boolean conditional = CONDITIONAL.matcher(instruction).find() || !excluded.isEmpty();
             if (EXEMPTION.matcher(instruction).find() && !conditional) continue;
-            String level = instruction.contains("선택") ? "OPTIONAL" : conditional ? "CONDITIONAL" : "MANDATORY";
+            boolean optional = Pattern.compile("선택\\h*(?:제출|서류)|(?:제출|서류)\\h*(?:여부는|는)?\\h*선택"
+                    + "|[（(\\[]\\h*선택\\h*[)）\\]]|(?m)^선택$").matcher(instruction).find();
+            String level = optional ? "OPTIONAL" : conditional ? "CONDITIONAL" : "MANDATORY";
             if (instruction.contains("권장")) continue;
             var rowNotes = new ArrayList<String>();
             for (String note : shared) {

@@ -41,6 +41,23 @@ final class StructuredSubmissionTable {
             if (rawRows.length < 2 || rawRows.length > 10_000) continue;
             int width = rawRows[0].split("\t", -1).length;
             if (width < 2 || width > 256 || Arrays.stream(rawRows).anyMatch(row -> row.split("\t", -1).length != width)) continue;
+            int previousTable = context.lastIndexOf("[/표]");
+            String localContext = previousTable < 0 ? context : context.substring(previousTable + 4);
+            var localHeading = Pattern.compile("(?m)^\\h*[□■○◦●•][^\\n]*(?:제출|신청|구비)\\h*(?:서류|자료)[^\\n]*$").matcher(localContext);
+            int headingStart = 0;
+            while (localHeading.find()) headingStart = localHeading.start();
+            localContext = localContext.substring(headingStart);
+            var firstHeaders = Arrays.stream(rawRows[0].split("\t", -1)).map(StructuredSubmissionTable::key).toList();
+            int numberColumn = -1;
+            for (int c = 0; c < width; c++) if (firstHeaders.get(c).matches("구분|번호|순번|연번")) numberColumn = c;
+            final int number = numberColumn;
+            boolean numbered = number >= 0 && Arrays.stream(rawRows).skip(1)
+                    .allMatch(row -> row.split("\t", -1)[number].strip().matches("\\d+[.)]?"))
+                    && firstHeaders.stream().filter(value -> value.matches("제출서류|제출자료|서류명")).count() == 1
+                    && firstHeaders.stream().allMatch(value -> value.matches("구분|번호|순번|연번|제출서류|제출자료|서류명|비고|제출대상|대상"));
+            boolean scopedEvidence = firstHeaders.containsAll(List.of("구분", "세부내용", "증빙자료"))
+                    && localContext.matches("(?s).*(?:제출|신청|구비)\\h*(?:서류|자료).*");
+            boolean declared = numbered || scopedEvidence;
             var matrix = SubmissionMatrix.read(rawRows, context, text.substring(matcher.end()), fileName);
             if (matrix != null) {
                 result.addAll(matrix);
@@ -72,7 +89,7 @@ final class StructuredSubmissionTable {
                     if (!nameHeader(candidate.get(column))) continue;
                     int count = 0;
                     for (int r = i + 1; r < rawRows.length; r++) {
-                        if (SubmissionNameCell.read(rawRows[r].split("\t", -1)[column]) != null) count++;
+                        if (readName(rawRows[r].split("\t", -1)[column], declared) != null) count++;
                     }
                     if (count > best) { best = count; nameColumn = column; ambiguous = false; }
                     else if (count == best && count > 0) ambiguous = true;
@@ -88,8 +105,8 @@ final class StructuredSubmissionTable {
             int priorCount = result.size();
             for (int r = headerIndex + 1; r < rawRows.length; r++) {
                 String[] cells = rawRows[r].split("\t", -1);
-                var name = SubmissionNameCell.read(cells[nameColumn]);
-                if (name == null || name.notes().stream().anyMatch(note ->
+                var name = readName(cells[nameColumn], declared);
+                if (name == null || !declared && name.notes().stream().anyMatch(note ->
                         note.matches(".*(?:제출\\s*(?:불필요|면제|생략)|제출하지|미제출|대체|대신).*"))) {
                     if (!cells[nameColumn].isBlank()) notes.add(new SubmissionNote(
                             "제출서류 표의 서류명 또는 예외를 자동 검증하지 못했습니다. 원문 행을 확인해 주세요.",
@@ -121,7 +138,14 @@ final class StructuredSubmissionTable {
                     if (value.isBlank()) continue;
                     if (header.matches("순번|번호|연번")) continue;
                     if (header.matches("구분|필수여부|제출여부|제출구분|필수선택")) {
-                        if (!value.matches("\\d+[.)]?")) marker = value;
+                        if (scopedEvidence) {
+                            target = value.replace("⏎", " ").replaceAll("\\h+", " ");
+                            conditions.add("적용 구분: " + target);
+                        } else if (!value.matches("\\d+[.)]?")) marker = value;
+                    } else if (declared && header.equals("비고") && value.replace("⏎", " ")
+                            .matches("[가-힣 ·ㆍ·/]+(?:기관|기업|법인|개인|신청자|사업자|대상자)")) {
+                        target = value.replace("⏎", " ").replaceAll("\\h+", " ");
+                        conditions.add("제출 대상: " + target);
                     } else if (nameHeader(header)
                             && key(value).matches("필수|필수제출|해당시|해당시제출|선택|선택제출")) {
                         marker = value;
@@ -150,6 +174,11 @@ final class StructuredSubmissionTable {
                     case "해당시", "해당시제출" -> "CONDITIONAL";
                     default -> null;
                 };
+                if (declared && level == null) {
+                    if (localContext.matches("(?s).*(?:해당\\h*서류|해당\\h*시|경우).*(?:제출).*")) level = "CONDITIONAL";
+                    else if (localContext.matches("(?s).*(?:모든|필수|공통).*(?:서류|제출).*")) level = "MANDATORY";
+                    else if (localContext.matches("(?s).*선택\\h*제출.*")) level = "OPTIONAL";
+                }
                 if (roleColumns) {
                     if (incompleteRoles) continue;
                     if (included.isEmpty()) continue;
@@ -160,7 +189,10 @@ final class StructuredSubmissionTable {
                         if (!"OPTIONAL".equals(level)) level = "CONDITIONAL";
                     }
                 }
-                if (!conditions.isEmpty() && !"OPTIONAL".equals(level)) level = "CONDITIONAL";
+                if (!conditions.isEmpty() && !"OPTIONAL".equals(level)
+                        && !(declared && "MANDATORY".equals(level))) level = "CONDITIONAL";
+                if (declared && name.notes().stream().anyMatch(note -> note.matches(
+                        ".*(?:제출\\s*(?:불필요|면제|생략)|제출하지|미제출).*"))) level = "CONDITIONAL";
                 if ("CONDITIONAL".equals(level)) {
                     var recipients = instructions.stream().filter(value -> value.matches("[가-힣 ·]+(?:기관|기업|법인|개인|신청자|사업자|대상자)")).toList();
                     for (String recipient : recipients) {
@@ -225,7 +257,11 @@ final class StructuredSubmissionTable {
     }
 
     private static boolean nameHeader(String value) {
-        return value.matches("서류명|(?:제출|신청|접수|구비)(?:서류|자료)(?:목록|명)?");
+        return value.matches("서류명|증빙자료|(?:제출|신청|접수|구비)(?:서류|자료)(?:목록|명)?");
+    }
+
+    private static SubmissionNameCell readName(String value, boolean declared) {
+        return declared ? SubmissionNameCell.declared(value) : SubmissionNameCell.read(value);
     }
 
     private static boolean appliesTo(String note, String title) {

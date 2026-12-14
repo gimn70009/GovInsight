@@ -31,6 +31,8 @@ final class SubmissionPreferenceScope {
             int start = Math.max(0, before.length() - 1200);
             while (headings.find()) start = headings.start();
             String block = before.substring(start);
+            // A shared heading covering project types AND bonuses is not bonus-only.
+            if (Pattern.compile("(?:과제|신청|지원)\\s*유형[^\\n]*우대").matcher(block).find()) return false;
             if (!PREFERENCE.matcher(block).find()) return false;
             int last = Math.max(block.lastIndexOf("우대"), block.lastIndexOf("가점"));
             if (Pattern.compile("(?:공통|모든|전체).{0,15}(?:제출|서류)").matcher(block.substring(last)).find()) return false;
