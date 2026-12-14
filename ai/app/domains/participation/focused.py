@@ -71,7 +71,7 @@ PROMPT = KOREAN_PROSE_POLICY + (
     'scope는 사업/유형, audience는 인용 주체다. scope_checks를 먼저 items로 추출한다. '
     'scope_windows 각 구간의 조건을 처리하고 scope를 그대로 쓴다. '
     'null 구간에 다른 구간 범위를 잇지 않는다. 특정 분야·기관 조건을 전체로 확대하지 않는다.\n'
-    '2. 자격표 우선. 사업·주체별 required_spans의 조건·선행 단계·예외를 '
+    '2. 신청 주체·자격표 우선. required_spans의 조건·선행 단계·예외를 '
     '빠짐없이 items/details로 연결한다. 미해결은 unresolved_source_ids에 남긴다. '
     '다른 사업·역할로 대체 금지. 동일 조건 본문도 인용. '
     'required_rows의 주체별 요건은 본문에, 대안·정의는 설명에 쓴다. 표 전체를 요'
@@ -381,7 +381,7 @@ def project(extraction, selected, request):
             reason = "SOURCE_NOT_SELECTED"
         elif not quote or not quote.strip():
             reason = "QUOTE_NOT_IN_SOURCE"
-        elif len(quote) > 600:
+        elif not citations.stored_spans(item.quote, quote):
             reason = "QUOTE_TOO_LONG"
         elif not item.text or not item.text.strip():
             reason = "EMPTY_TEXT"
@@ -413,7 +413,7 @@ def project(extraction, selected, request):
                 not detail_original
                 or not detail_quote
                 or not detail_quote.strip()
-                or len(detail_quote) > 600
+                or not citations.stored_spans(detail.quote, detail_quote)
                 or not detail.text.strip()
                 or (citations.partial_reference(detail.quote) and not (
                     completeness.quantities(detail.text).keys()
@@ -447,7 +447,7 @@ def project(extraction, selected, request):
                     or coverage.quantity_review(
                         ([item.text] if detail.source_id == item.source_id else []) + [detail.text],
                         [detail_quote], inventories[detail.source_id]),
-                    supporting_quotes=[detail_quote],
+                    supporting_quotes=citations.stored_spans(detail.quote, detail_quote),
                 )
             )
         semantic_reason = completeness.review_reason(
@@ -490,7 +490,7 @@ def project(extraction, selected, request):
                 text=item.text.strip(),
                 review_required=bool(semantic_reason) or not complete_sentence(item.text),
                 group_label=source.group_label,
-                supporting_quotes=[quote],
+                supporting_quotes=citations.stored_spans(item.quote, quote),
                 kind=item.kind,
                 scope=(owner if original.scope_regions else context_labels.program_scope(
                     scope_label(item.scope), source.excerpt, quote)),

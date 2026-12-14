@@ -64,6 +64,13 @@ export function companyParticipationExclusions(guide: ParticipationGuide | null 
   return identicalConditions(entries.filter(entry => displayable(entry) && entry.rule.section === 'EXCLUSION'))
 }
 
+/** Keep unverified originals accessible without presenting generated claims as facts. */
+export function companyParticipationUnresolved(guide: ParticipationGuide | null | undefined) {
+  const entries = guide?.categories?.flatMap(category => category.rows.flatMap(row => row.entries)) ?? []
+  return uniqueSources(entries.filter(entry => entry.displayStatus !== 'VERIFIED')
+    .flatMap(entry => entry.rule.sources))
+}
+
 /** Administrative setup is displayed separately from applicant qualifications. */
 export function companyParticipationGuidance(guide: ParticipationGuide | null | undefined) {
   const entries = guide?.categories?.flatMap(category => category.rows.flatMap(row => row.entries)) ?? []

@@ -655,7 +655,9 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
   const analysisNotice = missingAnalysisNotice(detail)
   const applicationExpired = isApplicationExpired(detail.analysis)
   const eligible = analysis
-    ? applicationExpired ? ['지원 불가능', 'danger'] as const : eligibility[analysis.eligibility]
+    ? analysis.proposal.documentType === 'GENERAL_NOTICE'
+      ? ['신청 대상 아님', 'neutral'] as const
+      : applicationExpired ? ['지원 불가능', 'danger'] as const : eligibility[analysis.eligibility]
     : null
   const changeImpact = analysis ? getChangeImpact(detail, analysis.favorableOrNot) : null
   const proposalSections = (analysis?.proposal.sections ?? [])

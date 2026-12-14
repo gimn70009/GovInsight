@@ -84,7 +84,21 @@ final class SubmissionDocumentResolver {
             }
         }
         return new SubmissionGuide(result.stream().filter(item -> !coveredCategory(item, result))
+                .map(item -> preferenceScope(item, body, attachments))
                 .map(SubmissionDocumentDisplay::prepare).toList(), List.copyOf(notes.values()));
+    }
+
+    private static SubmissionDocument preferenceScope(SubmissionDocument item, String body, List<DocumentAttachment> files) {
+        var source = item.source();
+        if (source == null || "OPTIONAL".equals(item.requirementLevel()) || "RECOMMENDED".equals(item.requirementLevel())) return item;
+        String text = "NOTICE_BODY".equals(source.origin()) ? body : files.stream()
+                .filter(file -> java.util.Objects.equals(file.getFileName(), source.attachmentName()))
+                .map(DocumentAttachment::getExtractedText).filter(java.util.Objects::nonNull).findFirst().orElse("");
+        if (!SubmissionPreferenceScope.contains(source.excerpt(), text)) return item;
+        var conditions = new ArrayList<>(item.conditions());
+        if (!conditions.contains(SubmissionPreferenceScope.CONDITION)) conditions.add(SubmissionPreferenceScope.CONDITION);
+        return new SubmissionDocument(item.title(), item.detail(), "CONDITIONAL", item.stage(),
+                SubmissionPreferenceScope.target(item.appliesTo()), source, item.documentNames(), conditions, item.formats());
     }
 
     private static boolean coveredCategory(SubmissionDocument candidate, List<SubmissionDocument> documents) {

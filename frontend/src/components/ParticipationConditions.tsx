@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import { BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ClipboardCheck, ExternalLink, Factory, FileText, Landmark, TriangleAlert, TrendingUp } from 'lucide-react'
 import type { DocumentDetail, ParticipationRule, ParticipationCriterionEntry } from '../api/types'
 import { evidenceAttachment } from '../utils/businessSummary'
-import { companyParticipationRows, companyParticipationGuidance, companyParticipationExclusions, companyConditionSourceKey, companyConditionPresentation, companyConditionScope, companyConditionAppliesTo, activeCompanyConditionProgram } from '../utils/companyParticipation'
+import { companyParticipationRows, companyParticipationGuidance, companyParticipationExclusions, companyParticipationUnresolved, companyConditionSourceKey, companyConditionPresentation, companyConditionScope, companyConditionAppliesTo, activeCompanyConditionProgram } from '../utils/companyParticipation'
 import { conditionDetailLines } from '../utils/conditionDetailLines'
 import './ParticipationConditions.css'
 
@@ -20,7 +20,7 @@ function sourceSection(source: RuleSource) {
     .replace('[확인서 적용 예외] ', '공고 적용 예외 · ')
 }
 
-function RuleEvidence({ item, detail }: { item: ParticipationRule; detail: DocumentDetail }) {
+function RuleEvidence({ item, detail }: { item: Pick<ParticipationRule, 'sources'>; detail: DocumentDetail }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const id = useId()
   // Keep distinct originals, including conflicting text; only remove exact duplicate citations.
@@ -143,6 +143,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
     .filter(row => row.mandatory.length || row.preference.length)
   const guidance = companyParticipationGuidance(detail.participationGuide)
   const exclusions = companyParticipationExclusions(detail.participationGuide)
+  const unresolved = companyParticipationUnresolved(detail.participationGuide)
   const allEntries = [...allRows.flatMap(row => [...row.mandatory, ...row.preference]), ...exclusions]
   const programs = [...new Set(allEntries.flatMap(entry => companyConditionScope(entry)?.split(' / ') ?? []))]
     .filter(value => value !== '공통' && !value.endsWith(' · 공통'))
@@ -233,6 +234,11 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
       </> : !pending && <SectionStatus state={status === 'UNAVAILABLE' ? 'unavailable' : 'empty'}
         title={status === 'UNAVAILABLE' ? '신청 자격 확인을 완료하지 못했습니다' : '신청 자격은 원문에서 확인해 주세요'}
         description={status === 'UNAVAILABLE' ? '공고 원문에서 지원 대상과 신청 요건을 확인해 주세요.' : '정리된 신청 조건을 찾지 못했습니다.'} />}
+      {unresolved.length > 0 && <details className="participation-guide__unresolved">
+        <summary>아직 정리되지 않은 원문 구간 {unresolved.length}개</summary>
+        <p>아래 원문에는 표시된 요약에 반영되지 않은 자격·예외가 포함될 수 있습니다.</p>
+        <RuleEvidence item={{ sources: unresolved }} detail={detail} />
+      </details>}
       {guidance.length > 0 && <section className="participation-guide__group participation-guide__application-guidance"
         aria-labelledby={`${headingId}-guidance`}>
         <header className="participation-guide__group-heading">

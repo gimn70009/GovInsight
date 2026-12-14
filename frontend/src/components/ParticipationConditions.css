@@ -109,3 +109,6 @@
 .participation-guide__exclusions .participation-guide__condition-toggle:is(:hover, [aria-expanded="true"]) { background: #fff4f2; }
 
 .participation-guide__application-guidance { margin-top: 20px; }
+.participation-guide__unresolved { margin-top: 16px; }
+.participation-guide__unresolved > summary { cursor: pointer; font-weight: 600; }
+.participation-guide__unresolved > p { margin: 8px 0; }

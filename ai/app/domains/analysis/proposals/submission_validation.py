@@ -9,6 +9,10 @@ import re
 import unicodedata
 
 from app.domains.analysis.proposals.submission_contents import linked_contents
+from app.domains.analysis.proposals.submission_context import (
+    PREFERENCE_CONDITION,
+    preference_submission,
+)
 from app.domains.analysis.proposals.submission_evidence import submission_section_contains
 from app.domains.analysis.proposals.submission_names import (
     same_period_submission_source,
@@ -28,6 +32,7 @@ from app.domains.analysis.proposals.submission_requirements import (
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 from app.domains.analysis.schemas.result import (
     PreparationChecklistItem,
+    RequirementLevel,
     RequirementStage,
 )
 
@@ -341,4 +346,28 @@ def validate_submission_documents(
             f"제출 여부 확인: {item.title} — 제출 근거의 대상·조건을 자동 검증하지 못했습니다. "
             f"{label}에서 제출 대상·조건과 상위 서류에 포함할 내용인지 확인합니다."
         )
+    for item in verified:
+        if (
+            item.source
+            and item.requirement_level not in {
+                RequirementLevel.OPTIONAL, RequirementLevel.RECOMMENDED,
+            }
+            and preference_submission(item.source.excerpt, _own_text(item, document))
+        ):
+            item.requirement_level = RequirementLevel.CONDITIONAL
+            current = item.applies_to or ""
+            if PREFERENCE_CONDITION not in current:
+                generic = current in {
+                    "", "원문에 명시된 제출 대상", "제출 대상 확인 필요", "참여기업",
+                }
+                target = PREFERENCE_CONDITION if generic else f"{current} / {PREFERENCE_CONDITION}"
+                # Preserve a long specific recipient; the action still carries
+                # the preference condition without exceeding the API contract.
+                item.applies_to = target if len(target) <= 200 else current
+            if not item.next_action.startswith(PREFERENCE_CONDITION):
+                action = f"{PREFERENCE_CONDITION}, {item.next_action}"
+                item.next_action = (
+                    action if len(action) <= 300
+                    else f"{PREFERENCE_CONDITION}, 해당 증빙서류를 준비합니다."
+                )
     return verified, list(dict.fromkeys(notes))

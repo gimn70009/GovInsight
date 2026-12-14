@@ -18,6 +18,30 @@ def partial_reference(value):
     return bool(match and any(match[index] for index in (3, 4, 5)))
 
 
+def stored_spans(reference, quote):
+    """Store a bounded referenced table row without dropping its tail.
+
+    Four existing 600-character slots are enough for normal multi-clause rows.
+    Verbatim oversized output and unstructured long lines remain rejected.
+    """
+    if len(quote) <= 600:
+        return [quote]
+    match = REFERENCE.fullmatch(reference)
+    if not match or match[2] or not re.search(r"[\t⏎]", quote):
+        return []
+    parts = []
+    remaining = quote
+    while remaining and len(parts) < 4:
+        end = min(600, len(remaining))
+        if end < len(remaining):
+            boundaries = list(re.finditer(r"[\n⏎\t]|(?<=[.!?。])\s+", remaining[:end]))
+            if boundaries:
+                end = boundaries[-1].end()
+        parts.append(remaining[:end])
+        remaining = remaining[end:]
+    return parts if not remaining else []
+
+
 def resolve(value, source):
     match = REFERENCE.fullmatch(value)
     if not match:

@@ -14,6 +14,7 @@ public final class PreparationCompatibility {
         JsonNode root = mapper.readTree(json);
         if (!(root.path("preparation") instanceof ObjectNode preparation)) return json;
         separateSubmissionReviews(preparation, mapper);
+        normalizeRequirementSemantics(preparation, mapper);
         JsonNode inputs = preparation.remove("companyInputs");
         if (inputs == null || !inputs.isArray()) return mapper.writeValueAsString(root);
         ArrayNode agenda = array(preparation, "meetingAgenda", mapper);
@@ -49,6 +50,39 @@ public final class PreparationCompatibility {
             }
         }
         return mapper.writeValueAsString(root);
+    }
+
+    private static void normalizeRequirementSemantics(ObjectNode preparation, ObjectMapper mapper) {
+        var nonBlocking = new java.util.HashSet<String>();
+        for (JsonNode value : preparation.path("submissionDocuments")) {
+            if (!(value instanceof ObjectNode item)) continue;
+            String section = item.path("source").path("sectionTitle").asText("").replaceAll("\\s+", "");
+            if (!section.matches(".*(?:우대|가점).*(?:증빙|서류).*")) continue;
+            nonBlocking.add(item.path("title").asText());
+            if (!"MANDATORY".equals(item.path("requirementLevel").asText())) continue;
+            item.put("requirementLevel", "CONDITIONAL");
+            String target = item.path("appliesTo").asText("");
+            item.put("appliesTo", SubmissionPreferenceScope.target(target));
+            item.put("nextAction", SubmissionPreferenceScope.CONDITION + ", 해당 증빙서류를 준비합니다.");
+        }
+        if (preparation.path("eligibilityChecklist") instanceof ArrayNode items) {
+            for (int i = items.size() - 1; i >= 0; i--) {
+                JsonNode item = items.get(i), source = item.path("source");
+                String excerpt = source.path("excerpt").asText("").replaceAll("\\s+", "");
+                boolean automatic = source.path("sectionTitle").asText().equals("신청자격 및 지원조건 자동 검수");
+                boolean age = item.path("title").asText().contains("설립 또는 사업 운영 기간");
+                boolean qualification = excerpt.matches(".*(?:신청자격|지원대상|(?:신청|참여)(?:할수|가능)|(?:기업|기관)만(?:신청|참여)).*");
+                if (automatic && age && !qualification && excerpt.matches(".*(?:서류|제표|보고서|증명|확인서).*(?:제출|대체).*")) {
+                    nonBlocking.add(item.path("title").asText());
+                    appendReview(array(preparation, "submissionReviewNotes", mapper),
+                            "제출서류 적용 기준: " + source.path("excerpt").asText());
+                    items.remove(i);
+                }
+            }
+        }
+        if (preparation.path("strategy").path("criticalGaps") instanceof ArrayNode gaps)
+            for (int i = gaps.size() - 1; i >= 0; i--)
+                if (nonBlocking.contains(gaps.get(i).path("gap").asText())) gaps.remove(i);
     }
 
     private static void separateSubmissionReviews(ObjectNode preparation, ObjectMapper mapper) {

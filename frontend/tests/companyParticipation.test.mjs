@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   companyParticipationRows, companyParticipationExclusions, companyParticipationGuidance, companyConditionScope,
-  companyConditionPresentation, companyConditionAppliesTo, activeCompanyConditionProgram,
+  companyConditionPresentation, companyConditionAppliesTo, activeCompanyConditionProgram, companyParticipationUnresolved,
 } from '../src/utils/companyParticipation.ts'
 
 const entry = (text, section = 'BASIC', extra = {}) => ({
@@ -13,6 +13,16 @@ const entry = (text, section = 'BASIC', extra = {}) => ({
 const guide = rows => ({ rewriteStatus: 'READY', categories: [{ code: 'COMPANY_REQUIREMENTS', label: '참여기업 조건', rows }], conditions: [] })
 const row = (code, entries) => ({ code, label: '서버 라벨', entries, status: 'STATED' })
 const applicantRows = entries => companyParticipationRows(guide([row('BUSINESS_FORM', entries)]))[4]
+
+test('unresolved qualification originals remain accessible without promoting generated claims', () => {
+  const value = entry('검증되지 않은 자격 설명', 'BASIC')
+  value.displayStatus = 'REVIEW_REQUIRED'
+  value.rule.sources = [{ origin: 'ATTACHMENT', attachmentName: '공고.pdf', excerpt: '직접생산확인증명서 보유' }]
+  const input = guide([row('BUSINESS_FORM', [value, value]), row('EXPERIENCE', [value])])
+  assert.equal(applicantRows([value]).mandatory.length, 0)
+  assert.deepEqual(companyParticipationUnresolved(input), value.rule.sources)
+  assert.deepEqual(companyParticipationUnresolved(), [])
+})
 
 test('seven supported fields retain the server classification and no unrelated fields are invented', () => {
   const actual = companyParticipationRows(guide([row('REGION', [entry('서울 소재')]), row('BUSINESS_AGE', [entry('업력 7년 이내')])]))
