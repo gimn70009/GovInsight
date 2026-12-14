@@ -6,6 +6,19 @@ const source = { origin: 'NOTICE_BODY', sectionTitle: '제출서류', excerpt: '
 const required = { title: '사업계획서', detail: '지정 서식 사용', requirementLevel: 'MANDATORY', stage: 'APPLICATION', source }
 const analysis = items => ({ proposal: { preparation: { submissionDocuments: items } } })
 
+test('submission titles retain copy counts omitted from cached display names', () => {
+  for (const [title, documentNames] of [
+    ['규모 확인서(최근 2개월 이내) 중 1부', ['규모 확인서(최근 2개월 이내) 중']],
+    ['등록증 및 등기부등본 각 2부', ['등록증', '등기부등본']],
+    ['계획서 3부 및 요약서 5매', ['계획서 3부', '요약서']],
+  ]) {
+    const item = { ...required, title, documentNames, conditions: ['기관별 제출'], formats: ['PDF'] }
+    assert.deepEqual(documentPresentation(item).names, [title])
+    assert.deepEqual(documentPresentation({ ...item, documentNames: [title] }).names, [title])
+    assert.deepEqual(documentPresentation(item).conditions, item.conditions)
+  }
+})
+
 test('missing values stay unknown while amount qualifiers and multiple deadlines remain intact', () => {
   for (const value of [null, undefined, '', '  ', '확인 필요', '원문에서 확인하지 못했습니다.']) assert.equal(summaryValue(value), null)
   for (const value of ['과제당 연간 최대 2억 원, 2년 이내 / 자부담 25% 이상', '총액 9.03억 원 내외 (연간 배분 확인 필요)', '온라인 10월 30일 18시\n원본 우편 11월 2일 도착분']) assert.equal(summaryValue(`  ${value}  `), value)

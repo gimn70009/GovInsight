@@ -87,6 +87,9 @@ export function submissionDocumentName(value: string): string {
 export function documentPresentation(item: SubmissionDocument) {
   const names = item.documentNames?.filter(name => name.trim()) ?? []
   const structured = names.length > 0
+  // Stored display names may omit trailing copy counts; the full title retains their scope.
+  const hasCopyCount = /\d+\s*(?:부|매)\s*$/u.test(item.title)
+  const displayNames = structured && !hasCopyCount ? names : [item.title]
   const unavailableCondition = '원문에 ‘해당 시 제출’로 명시되어 있습니다. 구체적인 적용 대상은 원문을 확인해 주세요.'
   const conditions = item.conditions?.filter(condition => condition.trim() && condition.trim() !== unavailableCondition) ?? []
   if (!structured) {
@@ -94,7 +97,7 @@ export function documentPresentation(item: SubmissionDocument) {
     if (item.detail?.trim() && item.detail !== item.title && item.detail !== item.appliesTo) conditions.push(item.detail.trim())
   }
   return {
-    names: [...new Set((structured ? names : [item.title]).map(submissionDocumentName))],
+    names: [...new Set(displayNames.map(submissionDocumentName))],
     conditions: [...new Set(conditions)],
     description: structured && item.detail !== item.title ? item.detail : null,
     formats: [...new Set((item.formats ?? []).map(format => format.trim().toUpperCase()).filter(Boolean))],
