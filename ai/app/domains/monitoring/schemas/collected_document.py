@@ -3,6 +3,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from app.core.schemas import CamelCaseModel
+
 
 class AttachmentParseStatus(StrEnum):
     PENDING = "PENDING"
@@ -32,10 +34,16 @@ class CollectedDocument(BaseModel):
     attachments: list[CollectedAttachment] = Field(default_factory=list)
 
 
+class CollectionShortfall(CamelCaseModel):
+    requested_count: int = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=40)
+
+
 class SourceCollectionResult(BaseModel):
     source_id: int = Field(gt=0)
     documents: list[CollectedDocument] = Field(default_factory=list)
     error_message: str | None = Field(default=None, max_length=2000)
+    shortfall: CollectionShortfall | None = None
 
     @property
     def succeeded(self) -> bool:

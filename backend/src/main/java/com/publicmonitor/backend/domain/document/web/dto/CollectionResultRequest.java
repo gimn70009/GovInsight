@@ -37,9 +37,18 @@ public record CollectionResultRequest(
             @Size(max = 2000) String errorMessage,
 
             @Schema(description = "해당 소스에서 수집한 문서 목록", requiredMode = Schema.RequiredMode.REQUIRED)
-            @NotNull List<@Valid CollectedDocument> documents
+            @NotNull List<@Valid CollectedDocument> documents,
+
+            @Schema(description = "목록 탐색을 마쳤지만 요청 건수를 채우지 못한 경우의 정보")
+            @Valid CollectionShortfall shortfall
     ) {
+        public SourceResult(Long sourceId, CollectionSourceStatus status, String errorMessage,
+                List<CollectedDocument> documents) {
+            this(sourceId, status, errorMessage, documents, null);
+        }
     }
+
+    public record CollectionShortfall(@Positive int requestedCount, @NotBlank @Size(max = 40) String reason) {}
 
     @Schema(description = "수집한 게시글 정보")
     public record CollectedDocument(

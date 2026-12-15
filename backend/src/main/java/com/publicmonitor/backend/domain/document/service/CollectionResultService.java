@@ -1,7 +1,6 @@
 package com.publicmonitor.backend.domain.document.service;
 
 import com.publicmonitor.backend.domain.analysis.event.CollectionStoredEvent;
-import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.Document;
 import com.publicmonitor.backend.domain.document.entity.DocumentAttachment;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
@@ -87,7 +86,7 @@ public class CollectionResultService {
                     .findByMonitoringRunIdAndMonitoringSourceId(run.getId(), sourceResult.sourceId())
                     .orElseThrow(() -> new CollectionResultException(CollectionResultResponseCode.SOURCE_NOT_INCLUDED));
 
-            MonitoringWarningDetails.record(runSource, sourceResult);
+            int sourceWarningCount = MonitoringWarningDetails.record(runSource, sourceResult);
             if (sourceResult.status() == CollectionSourceStatus.FAILED) {
                 runSource.fail(safeError(sourceResult.errorMessage()), now);
                 failedCount++;
@@ -95,10 +94,6 @@ public class CollectionResultService {
                 continue;
             }
 
-            int sourceWarningCount = Math.toIntExact(sourceResult.documents().stream()
-                    .flatMap(document -> document.attachments().stream())
-                    .filter(attachment -> attachment.parseStatus() == AttachmentParseStatus.FAILED)
-                    .count());
             for (CollectedDocument collected : sourceResult.documents()) {
                 results.add(saveDocument(runSource, collected, now));
             }

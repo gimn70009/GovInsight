@@ -50,11 +50,13 @@ async def run_monitoring_job(job_id: UUID, request: MonitoringJobRequest) -> Non
     for result in results:
         if result.succeeded:
             logger.info(
-                "모니터링 소스 수집 완료. run_id=%s job_id=%s source_id=%s document_count=%s",
+                "모니터링 소스 수집 완료. run_id=%s job_id=%s source_id=%s document_count=%s "
+                "shortfall_reason=%s",
                 request.run_id,
                 job_id,
                 result.source_id,
                 len(result.documents),
+                result.shortfall.reason if result.shortfall else "none",
             )
             _log_collected_documents(request.run_id, job_id, result.source_id, result.documents)
         else:

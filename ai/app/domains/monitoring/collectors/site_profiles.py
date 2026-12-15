@@ -12,6 +12,7 @@ class SiteProfile:
     document_id_query_keys: tuple[str, ...] = ()
     document_id_path_pattern: str | None = None
     list_ready_selector: str | None = None
+    dynamic_pager_selector: str | None = None
     list_link_selector: str = "a[href], a[onclick]"
     list_date_selector: str | None = None
     content_html_selector: str | None = None
@@ -98,6 +99,10 @@ SITE_PROFILES = {
         ),
         document_id_query_keys=("contents_id",),
         list_ready_selector="#contentsList a[href*='contentsView']",
+        dynamic_pager_selector=(
+            ":is(.paging_area, .paging, .pagination, .paginate, .page_navi, #paging) "
+            ":is(a[href^='javascript:'], a[href='#'], button):visible"
+        ),
     ),
 
     # 중소벤처기업부 사업공고: 행 클릭 링크와 iframe 원본 HTML을 사용한다.

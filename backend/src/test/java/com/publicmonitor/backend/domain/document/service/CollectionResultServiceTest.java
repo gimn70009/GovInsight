@@ -95,6 +95,18 @@ class CollectionResultServiceTest {
     }
 
     @Test
+    void 목록_탐색_중단은_수집_실패와_구분하고_실행_당시_설정으로_경고한다() {
+        var shortfall = new CollectionResultRequest.CollectionShortfall(20, "NO_MORE_PAGES");
+        var result = new SourceResult(1L, CollectionSourceStatus.COMPLETED, null, List.of(), shortfall);
+        service.receive(new CollectionResultRequest(10L, "3ed1132b-8d61-45d9-bfab-06c1ed96f202",
+                List.of(result)));
+        assertThat(run.getStatus()).isEqualTo(MonitoringRunStatus.COLLECTED);
+        assertThat(run.getWarningCount()).isEqualTo(1);
+        assertThat(runSource.getWarningCount()).isEqualTo(1);
+        assertThat(runSource.getWarningDetailsJson()).contains("SOURCE_COLLECTION", "20건 중 0건", "다음 페이지");
+    }
+
+    @Test
     void 처음_수집한_문서와_버전_첨부파일_감지결과를_저장한다() {
         given(documentRepository.findByMonitoringSourceIdAndOriginalUrl(1L, "https://example.com/notice/1"))
                 .willReturn(Optional.empty());

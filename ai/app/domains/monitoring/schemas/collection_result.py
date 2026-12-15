@@ -6,6 +6,7 @@ from pydantic import Field
 from app.core.schemas import CamelCaseModel
 from app.domains.monitoring.schemas.collected_document import (
     AttachmentParseStatus,
+    CollectionShortfall,
     SourceCollectionResult,
 )
 
@@ -39,6 +40,7 @@ class CollectionDocumentRequest(CamelCaseModel):
 class CollectionSourceResultRequest(CamelCaseModel):
     source_id: int = Field(gt=0)
     status: CollectionSourceStatus
+    shortfall: CollectionShortfall | None = None
     error_message: str | None = Field(default=None, max_length=2000)
     documents: list[CollectionDocumentRequest] = Field(default_factory=list)
 
@@ -46,6 +48,7 @@ class CollectionSourceResultRequest(CamelCaseModel):
     def from_collected(cls, result: SourceCollectionResult) -> "CollectionSourceResultRequest":
         return cls(
             source_id=result.source_id,
+            shortfall=result.shortfall,
             status=(
                 CollectionSourceStatus.COMPLETED
                 if result.succeeded

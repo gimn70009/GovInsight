@@ -6,6 +6,7 @@ import com.publicmonitor.backend.domain.document.web.dto.CollectionSourceStatus;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunSource;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunSourceStatus;
 import com.publicmonitor.backend.domain.monitoring.web.dto.MonitoringRunWarningsResponse.Warning;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -19,17 +20,32 @@ public final class MonitoringWarningDetails {
 
     private MonitoringWarningDetails() {}
 
-    public static void record(MonitoringRunSource source, SourceResult result) {
-        List<Warning> warnings;
+    public static int record(MonitoringRunSource source, SourceResult result) {
+        var warnings = new ArrayList<Warning>();
         if (result.status() == CollectionSourceStatus.FAILED) {
-            warnings = List.of(item(source, "SOURCE_COLLECTION", null, null, explain(result.errorMessage(), true), 1));
+            warnings.add(item(source, "SOURCE_COLLECTION", null, null, explain(result.errorMessage(), true), 1));
         } else {
-            warnings = result.documents().stream().flatMap(document -> document.attachments().stream()
+            var shortfall = result.shortfall();
+            if (shortfall != null && shortfall.requestedCount() > result.documents().size()) {
+                String reason = switch (shortfall.reason()) {
+                    case "REPEATED_PAGE" -> "같은 게시글 목록이 반복돼 탐색을 멈췄어요.";
+                    case "PAGE_LIMIT" -> "목록 탐색 한도에 도달했어요.";
+                    case "PAGE_ERROR" -> "다음 목록 페이지를 불러오지 못했어요.";
+                    case "DETAIL_ERROR" -> "일부 게시글의 상세 내용을 읽지 못했어요.";
+                    case "NO_MORE_PAGES" -> "더 읽을 수 있는 다음 페이지가 없어요.";
+                    default -> "목록에서 충분한 게시글을 찾지 못했어요.";
+                };
+                String message = "설정한 %d건 중 %d건을 수집했어요. %s"
+                        .formatted(shortfall.requestedCount(), result.documents().size(), reason);
+                warnings.add(item(source, "SOURCE_COLLECTION", null, null, message, 1));
+            }
+            result.documents().stream().flatMap(document -> document.attachments().stream()
                     .filter(file -> file.parseStatus() == AttachmentParseStatus.FAILED)
                     .map(file -> item(source, "ATTACHMENT_READ", document.title(), file.fileName(),
-                            explain(file.errorMessage(), false), 1))).toList();
+                            explain(file.errorMessage(), false), 1))).forEach(warnings::add);
         }
         source.recordWarningDetails(JSON.writeValueAsString(warnings));
+        return warnings.size();
     }
 
     public static List<Warning> read(MonitoringRunSource source) {
