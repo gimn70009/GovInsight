@@ -130,7 +130,7 @@ def test_writing_rejects_missing_duplicate_invented_evidence_and_bad_tone(change
         )
 
 
-def test_less_than_four_real_sections_are_disclosed_and_input_limit_is_enforced():
+def test_short_outline_has_no_arbitrary_four_section_warning_and_input_limit_is_enforced():
     output = writing()
     output["sections"] = output["sections"][:2]
     response = verify_writing(
@@ -141,7 +141,7 @@ def test_less_than_four_real_sections_are_disclosed_and_input_limit_is_enforced(
         False,
     )
     assert len(response.sections) == 2
-    assert "4개보다 적어" in response.message
+    assert response.message == ""
     with pytest.raises(ValidationError):
         request("가" * 80_001)
 
@@ -422,7 +422,9 @@ def test_regeneration_feedback_and_previous_body_reach_writer_without_extra_call
     async def scenario():
         writer = ProposalWriter()
         outline_model = AsyncMock()
-        writer._template_outline = AsyncMock(side_effect=AssertionError("Saved drafts must not be reclassified"))
+        writer._template_outline = AsyncMock(
+            side_effect=AssertionError("Saved drafts must not be reclassified")
+        )
         outline_model.ainvoke.return_value = {
             "is_writing_template": True,
             "sections": [
@@ -436,8 +438,13 @@ def test_regeneration_feedback_and_previous_body_reach_writer_without_extra_call
             outline_model if schema.__name__ == "TemplateSelectionOutput" else writing_model
         ))
         data = request().model_dump(by_alias=True)
-        data.update(generationId="unique", feedback="협력 계획을 강조해 주세요.",
-                    previousSections=[dict(section, body="이전 본문입니다.") for section in outline_data()["sections"]])
+        data.update(
+            generationId="unique",
+            feedback="협력 계획을 강조해 주세요.",
+            previousSections=[
+                dict(section, body="이전 본문입니다.") for section in outline_data()["sections"]
+            ],
+        )
         with patch("app.domains.analysis.proposals.writer.ChatOpenAI", return_value=model):
             profile = {
                 "services": ["반도체 제조 현장의 AI 모델을 개발하고 운영하는 서비스를 제공합니다."]
@@ -512,7 +519,9 @@ def test_regeneration_rejects_invalid_saved_outline_without_reclassifying(invali
         model = AsyncMock()
         with patch("app.domains.analysis.proposals.writer.ChatOpenAI", return_value=model):
             with pytest.raises(ValueError):
-                await writer._compose(ProposalWriteRequest.model_validate(data), {}, settings(), "2026-09-16")
+                await writer._compose(
+                    ProposalWriteRequest.model_validate(data), {}, settings(), "2026-09-16"
+                )
         writer._template_outline.assert_not_awaited()
         model.with_structured_output.assert_not_called()
     asyncio.run(scenario())

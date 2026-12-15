@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS, ATTACHMENT_MAX_SIZE_BYTES
 from app.domains.monitoring.parsers import AttachmentParseError, AttachmentParserRegistry
+from app.domains.monitoring.parsers.proposal_ocr import remember_source
 from app.domains.monitoring.schemas.collected_document import (
     AttachmentParseStatus,
     CollectedAttachment,
@@ -95,6 +96,10 @@ class AttachmentDownloader:
                 )
                 parser = self.parser_registry.find(attachment.file_name)
                 parsed = await run_in_threadpool(parser.parse, file_path) if parser else None
+                if parsed is not None and parsed.text:
+                    await remember_source(
+                        file_path, attachment.file_name, metadata.file_hash, metadata.file_size
+                    )
             return attachment.model_copy(
                 update={
                     "content_type": metadata.content_type,

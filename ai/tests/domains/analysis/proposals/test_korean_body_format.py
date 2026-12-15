@@ -356,7 +356,7 @@ def test_optional_style_failure_preserves_validated_original_draft(repair_failur
             result.sections[0].confirmation_items == original["sections"][0]["confirmation_items"]
         )
         assert "문장 표현" in result.message
-        assert "4개보다 적어" in result.message
+        assert "4개보다 적어" not in result.message
         assert generator.ainvoke.await_count == 2
     asyncio.run(scenario())
 

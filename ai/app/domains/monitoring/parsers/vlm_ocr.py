@@ -56,12 +56,15 @@ class VlmOcr:
         self.document_key = document_key
         self._lock = threading.Lock()
 
-    def enhance(self, reader, pages: list[str]) -> tuple[list[str], str | None]:
+    def enhance(
+        self, reader, pages: list[str], *, page_selector=None
+    ) -> tuple[list[str], str | None]:
         if not self.settings.enabled:
             return pages, None
         generic = [index for index, text in enumerate(pages)
                    if _candidate(reader.pages[index], text)]
-        candidates = select_ocr_pages(pages, generic, len(pages))
+        candidates = (page_selector(pages, generic) if page_selector
+                      else select_ocr_pages(pages, generic, len(pages)))
         if not candidates:
             return pages, None
         if not self.settings.api_key:
