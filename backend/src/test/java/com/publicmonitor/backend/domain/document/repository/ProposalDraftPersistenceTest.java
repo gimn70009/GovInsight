@@ -34,6 +34,18 @@ class ProposalDraftPersistenceTest {
     @Autowired EntityManager em;
     @Autowired ProposalDraftStore store;
     @Autowired DocumentProposalDraftRepository drafts;
+    @Autowired ProposalTemplateSnapshotRepository templates;
+
+    @Test
+    void inspectionClobSurvivesReopenAndSuccessfulRetry() {
+        var key = "a".repeat(64);
+        templates.saveAndFlush(new ProposalTemplateSnapshot(key, "이전 결과"));
+        em.clear();
+        String verified = "실증 목표와 원문 작성란".repeat(800);
+        templates.saveAndFlush(new ProposalTemplateSnapshot(key, verified));
+        em.clear();
+        assertThat(templates.findById(key).orElseThrow().getOutlineJson()).isEqualTo(verified);
+    }
     private User first;
     private User second;
     private DocumentVersion version;
@@ -102,6 +114,11 @@ class ProposalDraftPersistenceTest {
         store.save(first.getId(), detection.getId(), request(1), result);
         em.flush();
         assertThat(store.list(first.getId(), detection.getId()).getFirst().partIndex()).isEqualTo(1);
+        // 같은 시각으로 기록될 수 있는 두 저장과 다음 열람을 구분한다.
+        var previous = LocalDateTime.of(2020, 1, 1, 0, 0);
+        drafts.findSaved(first.getId(), version.getId()).forEach(draft ->
+                draft.markViewed(previous.plusSeconds(draft.getPartIndex())));
+        em.flush(); em.clear();
         store.markViewed(first.getId(), detection.getId(), request(0));
         em.flush(); em.clear();
         assertThat(store.list(first.getId(), repeated.getId()).getFirst().partIndex()).isZero();
