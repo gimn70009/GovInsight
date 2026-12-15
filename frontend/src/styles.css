@@ -212,41 +212,19 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .company-context-note { margin: 12px 0 0; padding: 8px 12px; border-left: 3px solid #a9bed8; color: #536579; background: #f6f8fb; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 
 /* Selected attachment proposal writing */
-.proposal-writer { margin-top:24px; padding:28px; border:1px solid #dce7f6; border-radius:16px; background:#fff; color:#3d4959; font-family:'Noto Sans KR','Malgun Gothic',sans-serif; font-weight:400; }
+.proposal-writer { margin-top:24px; padding:19px 20px 20px; border:1px solid #d7e5f8; border-radius:16px; background:#fff; color:#3d4959; font-family:'Noto Sans KR','Malgun Gothic',sans-serif; font-weight:400; }
 .proposal-writer[hidden] { display:none; }
-.proposal-writer__heading { display:flex; align-items:center; gap:14px; min-width:0; }
+.proposal-writer__heading { display:flex; align-items:center; gap:11px; min-width:0; margin-bottom:17px; }
 .proposal-writer__heading>div { min-width:0; }
-.proposal-writer__icon { display:flex; padding:12px; border-radius:12px; background:#edf5ff; color:#3182f6; }
-.proposal-writer h3 { margin:0; font-size:20px; font-weight:600; letter-spacing:-.4px; line-height:1.5; }
-.proposal-writer__heading p { margin:6px 0 0; color:#7b8796; font-size:13px; font-weight:400; line-height:1.75; overflow-wrap:anywhere; }
+.proposal-writer__icon { display:flex; padding:10.5px; border-radius:12px; background:#edf5ff; color:#3182f6; }
+.proposal-writer h3 { margin:0; font-size:19px; font-weight:600; letter-spacing:-.4px; line-height:1.5; }
 .proposal-writer button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px 13px; border:1px solid #dce3ec; border-radius:8px; background:#fff; color:#536173; font-family:inherit; font-size:13px; font-weight:500; line-height:1.5; cursor:pointer; }
 .proposal-writer button:disabled { opacity:.55; cursor:not-allowed; }
 .proposal-writer :is(button,summary):focus-visible { outline:3px solid #8cbcff; outline-offset:3px; }
-.proposal-writer__picker { margin-top:24px; padding:20px; border:1px solid #e4eaf3; border-radius:12px; background:#f8fafc; }
-.proposal-writer__picker-heading { display:flex; align-items:center; gap:8px; margin-bottom:14px; font-size:14px; font-weight:500; color:#465569; }
-.proposal-writer__picker-heading small { color:#91a0b1; font-size:12px; font-weight:400; }
-.proposal-writer__sources { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:10px; align-items:start; margin:-3px; padding:3px; }
-.proposal-writer button.proposal-writer__source-card { display:flex; width:100%; flex:1; justify-content:flex-start; align-items:flex-start; gap:12px; min-width:0; padding:17px 16px; border:1px solid #dde5ef; border-radius:10px; background:#fff; text-align:left; font-size:14px; font-weight:400; transition:background .15s,border-color .15s; }
-.proposal-writer button.proposal-writer__source-card:hover:not(:disabled) { border-color:#a9c7ef; background:#fbfdff; }
-.proposal-writer button.proposal-writer__source-card[aria-pressed="true"] { border-color:#77aaf1; background:#f0f6ff; box-shadow:inset 0 0 0 1px #77aaf1; }
-.proposal-writer button.proposal-writer__source-card:disabled { background:#f3f5f8; opacity:.6; }
-.proposal-writer__source-item { display:flex; flex-direction:column; min-width:0; }
 .proposal-writer__related-files { padding:8px 12px 2px; color:#65758b; font-size:12px; line-height:1.75; overflow-wrap:anywhere; }
 .proposal-writer__related-files summary { color:#4878ad; }
-.proposal-writer__unavailable-files { margin-top:14px; padding:10px 13px; border-radius:8px; background:#eef2f6; color:#667487; font-size:12px; line-height:1.75; }
-.proposal-writer__unavailable-files li { padding:5px 0; }
-.proposal-writer__unavailable-files li>span { display:block; color:#526174; }
-.proposal-writer__unavailable-files small { display:block; color:#7a6653; font-size:12px; }
 .proposal-writer__section-title { display:flex; align-items:baseline; gap:12px; min-width:0; }
 .proposal-writer__section-number { flex:none; color:#3182f6; font-size:17px; font-weight:600; line-height:1.7; font-variant-numeric:tabular-nums; }
-.proposal-writer__selection-mark { display:flex; align-items:center; justify-content:center; flex:0 0 18px; width:18px; height:18px; margin-top:3px; border:1px solid #c3cddb; border-radius:50%; background:#fff; color:#fff; }
-.proposal-writer__source-card[aria-pressed="true"] .proposal-writer__selection-mark { border-color:#3182f6; background:#3182f6; }
-.proposal-writer__file-info { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0; }
-.proposal-writer__file-name { color:#465569; font-size:14px; font-weight:400; line-height:1.75; letter-spacing:-.15px; word-break:keep-all; overflow-wrap:anywhere; }
-.proposal-writer__file-info>small { color:#8c99ab; font-size:12px; font-weight:400; line-height:1.65; overflow-wrap:anywhere; }
-.proposal-writer__saved-label { display:flex; align-items:center; gap:4px; color:#389078; font-size:11px; font-weight:500; line-height:1.6; }
-.proposal-writer__actions { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:18px; }
-.proposal-writer__actions>span { color:#8a98a9; font-size:12px; line-height:1.7; }
 .proposal-writer button.proposal-writer__generate { min-height:44px; padding:10px 20px; color:#fff; background:#3182f6; border-color:#3182f6; font-size:14px; font-weight:500; }
 .proposal-writer__empty { margin:14px 0 0; color:#7b8796; font-size:13px; line-height:1.8; }
 .proposal-writer__notice { margin:16px 0 0; padding:13px 15px; background:#f5f8fc; border-radius:9px; color:#65758b; font-size:13px; line-height:1.8; }
@@ -282,15 +260,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 @keyframes proposal-writing-spin { to { transform:rotate(360deg); } }
 @media(prefers-reduced-motion:reduce) { .proposal-writer__spin { animation:none; } }
 @media(max-width:600px) {
-  .proposal-writer { padding:20px 14px; }
-  .proposal-writer__heading { align-items:flex-start; gap:10px; }
-  .proposal-writer h3 { font-size:18px; }
-  .proposal-writer__icon { padding:9px; }
-  .proposal-writer__picker { padding:15px 11px; }
-  .proposal-writer__sources { grid-template-columns:minmax(0,1fr); }
-  .proposal-writer button.proposal-writer__source-card { padding:14px 12px; gap:10px; }
-  .proposal-writer__actions { flex-direction:column; align-items:stretch; gap:10px; }
-  .proposal-writer__actions>button { width:100%; }
+  .proposal-writer { padding:13px 12px; }
+  .proposal-writer__heading { align-items:center; gap:8px; margin-bottom:13px; }
+  .proposal-writer h3 { font-size:17px; }
+  .proposal-writer__icon { padding:8.5px; }
   .proposal-writer__result-heading,.proposal-writer__section-heading { align-items:flex-start; }
   .proposal-writer__section { padding:18px 14px; }
   .proposal-writer h4 { font-size:16px; }

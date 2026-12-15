@@ -150,9 +150,9 @@ export const api = {
     request<LegalPairResult>(`/api/document-detections/${currentId}/similar-notices/${similarId}/legal-review`, { method: 'POST', signal }),
   getProposalSources: (detectionId: number, signal?: AbortSignal) =>
     request<ProposalSource[]>(`/api/document-detections/${detectionId}/proposal-sources`, { signal }),
-  inspectProposalSource: (detectionId: number, attachmentId: number, partIndex: number, signal?: AbortSignal) =>
+  inspectProposalSource: (detectionId: number, attachmentId: number, partIndex: number, forceRefresh: boolean, signal?: AbortSignal) =>
     request<ProposalTemplateInspection>(`/api/document-detections/${detectionId}/proposal-sources/inspect`, {
-      method: 'POST', body: JSON.stringify({ attachmentId, partIndex }), signal,
+      method: 'POST', body: JSON.stringify({ attachmentId, partIndex, forceRefresh }), signal,
     }),
   getProposalDrafts: (detectionId: number, signal?: AbortSignal) =>
     request<SavedProposalDraft[]>(`/api/document-detections/${detectionId}/proposal-drafts`, { signal }),
@@ -162,11 +162,11 @@ export const api = {
     request<void>(`/api/document-detections/${detectionId}/proposal-drafts/last-viewed`, {
       method: 'PUT', body: JSON.stringify({ attachmentId, partIndex }),
     }),
-  writeProposal: (detectionId: number, attachmentId: number, partIndex: number, signal?: AbortSignal) =>
+  writeProposal: (detectionId: number, attachmentId: number, partIndex: number, selectedTitles: string[], signal?: AbortSignal) =>
     request<ProposalWrittenDraft>(`/api/document-detections/${detectionId}/proposal-draft`, {
-      method: 'POST', body: JSON.stringify({ attachmentId, partIndex }), signal,
+      method: 'POST', body: JSON.stringify({ attachmentId, partIndex, selectedTitles }), signal,
     }),
-  regenerateProposal: (detectionId: number, payload: { attachmentId: number; partIndex: number; expectedRevision: number; operationId: string; feedback: string }, signal?: AbortSignal) =>
+  regenerateProposal: (detectionId: number, payload: { attachmentId: number; partIndex: number; expectedRevision: number; operationId: string; feedback: string; selectedTitles?: string[] }, signal?: AbortSignal) =>
     request<ProposalWrittenDraft>(`/api/document-detections/${detectionId}/proposal-draft/regenerate`, {
       method: 'POST', body: JSON.stringify(payload), signal,
     }),
