@@ -16,6 +16,7 @@ class AttachmentParseStatus(StrEnum):
 class CollectedAttachment(BaseModel):
     file_name: str = Field(min_length=1, max_length=500)
     download_url: str = Field(min_length=1, max_length=2000)
+    is_body_image: bool = Field(default=False, exclude=True)
     content_type: str | None = Field(default=None, max_length=200)
     file_size: int | None = Field(default=None, ge=0)
     file_hash: str | None = Field(default=None, min_length=64, max_length=64)

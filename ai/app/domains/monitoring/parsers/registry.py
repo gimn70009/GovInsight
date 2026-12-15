@@ -100,5 +100,15 @@ class AttachmentParserRegistry:
     def start_document(self, document_key: str) -> None:
         self._pdf_parser.start_document(document_key)
 
+    def body_image_parser(self) -> AttachmentTextParser:
+        # Only the collector can designate an inline poster. Images in ZIPs,
+        # site chrome or arbitrary attachments must not trigger paid OCR.
+        ocr = getattr(self._pdf_parser.get_parser(), "ocr", None)
+        if ocr is None:
+            raise AttachmentParseError("본문 이미지 판독기를 불러올 수 없습니다.")
+        from app.domains.monitoring.parsers.body_image import BodyImageParser
+
+        return BodyImageParser(ocr)
+
     def find(self, file_name: str) -> AttachmentTextParser | None:
         return self._parsers.get(attachment_file_extension(file_name))

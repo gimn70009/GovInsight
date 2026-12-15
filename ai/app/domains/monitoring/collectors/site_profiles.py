@@ -16,6 +16,7 @@ class SiteProfile:
     list_link_selector: str = "a[href], a[onclick]"
     list_date_selector: str | None = None
     content_html_selector: str | None = None
+    body_image_selector: str | None = None
     attachment_name_selector: str | None = None
 
 # 전용 기관 프로필이 없는 사이트에 적용하는 공통 CSS 선택자
@@ -86,6 +87,7 @@ SITE_PROFILES = {
     "molit.go.kr": SiteProfile(
         title_selectors=(".bd_view h4",),
         content_selectors=(".bd_view_cont", ".bd_view_ul_lst"),
+        body_image_selector=".bd_view .bd_view_cont img[src]",
         date_selectors=(".bd_view_ul_info li:has-text('등록일') span",),
         document_id_query_keys=("idx", "ID"),
     ),

@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from datetime import datetime
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from playwright.async_api import Browser, Error, Page, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -299,6 +299,14 @@ class PlaywrightCollector:
             content_text = await _first_text(page, profile.content_selectors)
 
         attachments = await _collect_attachments(page, url)
+        if not content_text and profile != DEFAULT_PROFILE:
+            selector = profile.body_image_selector or ", ".join(
+                f"{container} img[src]" for container in profile.content_selectors
+            )
+            originals = {file.download_url for file in attachments}
+            for image in await _body_images(page, url, selector):
+                if image.download_url not in originals:
+                    attachments.append(image)
         if not content_text and not attachments:
             raise InvalidCollectionPage("게시글 본문과 첨부파일을 모두 찾을 수 없습니다.")
 
@@ -374,6 +382,48 @@ def _parse_datetime(value: str | None) -> datetime | None:
         except ValueError:
             continue
     return None
+
+
+async def _body_images(page: Page, page_url: str, selector: str) -> list[CollectedAttachment]:
+    # The notice can consist of a poster alone. Keep its source, not a duplicate
+    # of the title from the alt attribute. Broken images and icons are not notices.
+    images = page.locator(selector)
+    if not await images.count():
+        return []
+    # Hidden lazy images must not delay a valid notice or its ordinary attachments.
+    try:
+        await page.wait_for_function(
+            """selector => [...document.querySelectorAll(selector)].every(img => {
+                if (!img.getClientRects().length || img.complete) return true;
+                if (img.loading === 'lazy') img.loading = 'eager';
+                return false;
+            })""",
+            arg=selector, timeout=PAGE_TIMEOUT_MS,
+        )
+    except PlaywrightTimeoutError:
+        pass  # Keep the images which have already loaded.
+    sources = await images.evaluate_all(r"""images => images
+        .filter(img => img.complete && img.naturalWidth >= 200 && img.naturalHeight >= 200
+            && Math.max(img.naturalWidth, img.naturalHeight) >= 400
+            && img.getClientRects().length && getComputedStyle(img).visibility !== 'hidden'
+            && !img.closest('header,footer,nav,[aria-hidden="true"]')
+            && img.getAttribute('role') !== 'presentation'
+            && !/(?:^|[\W_])(logo|icon|spacer|avatar)(?:$|[\W_])|로고|아이콘/i.test(
+                [img.alt, img.id, img.className, new URL(img.src).pathname].join(' ')))
+        .map(img => img.currentSrc || img.src)""")
+    original = urlparse(page_url)
+    attachments = []
+    for url in dict.fromkeys(sources):
+        target = urlparse(url)
+        if (target.scheme, target.netloc) != (original.scheme, original.netloc):
+            continue
+        extension = re.search(r"\.(jpe?g|png|webp|gif)$", target.path, re.IGNORECASE)
+        if extension and len(url) <= 2000:
+            attachments.append(CollectedAttachment(
+                file_name=f"본문 이미지 {len(attachments) + 1}{extension[0].lower()}",
+                download_url=url, is_body_image=True,
+            ))
+    return attachments
 
 
 async def _collect_attachments(page: Page, page_url: str) -> list[CollectedAttachment]:

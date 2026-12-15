@@ -151,6 +151,14 @@ public class DocumentAttachment extends BaseEntity {
             AttachmentParseStatus parseStatus,
             String errorMessage
     ) {
+        // A temporary OCR failure on the very same poster must not erase verified text.
+        if (this.parseStatus == AttachmentParseStatus.COMPLETED
+                && parseStatus != AttachmentParseStatus.COMPLETED
+                && this.fileHash != null && this.fileHash.equals(fileHash)
+                && this.fileExtension != null && this.fileExtension.matches("(?i)jpe?g|png|gif|webp")
+                && this.extractedText != null && !this.extractedText.isBlank()) {
+            return;
+        }
         this.contentType = contentType;
         this.fileSize = fileSize;
         this.fileHash = fileHash;

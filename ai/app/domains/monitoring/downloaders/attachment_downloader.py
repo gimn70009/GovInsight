@@ -74,8 +74,14 @@ class AttachmentDownloader:
         self.parser_registry.start_document(document_key)
         attachments = [
             await self._download(client, attachment, document.original_url)
-            for attachment in document.attachments
+            for attachment in document.attachments if not attachment.is_body_image
         ]
+        if not (document.content_text or "").strip() and not any(
+            (item.extracted_text or "").strip() for item in attachments
+        ):
+            for image in document.attachments:
+                if image.is_body_image:
+                    attachments.append(await self._download(client, image, document.original_url))
         return document.model_copy(update={"attachments": attachments})
 
     async def _download(
@@ -94,7 +100,8 @@ class AttachmentDownloader:
                     referer,
                     file_path,
                 )
-                parser = self.parser_registry.find(attachment.file_name)
+                parser = (self.parser_registry.body_image_parser() if attachment.is_body_image
+                          else self.parser_registry.find(attachment.file_name))
                 parsed = await run_in_threadpool(parser.parse, file_path) if parser else None
                 if parsed is not None and parsed.text:
                     await remember_source(

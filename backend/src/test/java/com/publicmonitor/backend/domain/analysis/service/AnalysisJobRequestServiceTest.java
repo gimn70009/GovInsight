@@ -274,6 +274,32 @@ class AnalysisJobRequestServiceTest {
     }
 
     @Test
+    void 같은_이미지_재수집으로_본문을_복구하면_기존_미분석_공고를_분석한다() {
+        var version = version(1, 200L, "결과 발표", null);
+        var image = DocumentAttachment.create(version, "본문 이미지 1.jpg",
+                "https://example.com/poster.jpg", "jpg", "image/jpeg", 500L,
+                "a".repeat(64), null, AttachmentParseStatus.UNSUPPORTED, null);
+        ReflectionTestUtils.setField(image, "id", 400L);
+        given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
+                .willReturn(List.of(detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT)));
+        given(attachmentRepository.findAllByDocumentVersionId(200L)).willReturn(List.of(image));
+        assertThat(service.prepare(10L)).isEmpty();
+
+        image.updateDownloadMetadata("image/jpeg", 500L, "a".repeat(64), "발표일은 12월 14일입니다.",
+                AttachmentParseStatus.COMPLETED, null);
+        var request = service.prepare(10L).orElseThrow().documents().getFirst();
+        assertThat(request.attachments().getFirst().extractedText()).isEqualTo("발표일은 12월 14일입니다.");
+
+        image.updateDownloadMetadata("image/jpeg", 500L, "a".repeat(64), null,
+                AttachmentParseStatus.FAILED, "일시적 오류");
+        assertThat(image.getExtractedText()).isEqualTo("발표일은 12월 14일입니다.");
+        assertThat(image.getParseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED);
+        image.updateDownloadMetadata("image/jpeg", 500L, "b".repeat(64), null,
+                AttachmentParseStatus.FAILED, "다른 이미지");
+        assertThat(image.getExtractedText()).isNull();
+    }
+
+    @Test
     void 분석할_텍스트가_없는_문서는_요청에서_제외한다() {
         DocumentVersion version = version(1, 200L, "본문 없는 공고", null);
         DocumentDetection detection = detection(version, 300L, DocumentChangeType.NEW_DOCUMENT);
