@@ -32,10 +32,10 @@ async def verify(browser, width, guide):
         await expect(preparation).to_contain_text("IRIS")
         first = applicant.locator('.participation-guide__rule').first
         await first.locator('.participation-guide__condition-toggle').click()
-        await expect(first.locator('.participation-guide__notes')).to_have_count(0)
+        await expect(first.locator('.business-summary__conditions-empty')).to_have_text('별도로 표시할 세부 설명이 없어요.')
         await expect(first.locator('.participation-guide__quality-notice')).to_have_count(0)
-        await expect(first.locator('blockquote')).to_be_visible()
-        await expect(first.locator('blockquote')).to_contain_text('주무부처')
+        await expect(first.locator('blockquote')).to_have_count(0)
+        await expect(first.locator('.business-summary__evidence-file a')).to_have_count(0)
         await applicant.scroll_into_view_if_needed()
         assert await h.page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         await h.page.screenshot(path=str(OUT / f"quality-{width}.png"))
@@ -61,9 +61,9 @@ async def readable(browser, guide):
         await item.locator('.participation-guide__condition-toggle').click()
         await expect(item.locator('.participation-guide__notes li')).to_have_count(2)
         await expect(item.locator('.participation-guide__quality-notice')).to_have_count(0)
+        await expect(item.locator('.business-summary__evidence-file')).to_be_visible()
         await expect(item.locator('blockquote')).to_have_count(0)
-        await item.get_by_role('button', name='원문 근거 펼치기').click()
-        await expect(item.locator('blockquote')).to_be_visible()
+        await expect(item.locator('.business-summary__evidence-file a')).to_have_count(0)
     finally:
         await h.close()
 

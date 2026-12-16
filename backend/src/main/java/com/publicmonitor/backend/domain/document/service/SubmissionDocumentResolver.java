@@ -51,10 +51,11 @@ final class SubmissionDocumentResolver {
             collect(file.getExtractedText(), file.getFileName(), documents, new LinkedHashMap<>());
             return !documents.isEmpty();
         });
-        return new Resolution(resolveSelected(body, selected, preparation), selected);
+        return new Resolution(resolveSelected(body, selected, preparation, new AttachmentPageIndex(attachments)), selected);
     }
 
-    private static SubmissionGuide resolveSelected(String body, List<DocumentAttachment> attachments, Preparation preparation) {
+    private static SubmissionGuide resolveSelected(String body, List<DocumentAttachment> attachments, Preparation preparation,
+                                                    AttachmentPageIndex pages) {
         var documents = new LinkedHashMap<String, SubmissionDocument>();
         var notes = new LinkedHashMap<String, SubmissionNote>();
         collect(body, null, documents, notes);
@@ -83,7 +84,6 @@ final class SubmissionDocumentResolver {
                         item.stage(), item.appliesTo(), item.source()));
             }
         }
-        var pages = new SubmissionPageIndex(attachments);
         return new SubmissionGuide(result.stream().filter(item -> !coveredCategory(item, result))
                 .map(item -> preferenceScope(item, body, attachments))
                 .map(SubmissionDocumentDisplay::prepare)

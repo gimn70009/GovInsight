@@ -16,13 +16,15 @@ public class DocumentDetailSnapshotWorker {
     private final DocumentDetailSnapshotRepository snapshots;
     private final DocumentDetailSnapshotStore store;
     private final DocumentDetailSnapshotBuilder builder;
+    private final DocumentDetailPageBackfill pages;
+    private long before = Long.MAX_VALUE;
     private final Clock clock;
     private final java.util.Set<Long> running = ConcurrentHashMap.newKeySet();
     private final ExecutorService executor = Executors.newFixedThreadPool(2,
             Thread.ofPlatform().name("document-detail-", 0).daemon().factory());
     public DocumentDetailSnapshotWorker(DocumentDetailSnapshotRepository snapshots, DocumentDetailSnapshotStore store,
-                                        DocumentDetailSnapshotBuilder builder, Clock clock) {
-        this.snapshots = snapshots; this.store = store; this.builder = builder; this.clock = clock;
+                                        DocumentDetailSnapshotBuilder builder, DocumentDetailPageBackfill pages, Clock clock) {
+        this.snapshots = snapshots; this.store = store; this.builder = builder; this.pages = pages; this.clock = clock;
     }
     @Scheduled(fixedDelayString = "${app.document-detail.worker.interval-ms:3000}",
             initialDelayString = "${app.document-detail.worker.initial-delay-ms:5000}")
@@ -34,11 +36,29 @@ public class DocumentDetailSnapshotWorker {
         int capacity = 2 - running.size();
         if (capacity <= 0) return;
         var now = LocalDateTime.now(clock.withZone(ZoneId.of("Asia/Seoul")));
-        for (var id : snapshots.findDue(now, DocumentDetailSnapshotStore.POLICY, PageRequest.of(0, capacity))) {
+        var due = snapshots.findDue(now, DocumentDetailSnapshotStore.POLICY, PageRequest.of(0, capacity));
+        for (var id : due) {
             if (!running.add(id)) continue;
             try { executor.execute(() -> build(id)); }
             catch (RejectedExecutionException stopped) { running.remove(id); }
         }
+        // Once per startup, use idle slots for stored citations without invalidating paid analyses.
+        int idle = capacity - due.size();
+        if (idle <= 0 || before == 0) return;
+        var candidates = snapshots.findPageCandidates(before, PageRequest.of(0, idle));
+        for (var id : candidates) {
+            before = id;
+            if (!running.add(id)) continue;
+            try { executor.execute(() -> supplement(id)); }
+            catch (RejectedExecutionException stopped) { running.remove(id); }
+        }
+        if (candidates.size() < idle) before = 0;
+    }
+    private void supplement(Long id) {
+        try { pages.supplement(id); }
+        catch (RuntimeException error) {
+            log.warn("Page lookup failed. version_id={} type={}", id, error.getClass().getSimpleName());
+        } finally { running.remove(id); }
     }
     private void build(Long id) {
         DocumentDetailSnapshotStore.Claim claim = null;

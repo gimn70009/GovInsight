@@ -18,6 +18,12 @@ final class ParticipationScopeIndex {
     private final boolean frozen;
     private final boolean forDisplay;
     private ParticipationScopeIndex displayIndex;
+    private AttachmentPageIndex pages;
+    void indexPages(AttachmentPageIndex pages) { this.pages = pages; }
+    List<RequirementSource> locatePages(List<RequirementSource> originals, List<String> quotes) {
+        if (pages == null) return originals;
+        return originals.stream().map(source -> pages.locateParticipation(source, quotes)).toList();
+    }
     ParticipationScopeIndex() { this(false); }
     ParticipationScopeIndex(boolean frozen) { this(frozen, false); }
     private ParticipationScopeIndex(boolean frozen, boolean forDisplay) {

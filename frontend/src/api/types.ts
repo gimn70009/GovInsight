@@ -196,6 +196,8 @@ export interface ProposalPreparationItem {
   source?: {
     origin: 'NOTICE_BODY' | 'ATTACHMENT' | 'COMPANY_PROFILE' | 'COMPANY_INPUT' | 'AI_RECOMMENDATION'
     attachmentName?: string | null
+    attachmentUrl?: string | null
+    preferredPdf?: { fileName: string; downloadUrl: string; location: string | null } | null
     sectionTitle: string
     location?: string | null
     excerpt: string

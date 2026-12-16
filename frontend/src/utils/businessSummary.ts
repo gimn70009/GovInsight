@@ -104,9 +104,23 @@ export function documentPresentation(item: SubmissionDocument) {
   }
 }
 
+type EvidenceSource = NonNullable<ProposalPreparationItem['source']>
+
+// Only a server-verified equivalent can override the citation's original file and page.
+export function preferredEvidenceSource(source: EvidenceSource, attachments: DocumentAttachment[]): EvidenceSource {
+  const pdf = source.preferredPdf
+  if (source.origin !== 'ATTACHMENT' || !pdf || !pdf.downloadUrl || !/\.pdf$/i.test(pdf.fileName)) return source
+  const candidate = { ...source, attachmentName: pdf.fileName, attachmentUrl: pdf.downloadUrl,
+    location: pdf.location, preferredPdf: null }
+  return evidenceAttachment({ source: candidate }, attachments)?.parseStatus === 'COMPLETED' ? candidate : source
+}
+
 export function evidenceAttachment(item: Pick<ProposalPreparationItem, 'source'>, attachments: DocumentAttachment[]): DocumentAttachment | null {
   if (item.source?.origin !== 'ATTACHMENT' || !item.source.attachmentName) return null
-  return attachmentByName(item.source.attachmentName, attachments)
+  const { attachmentName, attachmentUrl } = item.source
+  return attachmentByName(attachmentName, attachmentUrl
+    ? attachments.filter(file => file.downloadUrl === attachmentUrl)
+    : attachments)
 }
 
 export function submissionFileLabel(name: string, fileExtension?: string) {
@@ -143,11 +157,11 @@ export function submissionConditionText(value: string, level?: SubmissionDocumen
 export function submissionPosition(source: NonNullable<ProposalPreparationItem['source']>) {
   const section = source.sectionTitle?.trim()
   const location = source.location?.trim() ?? ''
-  const page = /^(변환본 )?([1-9]\d*)\s*(?:쪽|페이지)(?=$|\s|[·,])/u.exec(location)
+  const page = /^(?:변환본\s*)?([1-9]\d*)\s*(?:쪽|페이지)(?=$|\s|[·,])/u.exec(location)
   let rest = location.slice(page?.[0].length ?? 0).replace(/^[\s·,]+/u, '')
   if (section?.endsWith('표')) rest = rest.replace(/^표의\s*(?=\d+행$)/u, '')
   return {
-    page: page ? `${page[1] ?? ''}${page[2]}쪽` : null,
+    page: page ? `${page[1]}쪽` : null,
     label: section && rest.startsWith(section) ? rest : [section, rest].filter(Boolean).join(' '),
   }
 }

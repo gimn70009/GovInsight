@@ -60,7 +60,7 @@
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   margin: 0; padding: 14px 0; color: #586f89; text-align: center; word-break: keep-all;
 }
-.business-summary__evidence-file { display: flex; flex-direction: column; gap: 21px; background: #f6f9fe; }
+.business-summary__evidence > .business-summary__evidence-file { display: flex; flex-direction: column; gap: 16px; padding: 19px; background: #f3f7fe; overflow-wrap: anywhere; word-break: keep-all; }
 .business-summary__evidence-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; }
 .business-summary__evidence-icon { --file-color: #286bea; position: relative; display: flex; height: fit-content; color: #93baff; }
 .business-summary__evidence-icon[data-extension="PDF"] { --file-color: #cc3346; color: #f297a2; }
@@ -69,10 +69,9 @@
 .business-summary__evidence-icon[data-extension="ZIP"] { --file-color: #59697c; color: #a3afbf; }
 .business-summary__evidence-icon svg { fill: white; }
 .business-summary__evidence-icon span { position: absolute; bottom: 5px; left: 5px; min-width: 39px; padding: 2px 4px; color: white; background: var(--file-color); border-radius: 3px; font-size: 10px; line-height: 1.25; font-weight: 700; text-align: center; }
-.business-summary__evidence-info small, .business-summary__evidence-location { color: #536b88; font-size: 13px; line-height: 1.6; }
-.business-summary__evidence-info small { display: block; margin-bottom: 6px; }
-.business-summary__evidence-info b { display: block; color: #102941; font-size: 16px; line-height: 1.65; letter-spacing: -.35px; text-wrap: balance; }
-.business-summary__evidence-location { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; }
+.business-summary__evidence-info b { display: block; color: #102941; font-size: 15px; line-height: 1.65; letter-spacing: -.35px; text-wrap: balance; }
+.business-summary__evidence-location { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; color: #536b88; font-size: 13px; line-height: 1.6; }
+.business-summary__evidence-location svg { flex: none; }
 .business-summary__evidence-location strong { color: #1d5fd8; }
 .business-summary__evidence-file a { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: auto; min-height: 45px; padding: 8px; border: 1px solid #b8d2ff; border-radius: 10px; background: #fff; color: #195edb; font-size: 15px; font-weight: 650; text-decoration: none; }
 .business-summary__evidence-file a:hover { background: #edf4ff; border-color: #85b1fc; }
@@ -201,6 +200,7 @@
 @media (max-width: 600px) {
   .business-summary__organization-toggle { padding: 7px 9px; font-size: 11px; }
   .business-summary__evidence > div { padding: 16px 13px; }
+  .business-summary__evidence > .business-summary__evidence-file { padding: 15px; }
   .business-summary__conditions-empty { flex-direction: row; padding: 10px 0 0; text-align: left; }
   .business-summary__conditions-empty svg { flex: none; width: 44px; height: 32px; }
   .business-summary__evidence-info { gap: 9px; }

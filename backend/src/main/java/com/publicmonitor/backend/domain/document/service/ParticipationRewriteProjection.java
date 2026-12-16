@@ -150,12 +150,14 @@ final class ParticipationRewriteProjection {
             var notices = new ArrayList<String>();
             if (semanticReason != null) notices.add(ParticipationCompleteness.explanation(semanticReason));
             if (detailReview) notices.add(ParticipationPresentationQuality.DETAIL_REVIEW);
+            // Page labels are presentation metadata, not part of source identity or the paid request.
+            var locatedSources = currentInput.scopes() == null ? sources : currentInput.scopes().locatePages(sources, quotes);
             var rule = new ParticipationRule(procedure ? "APPLICATION_GUIDANCE"
                     : "EXCLUSION".equals(item.kind()) ? "EXCLUSION"
                     : "PREFERENCE".equals(item.kind()) ? "PREFERENCE" : "BASIC",
                     criterion.label, item.text(), ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
                             item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms), audience,
-                    semanticReason == null ? readableDetails : List.of(), List.of(), notices, List.of(), sources);
+                    semanticReason == null ? readableDetails : List.of(), List.of(), notices, List.of(), locatedSources);
             entries.computeIfAbsent(criterion.name(), ignored -> new ArrayList<>()).add(
                     new ParticipationCriterionEntry(rule, null, null, List.of(), review ? "REVIEW_REQUIRED" : "VERIFIED", quotes));
             displayedRules.add(rule);

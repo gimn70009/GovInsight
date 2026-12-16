@@ -1,10 +1,11 @@
+import { EvidenceFile, EmptyDocumentIcon } from './EvidenceFile'
 import { BusinessTypeRow } from './BusinessTypeRow'
 import { ParticipationConditions } from './ParticipationConditions'
 import { SectionStatus } from './SectionStatus'
 import { Fragment, useId, useState } from 'react'
 import { CalendarDays, ChevronDown, CircleHelp, FileText, Banknote, ExternalLink, Info, LayoutList } from 'lucide-react'
-import type { DocumentAttachment, DocumentDetail, ProposalPreparationItem, ResponsibleOrganization, SubmissionDocument, SubmissionGuide } from '../api/types'
-import { documentPresentation, evidenceAttachment, formatSummaryText, formatSupportScale, organizationEvidenceAttachment, submissionConditionText, submissionFileLabel, submissionPosition, summaryDocuments, summaryValue } from '../utils/businessSummary'
+import type { DocumentAttachment, DocumentDetail, ResponsibleOrganization, SubmissionDocument, SubmissionGuide } from '../api/types'
+import { documentPresentation, formatSummaryText, formatSupportScale, organizationEvidenceAttachment, submissionConditionText, summaryDocuments, summaryValue } from '../utils/businessSummary'
 import './BusinessSummary.css'
 import { submissionConditionParts, submissionNoteGroups, submissionNoteKey, submissionNoteParts, submissionNoteText } from '../utils/submissionNotes'
 import { missingAnalysisNotice } from '../utils/analysisStatus'
@@ -81,51 +82,14 @@ function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: Submiss
             {submissionConditionParts(condition).map((part, i) =>
               i % 2 ? <b key={i}>{part}</b> : part)}
           </span></li>)}</ol> : <p className="business-summary__conditions-empty">
-            <svg aria-hidden="true" width="72" height="52" viewBox="0 0 72 52" fill="none"
-              strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="36" cy="26" r="25" fill="#f0f6ff" />
-              <path d="M40 9H26a4 4 0 0 0-4 4v26a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V19Z" fill="#fff" stroke="#92b6ed" strokeWidth="1.8" />
-              <path d="M40 9v7a3 3 0 0 0 3 3h7" stroke="#92b6ed" strokeWidth="1.8" />
-              <path d="M31 29h10" stroke="#6594d9" strokeWidth="2.6" />
-              <path d="M10 12v6m-3-3h6m48 19v4m-2-2h4" stroke="#bad2f7" strokeWidth="1.7" />
-            </svg>
+            <EmptyDocumentIcon />
             {originalConditions.length > 0 ? '제출 유의사항에서 확인해 주세요.' : '별도로 표시할 제출 조건이 없어요.'}
           </p>}
         </div>
-        <SubmissionSource source={item.source} detail={detail} />
+        <EvidenceFile source={item.source} detail={detail} />
       </div></td>
     </tr>}
   </Fragment>
-}
-
-function SubmissionSource({ source, detail }: { source: ProposalPreparationItem['source']; detail: DocumentDetail }) {
-  if (!source) return null
-  const file = evidenceAttachment({ source }, detail.attachments)
-  const name = source.origin === 'NOTICE_BODY' ? '공고 본문' : source.attachmentName || '첨부 문서'
-  const { extension, number, title } = submissionFileLabel(name, file?.fileExtension)
-  const { page, label } = submissionPosition(source)
-  return <div className="business-summary__evidence-file">
-    <strong>원문 근거</strong>
-    <div className="business-summary__evidence-info">
-      <span className="business-summary__evidence-icon" data-extension={extension}>
-        <svg width="46" height="54" viewBox="0 0 46 54" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-          <path d="M28 2H7a5 5 0 0 0-5 5v40a5 5 0 0 0 5 5h28a5 5 0 0 0 5-5V14Z" />
-          <path d="M28 2v9a3 3 0 0 0 3 3h9" />
-          <path strokeWidth="2.5" strokeLinecap="round" d="M10 21h20M10 27h14" />
-        </svg>
-        {extension && <span>{extension}</span>}
-      </span>
-      <div title={name}>
-        {number && <small>{number}</small>}
-        <b>{title}</b>
-        {(page || label) && <div className="business-summary__evidence-location">
-          {page && <strong>{page}</strong>}{label && <span>{label}</span>}
-        </div>}
-      </div>
-    </div>
-    {file ? <a href={file.downloadUrl} target="_blank" rel="noreferrer">근거 문서 열기<ExternalLink size={15} aria-hidden="true" /></a>
-      : <blockquote>{source.excerpt}</blockquote>}
-  </div>
 }
 
 function SubmissionNotes({ notes }: { notes: SubmissionGuide['notes'] }) {

@@ -13,7 +13,7 @@ export const companyFields = [
 const requiredSections = new Set(['BASIC', 'ELIGIBILITY', 'TARGETED'])
 
 export function companyConditionSourceKey(source: ParticipationRule['sources'][number]): string {
-  return JSON.stringify([source.origin, source.attachmentName, source.sectionTitle, source.location, source.excerpt])
+  return JSON.stringify([source.origin, source.attachmentName, source.attachmentUrl, source.sectionTitle, source.location, source.excerpt])
 }
 
 function uniqueSources(sources: ParticipationRule['sources']): ParticipationRule['sources'] {

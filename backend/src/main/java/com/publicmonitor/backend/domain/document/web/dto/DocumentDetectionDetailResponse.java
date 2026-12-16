@@ -279,13 +279,29 @@ public record DocumentDetectionDetailResponse(
         }
     }
 
+    public record PdfReference(String fileName, String downloadUrl, String location) {}
+
     public record RequirementSource(
             String origin,
             String attachmentName,
             String sectionTitle,
             String location,
-            String excerpt
+            String excerpt,
+            @Schema(description = "동명 첨부 중 원문 인용으로 확인한 다운로드 주소")
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String attachmentUrl,
+            @Schema(description = "전체 추출문이 일치하는 PDF와 PDF에서 대조한 위치")
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            PdfReference preferredPdf
     ) {
+        public RequirementSource(String origin, String attachmentName, String sectionTitle, String location, String excerpt,
+                                 String attachmentUrl) {
+            this(origin, attachmentName, sectionTitle, location, excerpt, attachmentUrl, null);
+        }
+
+        public RequirementSource(String origin, String attachmentName, String sectionTitle, String location, String excerpt) {
+            this(origin, attachmentName, sectionTitle, location, excerpt, null);
+        }
     }
 
     public record StrategyOnePage(

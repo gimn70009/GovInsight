@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { documentPresentation, evidenceAttachment, formatSupportScale, organizationEvidenceAttachment, submissionConditionText, submissionFileLabel, submissionPosition, summaryDocuments, submissionDocumentName, summaryValue } from '../src/utils/businessSummary.ts'
+import { documentPresentation, evidenceAttachment, formatSupportScale, organizationEvidenceAttachment, preferredEvidenceSource, submissionConditionText, submissionFileLabel, submissionPosition, summaryDocuments, submissionDocumentName, summaryValue } from '../src/utils/businessSummary.ts'
 
 const source = { origin: 'NOTICE_BODY', sectionTitle: '제출서류', excerpt: '모든 신청기업은 사업계획서를 제출한다.' }
 const required = { title: '사업계획서', detail: '지정 서식 사용', requirementLevel: 'MANDATORY', stage: 'APPLICATION', source }
@@ -33,7 +33,8 @@ test('page and row labels stay independent, including when only the row is known
   const position = location => submissionPosition({ sectionTitle: '제출서류 표', location })
   assert.deepEqual(position('표의 2행'), { page: null, label: '제출서류 표 2행' })
   assert.deepEqual(position('5쪽 · 표의 2행'), { page: '5쪽', label: '제출서류 표 2행' })
-  assert.deepEqual(position('변환본 5쪽 · 표의 2행'), { page: '변환본 5쪽', label: '제출서류 표 2행' })
+  assert.deepEqual(position('변환본 5쪽 · 표의 2행'), { page: '5쪽', label: '제출서류 표 2행' })
+  assert.deepEqual(submissionPosition({ location: '변환본  4페이지' }), { page: '4쪽', label: '' })
   assert.deepEqual(position('제출서류 표 2행'), { page: null, label: '제출서류 표 2행' })
   assert.deepEqual(submissionPosition({ location: '5페이지' }), { page: '5쪽', label: '' })
 })
@@ -80,6 +81,32 @@ test('evidence links require one exact attachment name and a safe URL; filenames
   for (const downloadUrl of ['javascript:alert(1)', 'data:text/html,hello', 'not a url']) assert.equal(evidenceAttachment(item, [{ ...file, downloadUrl }]), null)
 })
 
+
+test('only a verified PDF in the current attachments can replace a file and its page', () => {
+  const original = { origin: 'ATTACHMENT', attachmentName: '공고.hwpx', location: '변환본 5쪽' }
+  const file = { fileName: '공고.pdf', downloadUrl: 'https://example.org/notice.pdf', parseStatus: 'COMPLETED' }
+  const verified = { ...original, preferredPdf: { ...file, location: '3쪽' } }
+  assert.equal(preferredEvidenceSource(original, [file]), original)
+  const displayed = preferredEvidenceSource(verified, [file])
+  assert.equal(displayed.attachmentName, file.fileName)
+  assert.equal(evidenceAttachment({ source: displayed }, [file]), file)
+  assert.equal(submissionPosition(displayed).page, '3쪽')
+  assert.equal(preferredEvidenceSource({ ...verified, preferredPdf: { ...file, location: null } }, [file]).location, null)
+  assert.equal(preferredEvidenceSource(verified, [{ ...file, downloadUrl: 'https://example.org/another.pdf' }]), verified)
+  assert.equal(preferredEvidenceSource(verified, [{ ...file, parseStatus: 'FAILED' }]), verified)
+  const unsafe = { ...file, downloadUrl: 'javascript:void(0)' }
+  const invalid = { ...original, preferredPdf: unsafe }
+  assert.equal(preferredEvidenceSource(invalid, [unsafe]), invalid)
+})
+
+test('same-name evidence opens only the identified attachment listed in the notice', () => {
+  const first = { fileName: '공고.hwpx', downloadUrl: 'https://example.org/download?fileOrd=1' }
+  const second = { ...first, downloadUrl: 'https://example.org/download?fileOrd=2' }
+  const item = { source: { origin: 'ATTACHMENT', attachmentName: '공고.hwpx', attachmentUrl: second.downloadUrl } }
+  assert.equal(evidenceAttachment(item, [first, second]), second)
+  assert.equal(evidenceAttachment(item, [first]), null)
+  assert.equal(evidenceAttachment(item, [{ ...second, fileName: '다른 공고.hwpx' }]), null)
+})
 
 test('organization evidence links use only their identified attachment and reject ambiguous or unsafe links', () => {
   const organization = { name: '한국진흥원', role: '시행기관', sourceType: 'ATTACHMENT', attachmentName: '공고문.pdf', excerpt: '시행기관: 한국진흥원' }
