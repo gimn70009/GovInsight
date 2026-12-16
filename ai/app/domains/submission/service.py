@@ -15,7 +15,13 @@ from app.core.openai_models import ChatOpenAI
 from app.domains.report.evidence import select_report_evidence
 from app.domains.submission.prompts import PROMPT
 from app.domains.submission.quantities import comparison_quote
-from app.domains.submission.schemas import Note, NotesDraft, NotesRequest, NotesResponse
+from app.domains.submission.schemas import (
+    ConditionRewrite,
+    Note,
+    NotesDraft,
+    NotesRequest,
+    NotesResponse,
+)
 
 logger = logging.getLogger(__name__)
 _slots = asyncio.Semaphore(2)
@@ -111,6 +117,29 @@ def valid_note(note: Note, request: NotesRequest) -> bool:
     return bool(note.appliesTo and note.appliesTo in note.scopeQuote)
 
 
+def valid_rewrites(draft: NotesDraft, request: NotesRequest) -> list[ConditionRewrite]:
+    docs = {d.id: d for d in request.documents}
+    counts = Counter((r.documentId, r.conditionIndex) for r in draft.rewrites)
+    result = []
+    for item in draft.rewrites:
+        doc = docs.get(item.documentId)
+        if not doc or not 0 <= item.conditionIndex < len(doc.conditions):
+            continue
+        if counts[item.documentId, item.conditionIndex] != 1:
+            continue
+        original, text = doc.conditions[item.conditionIndex], item.text
+        if not original.strip() or len(text) > 300 or not text.endswith(("다.", "요.")):
+            continue
+        if re.search(r"[\r\n\t<>�⏎]|^[*#•※]", text):
+            continue
+        if any(pattern.findall(original) != pattern.findall(text) for pattern in (
+            _NUMBER, _MEASURE, _BOUND, _NEGATIVE, _EXCLUSIVE, _EXCEPTION,
+        )):
+            continue
+        result.append(item)
+    return result
+
+
 def context(request: NotesRequest) -> tuple[NotesRequest, bool]:
     # Reuse report evidence selection: preserve complete clauses and adjacent exceptions.
     remaining = 32000
@@ -174,7 +203,7 @@ async def extract_notes(request: NotesRequest, *, settings=None, runner=None) ->
             len(notes),
             len(draft.notes) - len(notes),
         )
-        return NotesResponse(notes=notes, status=status)
+        return NotesResponse(notes=notes, rewrites=valid_rewrites(draft, selected), status=status)
     except Exception as exc:
         logger.warning("Submission notes unavailable error_type=%s", type(exc).__name__)
         return NotesResponse()

@@ -29,6 +29,7 @@ final class SubmissionNotesProjection {
         }
         var documents = new LinkedHashMap<String, SubmissionDocument>();
         var catalog = new ArrayList<com.publicmonitor.backend.domain.document.client.SubmissionNotesContract.Document>();
+        int remainingConditions = 24;
         for (var doc : raw.documents()) {
             if (catalog.size() >= 100) { incomplete = true; break; }
             if (doc.source() == null || doc.source().excerpt() == null || doc.source().excerpt().length() > 8000
@@ -41,8 +42,11 @@ final class SubmissionNotesProjection {
             // Use the first exact source in resolver order; never match another file or rewritten text.
             if (matches.isEmpty()) continue;
             String id = "d" + catalog.size();
+            var conditions = doc.conditions().stream().limit(remainingConditions)
+                    .takeWhile(c -> c.length() <= 200).toList();
+            remainingConditions -= conditions.size();
             catalog.add(new com.publicmonitor.backend.domain.document.client.SubmissionNotesContract.Document(
-                    id, doc.title(), matches.getFirst().id(), doc.source().excerpt(), doc.stage(), doc.appliesTo()));
+                    id, doc.title(), matches.getFirst().id(), doc.source().excerpt(), doc.stage(), doc.appliesTo(), conditions));
             documents.put(id, doc);
         }
         return new Input(new Request(origins.values().stream().map(s -> new Source(s.id(), s.text())).toList(),
@@ -81,7 +85,11 @@ final class SubmissionNotesProjection {
             // Only a validated explanation quoting the full title can replace its raw echo.
             if (target != null && note.quote().contains(target.title())) explainedTitles.add(target);
         }
-        var documents = raw.documents().stream().map(doc -> SubmissionTitleCondition.explain(withoutExplainedTitle(doc, explainedTitles))).toList();
+        var rewrites = SubmissionConditionRewrite.validated(input, response.rewrites());
+        var documents = raw.documents().stream().map(doc -> {
+            var prepared = SubmissionTitleCondition.explain(withoutExplainedTitle(doc, explainedTitles));
+            return SubmissionConditionRewrite.apply(prepared, rewrites.get(doc));
+        }).toList();
         return new SubmissionGuide(documents, List.copyOf(notes), rejected ? "PARTIAL" : response.status());
     }
     private record EvidenceSpan(int start, int end) {}

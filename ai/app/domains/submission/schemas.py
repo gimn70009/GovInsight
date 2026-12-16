@@ -21,6 +21,7 @@ class Document(StrictModel):
     excerpt: str = Field(max_length=8000)
     stage: str | None
     appliesTo: str | None
+    conditions: list[str] = Field(default_factory=list, max_length=24)
 
 
 class NotesRequest(StrictModel):
@@ -37,6 +38,9 @@ class NotesRequest(StrictModel):
             raise ValueError("Duplicate document IDs")
         if any(d.sourceId not in ids for d in self.documents):
             raise ValueError("Unknown document source")
+        conditions = [c for d in self.documents for c in d.conditions]
+        if len(conditions) > 24 or any(len(c) > 200 for c in conditions):
+            raise ValueError("Condition budget exceeded")
         return self
 
 
@@ -50,11 +54,19 @@ class Note(StrictModel):
     appliesTo: str | None
 
 
+class ConditionRewrite(StrictModel):
+    documentId: str
+    conditionIndex: int
+    text: str
+
+
 class NotesDraft(StrictModel):
     notes: list[Note] = Field(max_length=30)
     complete: bool
+    rewrites: list[ConditionRewrite] = Field(default_factory=list, max_length=24)
 
 
 class NotesResponse(StrictModel):
     notes: list[Note] = Field(default_factory=list, max_length=30)
+    rewrites: list[ConditionRewrite] = Field(default_factory=list, max_length=24)
     status: Literal["READY", "PARTIAL", "UNAVAILABLE"] = "UNAVAILABLE"
