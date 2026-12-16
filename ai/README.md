@@ -318,11 +318,17 @@ POST /internal/monitoring/participation-rewrite와 /participation-rewrite/stream
 - 진단 로그에는 배치 건수·미캐시 건수·시간 예산과 문서 ID·상태·소요 시간·검증 원인 코드만 남깁니다. API 응답의 `reviewReason` 이름은 유지하며 메일 표시 이름만 종합 검토입니다.
 
 
+## 첨부파일의 쪽별 텍스트
+
+수집 콜백의 첨부별 선택 필드 `pageTextsJson`은 JSON 문자열이다. 예를 들어 `{"converted":true,"pages":[["표지"],[""],["사업 계획서","사업계획서"]]}`는 한글 변환본의 빈 2쪽과 추출문·판독문이 함께 있는 3쪽을 나타낸다. 원본 PDF는 `converted=false`다. 원래 추출문과 OCR의 한도는 그대로 유지하며 별도 모델 호출은 없다. 변환을 하지 못했거나 JSON이 200만 UTF-16 코드 단위를 넘으면 생략한다.
+
 ## 제출 유의사항 전용 문맥 정리 (2026-11-04)
 
-`POST /internal/monitoring/submission-notes`는 OCR 결과인 저장 원문을 읽고 제출 유의사항만 추출합니다. 구현은 `app/domains/submission/`, 프롬프트는 `prompts.py`입니다. 문의처/예시/사업 소개를 제외하고 공통 조건·개별 서류·미연결 적용 대상을 구분합니다. 기존 보고서의 원문 문맥 선택기를 재사용합니다.
+`POST /internal/monitoring/submission-notes`는 저장 원문에서 제출 유의사항을 추출하고 같은 모델 호출에서 서류별 제출 조건을 행동 안내 문장으로 다듬습니다. 구현은 `app/domains/submission/`, 프롬프트는 `prompts.py`입니다. 문의처/예시/사업 소개를 제외하고 공통 조건·개별 서류·미연결 적용 대상을 구분합니다. 기존 보고서의 원문 문맥 선택기를 재사용합니다.
 
-요청은 `sources[{id,text}], documents[{id,title,sourceId,excerpt,stage,appliesTo}], incomplete`, 응답은 `notes[{sourceId,quote,text,scope,documentId,scopeQuote,appliesTo}], status`입니다. 상태는 READY/PARTIAL/UNAVAILABLE이며 Java가 작업 대기 상태 PENDING을 관리합니다. 각각의 인용과 범위를 검증하며 표시문에만 깨진 기호를 제외하고 저장 원문은 수정하지 않습니다.
+요청은 `sources[{id,text}], documents[{id,title,sourceId,excerpt,stage,appliesTo,conditions}], incomplete`, 응답은 `notes[{sourceId,quote,text,scope,documentId,scopeQuote,appliesTo}], rewrites[{documentId,conditionIndex,text}], status`입니다. 상태는 READY/PARTIAL/UNAVAILABLE이며 Java가 작업 대기 상태 PENDING을 관리합니다. 각각의 인용과 범위를 검증하며 저장 원문은 수정하지 않습니다.
+
+조건은 요청 전체에서 최대 24개, 각 200자까지 받습니다. `conditionIndex`는 해당 서류의 `conditions` 배열에서 0부터 시작합니다. 같은 조건을 여러 번 고쳤거나 수치·범위·부정 표현 검증에 실패하면 그 수정안은 제외합니다. Java에서 문장의 내용과 순서를 다시 대조합니다. 조건을 보내지 않은 이전 요청에서는 빈 배열로 처리합니다.
 
 기본 `SUBMISSION_NOTES_ENABLED=true`, `SUBMISSION_NOTES_MODEL=gpt-6-luna`, 기존 `OPENAI_API_KEY`를 사용합니다. 모델 문맥은 최대 32,000자, 출력 6,000토큰, 전체 45초·동시 2개·재시도 없음입니다. 결과 영속화와 동일 입력의 단일 호출은 백엔드가 담당합니다. 모델/프롬프트 정책을 바꿔 기존 결과 재생성이 필요하면 Python `prompts.VERSION`과 Java `SubmissionNotesService.VERSION`을 함께 갱신하세요. 실패/부분 결과도 같은 정책·입력에서는 재사용합니다.
 
