@@ -1,4 +1,4 @@
-"""Semantic notes: pending/terminal refresh, source disclosures and narrow layouts.
+"""Semantic notes: pending/terminal refresh, static text and narrow layouts.
 Run the backend SubmissionNotesProjectionTest first to create the cross-language fixture.
 """
 import asyncio
@@ -84,12 +84,8 @@ async def layouts(browser):
             h.states[1] = ready()
             await h.open(analysis_tab=False)
             common = h.page.get_by_role("complementary", name="제출 유의사항", exact=True)
-            for index, note in enumerate(GUIDE["notes"]):
-                await common.locator("summary").nth(index).focus()
-                await h.page.keyboard.press("Enter")
-                await expect(common.locator("blockquote:visible")).to_have_text([note["source"]["excerpt"]])
-                await h.page.keyboard.press("Space")
-                await expect(common.locator("blockquote:visible")).to_have_count(0)
+            await expect(common.locator("li")).to_have_text([note["text"] for note in GUIDE["notes"]])
+            await expect(common.locator("details, summary, button, a, blockquote")).to_have_count(0)
             await common.scroll_into_view_if_needed()
             assert await h.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             await h.page.screenshot(path=str(OUT / f"notes-{width}.png"), full_page=True)
@@ -124,8 +120,8 @@ async def grouped_conditions(browser):
             await expect(panel).to_contain_text(guide["documents"][0]["conditions"][0])
             memo = h.page.get_by_role("complementary", name="제출 유의사항")
             await expect(memo).to_contain_text(explanation)
-            await memo.locator("summary").first.click()
-            await expect(memo.locator("blockquote:visible")).to_have_text(guide["notes"][0]["source"]["excerpt"])
+            await memo.locator("li").first.click()
+            await expect(memo.locator("blockquote")).to_have_count(0)
             await expect(panel).to_be_visible()
             assert await h.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             await panel.scroll_into_view_if_needed()
@@ -147,7 +143,7 @@ async def main():
             await grouped_conditions(browser)
         finally:
             await browser.close()
-    print("Submission notes refresh, scope, evidence, grouped explanations and keyboard/layout checks passed")
+    print("Submission notes refresh, scope, static notes, grouped explanations and keyboard/layout checks passed")
 
 
 asyncio.run(main())

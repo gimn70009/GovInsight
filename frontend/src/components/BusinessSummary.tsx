@@ -106,7 +106,7 @@ function SubmissionSource({ source, detail }: { source: ProposalPreparationItem[
   </>
 }
 
-function SubmissionNotes({ notes, detail }: { notes: SubmissionGuide['notes']; detail: DocumentDetail }) {
+function SubmissionNotes({ notes }: { notes: SubmissionGuide['notes'] }) {
   return <aside className="business-summary__submission-notes" aria-label="제출 유의사항">
     <header>
       <h4><Info size={22} aria-hidden="true" />제출 유의사항</h4>
@@ -117,21 +117,10 @@ function SubmissionNotes({ notes, detail }: { notes: SubmissionGuide['notes']; d
       </svg>
     </header>
     <ul>
-      {notes.map((note, index) => {
-        const text = submissionNoteText(note)
-        return <li key={`${text}-${index}`}>
-          <details>
-            <summary title="원문 근거 확인" aria-label={`${text} 원문 근거`}>
-              {submissionNoteParts(text).map((part, i) =>
-                i % 2 ? <strong key={i} className={part.length <= 8 ? 'is-short' : undefined}>{part}</strong> : part)}
-              <ChevronDown size={14} aria-hidden="true" />
-            </summary>
-            <div className="business-summary__note-source">
-              <SubmissionSource source={note.source} detail={detail} />
-            </div>
-          </details>
-        </li>
-      })}
+      {notes.map((note, index) => <li key={`${note.text}-${index}`}>
+        {submissionNoteParts(submissionNoteText(note)).map((part, i) =>
+          i % 2 ? <strong key={i} className={part.length <= 8 ? 'is-short' : undefined}>{part}</strong> : part)}
+      </li>)}
     </ul>
   </aside>
 }
@@ -216,7 +205,7 @@ export function BusinessSummary({ detail }: { detail: DocumentDetail }) {
         {submissionPending && <SectionStatus state="loading" compact={documents.length > 0}
           title={documents.length > 0 ? '제출 유의사항을 확인하고 있습니다' : '제출 정보를 확인하고 있습니다'}
           description="확인이 끝나면 자동으로 반영됩니다." />}
-        {notes.length > 0 && <SubmissionNotes key={detail.detectionId} notes={notes} detail={detail} />}
+        {notes.length > 0 && <SubmissionNotes notes={notes} />}
         {documents.length > 0 ? <div className="business-summary__table-wrap">
           <table className="business-summary__documents" aria-label="제출서류 안내">
             <thead><tr><th scope="col">서류명</th><th scope="col">제출 안내</th></tr></thead>
