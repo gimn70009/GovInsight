@@ -61,20 +61,27 @@ async def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
         await page.goto(BASE + "/monitoring")
         button = page.locator(".button--run")
-        await expect(button).to_have_text("모니터링 진행 중")
+        await expect(button).to_have_accessible_name("모니터링 진행 중")
         await expect(button).to_be_disabled()
-        await expect(page.get_by_text("모니터링이 진행 중입니다. 분석과 보고서 생성이 완료되면 다시 실행할 수 있어요.")).to_be_visible()
+        note = "분석과 보고서 생성 후 다시 실행할 수 있어요"
+        await expect(button).to_have_accessible_description(note)
+        await expect(button.get_by_text(note, exact=True)).to_be_visible()
+        for width in (320, 390, 768, 1440):
+            await page.set_viewport_size({"width": width, "height": 1000})
+            assert await button.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth"), width
         await page.get_by_role("button", name="다음", exact=True).click()
         await expect(page.locator(".pagination b")).to_have_text("2")
         await expect(button).to_be_disabled()
         await page.reload()
-        await expect(button).to_have_text("모니터링 진행 중")
+        await expect(button).to_have_accessible_name("모니터링 진행 중")
         await expect(button).to_be_disabled()
         assert len(posts) == 0
 
         activity.update(running=False, runId=None, status=None)
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         await expect(button).to_be_enabled(timeout=7000)
+        await expect(button).to_have_text("지금 모니터링 실행")
+        await expect(page.get_by_text(note)).to_have_count(0)
         other = await context.new_page()
         await other.goto(BASE + "/monitoring")
         other_button = other.locator(".button--run")
@@ -86,7 +93,7 @@ async def main():
         await button.click()
         # A second click while React is updating cannot dispatch another start.
         await button.evaluate("el => el.click()")
-        await expect(button).to_have_text("모니터링 진행 중")
+        await expect(button).to_have_accessible_name("모니터링 진행 중")
         assert len(posts) == 1
         read_release.set()
         await expect(button).to_be_disabled()

@@ -325,6 +325,10 @@ export default function MonitoringPage() {
   }
 
   const scheduleBusy = savingSchedule || cancellingPending
+  const checkingRun = !activity || !scheduleReady || !sourcesReady || statusChecking
+  const showProgress = !running && !checkingRun && activity.running
+  const runDisabled = loading || running || checkingRun || activity.running || Boolean(pendingScheduledAt)
+    || scheduleBusy || savingSources || sourceChanges.dirtyCount > 0 || activeCount === 0
   const pendingMessage = pendingScheduleMessage(
     statusChecking || scheduleBusy || savingSources || running,
     scheduleReady && sourcesReady && activity !== null,
@@ -335,10 +339,41 @@ export default function MonitoringPage() {
 
   return (
     <div className="page">
-      <header className="page-header"><div><span className="eyebrow">MONITORING</span><h1>모니터링</h1><p>살펴볼 기관을 관리하고, 필요할 때 바로 모니터링을 시작하세요.</p></div><button className="button button--primary button--run" onClick={runNow} disabled={loading || running || !activity || activity.running || !scheduleReady || !sourcesReady || statusChecking || Boolean(pendingScheduledAt) || scheduleBusy || savingSources || sourceChanges.dirtyCount > 0 || activeCount === 0}>{running ? <RefreshCw size={18} className="spin" /> : <Play size={18} fill="currentColor" />}{running ? '시작 중이에요' : !activity || !scheduleReady || !sourcesReady || statusChecking ? '실행 상태 확인 중' : activity.running ? '모니터링 진행 중' : pendingScheduledAt ? '예약 실행 대기 중' : '지금 모니터링 실행'}</button></header>
+      <header className="page-header">
+        <div>
+          <span className="eyebrow">MONITORING</span>
+          <h1>모니터링</h1>
+          <p>살펴볼 기관을 관리하고, 필요할 때 바로 모니터링을 시작하세요.</p>
+        </div>
+        <div className="monitoring-run-control" role="status">
+          <button
+            className={showProgress ? 'button--run monitoring-run-progress' : 'button button--primary button--run'}
+            onClick={runNow}
+            disabled={runDisabled}
+            aria-labelledby={showProgress ? 'run-progress-title' : undefined}
+            aria-describedby={showProgress ? 'run-progress-note' : undefined}
+          >
+            {showProgress ? (
+              <>
+                <span className="monitoring-run-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                <span>
+                  <strong id="run-progress-title">모니터링 진행 중</strong>
+                  <span id="run-progress-note">{pendingScheduledAt
+                    ? '완료 후 대기 중인 예약이 먼저 실행돼요'
+                    : '분석과 보고서 생성 후 다시 실행할 수 있어요'}</span>
+                </span>
+              </>
+            ) : (
+              <>
+                {running ? <RefreshCw size={18} className="spin" /> : <Play size={18} fill="currentColor" />}
+                {running ? '시작 중이에요' : checkingRun ? '실행 상태 확인 중' : pendingScheduledAt ? '예약 실행 대기 중' : '지금 모니터링 실행'}
+              </>
+            )}
+          </button>
+        </div>
+      </header>
       {error && <InlineError message={error} />}
       {activityError && <InlineError message={activityError} />}
-      {activity?.running && <p className="muted" role="status">{pendingScheduledAt ? '모니터링이 진행 중입니다. 완료되면 대기 예약이 먼저 실행됩니다.' : '모니터링이 진행 중입니다. 분석과 보고서 생성이 완료되면 다시 실행할 수 있어요.'}</p>}
       <section className="metric-grid">
         <article className="metric-card"><span className="metric-card__icon metric-card__icon--blue"><Building2 size={20} /></span><div><small>등록된 소스</small><strong>{sources.length}<em>개</em></strong><span>{activeCount}개가 확인 중이에요</span></div></article>
         <article className="metric-card"><span className="metric-card__icon metric-card__icon--green"><Activity size={20} /></span><div><small>최근 실행 상태</small><strong className="metric-card__status">{runs[0] ? runLabel[runs[0].status] : '기록 없음'}</strong><span>{runs[0] ? formatDate(runs[0].requestedAt) : '첫 실행을 기다리고 있어요'}</span></div></article>

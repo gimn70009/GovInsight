@@ -41,6 +41,8 @@ flowchart LR
 
 `COLLECTED`는 수집 결과 저장 상태이며 전체 완료와 구분한다. 분석·제안·보고서 후속 처리가 끝나야 `COMPLETED`가 된다. 사용자가 양식을 선택해 요청하는 신청서 초안 생성은 별도 작업이다.
 
+모니터링 화면에서 실행 중에는 상단 실행 버튼을 비활성화하고 버튼 안에 파형 아이콘과 `모니터링 진행 중`을 표시한다. 둘째 줄에는 다시 실행할 수 있는 시점을 안내하고, 대기 예약이 있으면 해당 예약이 먼저 실행된다고 안내한다. 기기에서 동작 줄이기를 설정한 경우 파형은 움직이지 않는다.
+
 자동 일정은 한국 시간을 사용한다. 진행 중인 수동·예약 실행이 있으면 예약 한 건을 DB에 대기시키며 여러 회차를 무한히 쌓지 않는다. 등록된 대기는 재시작 후에도 유지한다. 실행 중 중복 요청, 중복 콜백과 늦게 도착한 이전 시도 결과는 실행·시도 식별자로 구분한다.
 
 기본 게시판과 수집 설정은 [MonitoringSourceDefaults](../backend/src/main/java/com/publicmonitor/backend/domain/monitoring/service/MonitoringSourceDefaults.java), 기관별 수집 방식은 [collectors](../ai/app/domains/monitoring/collectors)에서 관리한다. 수집 건수와 목록 탐색 범위가 정해져 있으므로 수집 완료가 기관의 모든 공고 수집을 뜻하지는 않는다.
