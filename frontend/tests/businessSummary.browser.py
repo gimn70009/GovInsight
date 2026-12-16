@@ -475,7 +475,7 @@ async def compact_submission_labels(browser):
             dict(title='사업계획서', documentNames=['사업계획서'], source=source,
                  requirementLevel='MANDATORY', stage='APPLICATION', formats=['HWPX', 'PDF'], conditions=[]),
             dict(title='(증빙서류) 개인정보 이용동의서', source=privacy,
-                 requirementLevel=None, stage='EVALUATION', conditions=[]),
+                 requirementLevel=None, stage='EVALUATION', conditions=['전담조직 전원의 동의서를 제출해야 합니다.']),
             dict(title=dirty_name, documentNames=[dirty_name], requirementLevel='CONDITIONAL', stage='EVALUATION',
                  conditions=['제출 대상: 민간기관'], formats=['PDF'], source=dict(source, excerpt=dirty_name + ' | 민간기관')),
             dict(title='4대 사회보험 가입자 명부', requirementLevel='OPTIONAL', stage='APPLICATION',
@@ -538,10 +538,11 @@ async def compact_submission_labels(browser):
             await expect(condition_panel).to_be_visible()
             await condition_toggle.click()
             await expect(condition_panel).to_be_hidden()
-        # Only the document source remains in the row. Its note is in the shared memo.
+        # Suppressed duplicates point to the shared memo without repeating the note.
         consent_source = consent.get_by_role('button', name=re.compile('원문 근거 (?:확인|접기)$'))
         await consent_source.click()
         await expect(table.locator('.business-summary__evidence-file a')).to_have_attribute('href', 'https://example.org/notice.pdf')
+        await expect(table.locator('.business-summary__conditions-empty')).to_have_text('제출 유의사항에서 확인해 주세요.')
         await expect(table).not_to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
         await expect(h.page.get_by_role('complementary', name='제출 유의사항')).to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
         await consent_source.click()
@@ -649,12 +650,22 @@ async def submission_source_card(browser):
         data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[dict(
             title=source['excerpt'], documentNames=[source['excerpt']], requirementLevel='MANDATORY', stage='APPLICATION',
             conditions=['제출 대상: 도입·공급기업', '- 과제유형(신규 설비 구축, 기존 설비 고도화)을 확인 후 양식 작성.',
-                        '- 견적서 1부 / 비교견적서 1부 이상.', '- 공정자동화 시스템 상세 사양서(자유양식).'], source=source)])
+                        '- 견적서 1부 / 비교견적서 1부 이상.', '- 공정자동화 시스템 상세 사양서(자유양식).'], source=source),
+            dict(title='글로벌 강소기업 지정서', requirementLevel='MANDATORY', conditions=[],
+                 source=dict(source, excerpt='글로벌 강소기업 지정서'))])
         h.states[1] = data
         await h.open(analysis_tab=False)
         table = h.page.get_by_role('table', name='제출서류 안내')
-        await table.get_by_role('button', name=re.compile('원문 근거 확인$')).click()
-        panel = table.locator('.business-summary__evidence')
+        await table.get_by_role('button', name=re.compile('^사업계획서.*원문 근거 확인$')).click()
+        await table.get_by_role('button', name='글로벌 강소기업 지정서 원문 근거 확인').click()
+        panel = table.get_by_role('region', name=source['excerpt'] + ' 원문 근거', exact=True)
+        empty = table.get_by_role('region', name='글로벌 강소기업 지정서 제출 조건', exact=True)
+        await expect(empty).to_contain_text('별도로 표시할 제출 조건이 없어요.')
+        await expect(empty.locator('svg[aria-hidden=true]')).to_be_visible()
+        await expect(empty.locator('ol')).to_have_count(0)
+        await expect(panel.locator('.business-summary__conditions-empty')).to_have_count(0)
+        empty_panel = table.get_by_role('region', name='글로벌 강소기업 지정서 원문 근거', exact=True)
+        await expect(empty_panel.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.hwpx')
         await expect(panel.locator('li')).to_have_text([
             '도입·공급기업이 제출합니다.',
             '과제 유형(신규 설비 구축, 기존 설비 고도화)을 확인한 후 양식을 작성해 주세요.',
@@ -670,12 +681,13 @@ async def submission_source_card(browser):
         OUT.mkdir(parents=True, exist_ok=True)
         for width in (1440, 1120, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
-            assert await panel.evaluate('el => [...el.querySelectorAll("div, a, li")].every(n => n.scrollWidth <= n.clientWidth + 1)'), width
-            left, right = await panel.evaluate('el => Array.from(el.children, n => n.getBoundingClientRect())')
-            if width == 1440:
-                assert left['right'] <= right['left']
-            if width <= 390:
-                assert left['bottom'] <= right['top']
+            for card in (panel, empty_panel):
+                assert await card.evaluate('el => [...el.querySelectorAll("div, a, li, p")].every(n => n.scrollWidth <= n.clientWidth + 1)'), width
+                left, right = await card.evaluate('el => Array.from(el.children, n => n.getBoundingClientRect())')
+                if width >= 1120:
+                    assert left['right'] <= right['left'] and abs(left['width'] - right['width']) <= 1
+                if width <= 390:
+                    assert left['bottom'] <= right['top']
             await table.screenshot(path=str(OUT / f'evidence-card-{width}.png'))
     finally:
         await h.close()

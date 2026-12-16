@@ -74,14 +74,24 @@ function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: Submiss
     </tr>
     {evidenceOpen && <tr className="business-summary__document-evidence-row">
       <td colSpan={2}><div id={evidenceId} className="business-summary__evidence" role="region" aria-label={`${documentLabel} 원문 근거`}>
-        {conditions.length > 0 && <div className="business-summary__document-conditions"
+        <div className="business-summary__document-conditions"
           role="region" aria-label={`${documentLabel} 제출 조건`}>
           <strong>제출 조건</strong>
-          <ol>{conditions.map(condition => <li key={condition}><span>
+          {conditions.length > 0 ? <ol>{conditions.map(condition => <li key={condition}><span>
             {submissionConditionParts(condition).map((part, i) =>
               i % 2 ? <b key={i}>{part}</b> : part)}
-          </span></li>)}</ol>
-        </div>}
+          </span></li>)}</ol> : <p className="business-summary__conditions-empty">
+            <svg aria-hidden="true" width="72" height="52" viewBox="0 0 72 52" fill="none"
+              strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="36" cy="26" r="25" fill="#f0f6ff" />
+              <path d="M40 9H26a4 4 0 0 0-4 4v26a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V19Z" fill="#fff" stroke="#92b6ed" strokeWidth="1.8" />
+              <path d="M40 9v7a3 3 0 0 0 3 3h7" stroke="#92b6ed" strokeWidth="1.8" />
+              <path d="M31 29h10" stroke="#6594d9" strokeWidth="2.6" />
+              <path d="M10 12v6m-3-3h6m48 19v4m-2-2h4" stroke="#bad2f7" strokeWidth="1.7" />
+            </svg>
+            {originalConditions.length > 0 ? '제출 유의사항에서 확인해 주세요.' : '별도로 표시할 제출 조건이 없어요.'}
+          </p>}
+        </div>
         <SubmissionSource source={item.source} detail={detail} />
       </div></td>
     </tr>}
