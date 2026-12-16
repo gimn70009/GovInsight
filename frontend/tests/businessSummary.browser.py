@@ -177,7 +177,7 @@ async def submission_guide_without_analysis(browser):
         await expect(table.get_by_text('유형2: 제출 대상 아님', exact=True)).to_be_visible()
         notes = h.page.get_by_role('complementary', name='제출 유의사항')
         await expect(notes).to_contain_text('1개월 이내')
-        await notes.get_by_role('button', name=re.compile(' 원문 근거 확인$')).click()
+        await notes.locator('summary').click()
         await expect(notes.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
         for width in (1440, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
@@ -338,58 +338,57 @@ async def readable_submission_notes(browser):
                       excerpt='□ 중소기업(소상공인) 확인서\n* 신청일 기준 기간유효 必, 소상공인 명시 必')
         local = dict(text='신청일 기준으로 유효한 서류여야 합니다. ‘소상공인’임이 명시되어 있어야 합니다.', appliesTo='중소기업(소상공인) 확인서', source=source)
         common = dict(text='모든 서류는 PDF로 제출합니다.', source=dict(source, excerpt='모든 서류는 PDF로 제출합니다.'))
+        unmatched = dict(text='트랙 1 참가팀은 데이터 목록과 설명자료를 제출해 주세요.', appliesTo='트랙 1 참가팀',
+                         source=dict(origin='NOTICE_BODY', excerpt='트랙 1 참가팀은 데이터 목록 및 설명자료 제출'))
         data['submissionGuide'] = dict(documents=[dict(title='중소기업(소상공인) 확인서', source=source,
             documentNames=['중소기업(소상공인) 확인서'], requirementLevel='CONDITIONAL', conditions=[local['text'], common['text']]),
-            dict(title='사업계획서', source=dict(source, excerpt='사업계획서 제출'))], notes=[local, common])
+            dict(title='사업계획서', source=dict(source, excerpt='사업계획서 제출'))], notes=[local, common, unmatched])
         h.states[1] = data
         h.states[2] = dict(data, detectionId=2)
         await h.open(analysis_tab=False)
-        common_box = h.page.get_by_role('complementary', name='제출 유의사항', exact=True)
-        await expect(common_box.locator('li')).to_have_count(1)
-        await expect(common_box).to_contain_text(common['text'])
-        await expect(common_box).not_to_contain_text('소상공인')
+        memo = h.page.get_by_role('complementary', name='제출 유의사항', exact=True)
+        await expect(memo.locator('summary')).to_have_text([
+            local['appliesTo'] + ' · ' + local['text'], common['text'], unmatched['text']])
+        await expect(memo.locator('li').nth(1).locator('strong')).to_have_text('PDF')
+        await expect(h.page.get_by_text('서류별 추가 안내')).to_have_count(0)
         row = h.page.get_by_role('row', name=re.compile('^중소기업'))
-        await expect(row.locator('.business-summary__document-details')).to_be_hidden()
-        await row.get_by_role('button', name=re.compile('해당 시 제출 조건 보기$')).click()
-        local_box = row.get_by_role('list', name='중소기업(소상공인) 확인서 유의사항')
-        await expect(local_box.locator('.business-summary__note-line > p')).to_have_text(local['text'])
-        await expect(row.get_by_role('button', name=re.compile('조건 (?:보기|접기)'))).to_have_count(1)
+        await expect(row.get_by_role('button', name=re.compile('조건 (?:보기|접기)'))).to_have_count(0)
         await expect(row.locator('.business-summary__requirement')).to_have_text('해당 시 제출')
         await expect(h.page.get_by_role('row', name=re.compile('^사업계획서'))).not_to_contain_text('소상공인')
-        button = local_box.get_by_role('button')
-        evidence = local_box.locator('.business-summary__note-source')
+        await expect(memo.get_by_role('switch')).to_have_count(0)
+        plane = memo.locator('.business-summary__note-plane')
+        await expect(plane).to_have_attribute('aria-hidden', 'true')
+        summaries = memo.locator('summary')
+        evidence = memo.locator('.business-summary__note-source:visible')
         OUT.mkdir(parents=True, exist_ok=True)
         for width in (1440, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
-            await expect(evidence).to_be_hidden()
-            if width >= 768:
-                centered = await common_box.locator('.business-summary__note-line').evaluate("""el => {
-                    const p = el.querySelector('p').getBoundingClientRect();
-                    const b = el.querySelector('button').getBoundingClientRect();
-                    return Math.abs(p.y + p.height / 2 - b.y - b.height / 2) < 2;
-                }""")
-                assert centered, width
-            for box in (common_box, local_box):
-                assert await box.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
-            await common_box.screenshot(path=str(OUT / f'common-notes-{width}.png'))
-            await row.screenshot(path=str(OUT / f'document-notes-{width}.png'))
-            await button.focus()
+            await expect(evidence).to_have_count(0)
+            await expect(plane).to_be_visible()
+            assert await plane.evaluate('el => el.getBoundingClientRect().left > el.previousElementSibling.getBoundingClientRect().right'), width
+            assert await memo.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
+            await memo.screenshot(path=str(OUT / f'common-notes-{width}.png'))
+            await summaries.first.focus()
             await h.page.keyboard.press('Enter')
-            await expect(button).to_have_attribute('aria-expanded', 'true')
-            await expect(evidence.locator('blockquote')).to_have_text(source['excerpt'])
-            await expect(evidence.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
+            await expect(evidence.locator('blockquote')).to_have_text([local['source']['excerpt']])
+            await expect(evidence.first.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
+            await summaries.last.click()
+            await expect(evidence.locator('blockquote')).to_have_text([n['source']['excerpt'] for n in (local, unmatched)])
+            await expect(evidence.last).to_contain_text('공고 본문')
+            assert await memo.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
             await h.page.keyboard.press('Space')
-            await expect(evidence).to_be_hidden()
-        await button.click()
+            await expect(evidence).to_have_count(1)
+            await summaries.first.click()
+            await expect(evidence).to_have_count(0)
+        await summaries.first.click()
         await h.page.locator('.document-row').filter(has_text='상세 갱신 공고 2').evaluate('el => el.click()')
         await h.wait_request(2, 1)
-        await expect(row.locator('.business-summary__document-details')).to_be_hidden()
-        await row.get_by_role('button', name=re.compile('해당 시 제출 조건 보기$')).click()
-        await expect(button).to_have_attribute('aria-expanded', 'false')
-        h.states[2]['submissionGuide']['notes'] = [local]
+        await expect(memo.locator('details[open]')).to_have_count(0)
+        h.states[1]['submissionGuide'] = dict(documents=[], notes=[local])
         await h.page.reload()
         await h.open(analysis_tab=False)
-        await expect(h.page.get_by_role('complementary', name='제출 유의사항', exact=True)).to_have_count(0)
+        await expect(memo.locator('li')).to_have_count(1)
+        await expect(memo).to_contain_text(local['appliesTo'])
     finally:
         await h.close()
 
@@ -543,10 +542,12 @@ async def compact_submission_labels(browser):
             await expect(condition_panel).to_be_visible()
             await condition_toggle.click()
             await expect(condition_panel).to_be_hidden()
-        # Other verified guidance stays accessible with its source, without another label/title toggle.
+        # Only the document source remains in the row. Its note is in the shared memo.
         consent_source = consent.get_by_role('button', name=re.compile('원문 근거 (?:확인|접기)$'))
         await consent_source.click()
-        await expect(table.locator('.business-summary__document-source .business-summary__note-line > p')).to_have_text('전담조직 전원의 동의서를 제출해야 합니다.')
+        await expect(table.locator('.business-summary__document-source blockquote')).to_have_text(privacy['excerpt'])
+        await expect(table).not_to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
+        await expect(h.page.get_by_role('complementary', name='제출 유의사항')).to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
         await consent_source.click()
         await credit.get_by_role('button', name='기업신용평가등급 확인서 원문 근거 확인', exact=True).click()
         await expect(table.locator('.business-summary__document-source blockquote')).to_contain_text(dirty_name)

@@ -2,11 +2,11 @@ import { BusinessTypeRow } from './BusinessTypeRow'
 import { ParticipationConditions } from './ParticipationConditions'
 import { SectionStatus } from './SectionStatus'
 import { Fragment, useId, useState } from 'react'
-import { CalendarDays, ChevronDown, CircleHelp, FileText, Banknote, ExternalLink, LayoutList } from 'lucide-react'
+import { CalendarDays, ChevronDown, CircleHelp, FileText, Banknote, ExternalLink, Info, LayoutList } from 'lucide-react'
 import type { DocumentAttachment, DocumentDetail, ProposalPreparationItem, ResponsibleOrganization, SubmissionDocument, SubmissionGuide } from '../api/types'
 import { documentPresentation, evidenceAttachment, formatSummaryText, formatSupportScale, organizationEvidenceAttachment, summaryDocuments, summaryValue } from '../utils/businessSummary'
 import './BusinessSummary.css'
-import { submissionNoteGroups, submissionNoteKey } from '../utils/submissionNotes'
+import { submissionNoteGroups, submissionNoteKey, submissionNoteParts, submissionNoteText } from '../utils/submissionNotes'
 import { missingAnalysisNotice } from '../utils/analysisStatus'
 
 const requirementLabels = {
@@ -30,7 +30,7 @@ function MissingValue({ hint }: { hint?: string }) {
   </div> : <span className="business-summary__missing">{label}</span>
 }
 
-function SubmissionDocumentRow({ item, detail, notes, commonNotes }: { item: SubmissionDocument; detail: DocumentDetail; notes: SubmissionGuide['notes']; commonNotes: SubmissionGuide['notes'] }) {
+function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: SubmissionDocument; detail: DocumentDetail; displayedNotes: SubmissionGuide['notes'] }) {
   const [evidenceOpen, setEvidenceOpen] = useState(false)
   const [conditionsExpanded, setConditionsExpanded] = useState(false)
   const [formatsExpanded, setFormatsExpanded] = useState(false)
@@ -39,19 +39,14 @@ function SubmissionDocumentRow({ item, detail, notes, commonNotes }: { item: Sub
   const formatsId = useId()
   const { names, conditions: originalConditions, formats } = documentPresentation(item)
   const documentLabel = names.join(', ')
-  const displayedNotes = new Set([...notes, ...commonNotes].map(note => submissionNoteKey(note.text)))
-  const conditions = originalConditions.filter(condition => !displayedNotes.has(submissionNoteKey(condition)))
-  const hasGuidance = conditions.length > 0 || notes.length > 0
+  const noteKeys = new Set(displayedNotes.map(note => submissionNoteKey(note.text)))
+  const conditions = originalConditions.filter(condition => !noteKeys.has(submissionNoteKey(condition)))
+  const hasGuidance = conditions.length > 0
   const conditional = item.requirementLevel === 'CONDITIONAL' && hasGuidance
-  const guidance = <>
-    {conditions.length > 0 && <div className="business-summary__document-conditions">
-      <strong>제출 조건</strong>
-      <ul>{conditions.map(condition => <li key={condition}>{condition}</li>)}</ul>
-    </div>}
-    {notes.length > 0 && <ul className="business-summary__document-notes" aria-label={`${names.join(' · ')} 유의사항`}>
-      {notes.map((note, index) => <SubmissionNoteRow key={`${note.text}-${index}`} note={note} detail={detail} showScope={false} />)}
-    </ul>}
-  </>
+  const guidance = <div className="business-summary__document-conditions">
+    <strong>제출 조건</strong>
+    <ul>{conditions.map(condition => <li key={condition}>{condition}</li>)}</ul>
+  </div>
   return <Fragment>
     <tr className="business-summary__document-row">
       <th scope="row">
@@ -111,23 +106,34 @@ function SubmissionSource({ source, detail }: { source: ProposalPreparationItem[
   </>
 }
 
-function SubmissionNoteRow({ note, detail, showScope = true }: { note: SubmissionGuide['notes'][number]; detail: DocumentDetail; showScope?: boolean }) {
-  const [expanded, setExpanded] = useState(false)
-  const evidenceId = useId()
-  return <li>
-    {showScope && note.appliesTo && <span className="business-summary__note-scope">{note.appliesTo}</span>}
-    <div className="business-summary__note-line">
-      <p>{note.text.replace(/^[*※◦]+\s*/u, '')}</p>
-      <button type="button" className="business-summary__organization-toggle"
-        aria-label={`${note.appliesTo ? `${note.appliesTo} · ` : ''}${note.text} 원문 근거 ${expanded ? '접기' : '확인'}`}
-        aria-expanded={expanded} aria-controls={evidenceId} onClick={() => setExpanded(value => !value)}>
-        <FileText size={15} aria-hidden="true" /><span>원문 근거 {expanded ? '접기' : '확인'}</span><ChevronDown size={14} aria-hidden="true" />
-      </button>
-    </div>
-    <div id={evidenceId} hidden={!expanded} className="business-summary__note-source">
-      <SubmissionSource source={note.source} detail={detail} />
-    </div>
-  </li>
+function SubmissionNotes({ notes, detail }: { notes: SubmissionGuide['notes']; detail: DocumentDetail }) {
+  return <aside className="business-summary__submission-notes" aria-label="제출 유의사항">
+    <header>
+      <h4><Info size={22} aria-hidden="true" />제출 유의사항</h4>
+      <svg className="business-summary__note-plane" viewBox="0 0 132 44" aria-hidden="true"
+        fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path strokeDasharray="3 4.5" d="M3 29c24-1 29-20 46-18 16 2 11 22 1 19-11-4 0-17 13-8 12 8 17 15 35 5" />
+        <path d="M99 18 129 6l-9 29-8-11-13-6Zm13 6 17-18m-17 18-1 9 5-4" />
+      </svg>
+    </header>
+    <ul>
+      {notes.map((note, index) => {
+        const text = submissionNoteText(note)
+        return <li key={`${text}-${index}`}>
+          <details>
+            <summary title="원문 근거 확인" aria-label={`${text} 원문 근거`}>
+              {submissionNoteParts(text).map((part, i) =>
+                i % 2 ? <strong key={i} className={part.length <= 8 ? 'is-short' : undefined}>{part}</strong> : part)}
+              <ChevronDown size={14} aria-hidden="true" />
+            </summary>
+            <div className="business-summary__note-source">
+              <SubmissionSource source={note.source} detail={detail} />
+            </div>
+          </details>
+        </li>
+      })}
+    </ul>
+  </aside>
 }
 
 function OrganizationRow({ item, attachments }: { item: ResponsibleOrganization; attachments: DocumentAttachment[] }) {
@@ -170,7 +176,7 @@ export function BusinessSummary({ detail }: { detail: DocumentDetail }) {
   const deadline = summaryValue(analysis?.applicationDeadline)
     ?? summaryValue(analysis?.proposal.preparation?.applicationDeadline)
   const documents = summaryDocuments(analysis, detail.submissionGuide)
-  const { common: notes, byDocument: documentNotes, unassigned } = submissionNoteGroups(documents, detail.submissionGuide?.notes)
+  const { visible: notes, common, byDocument } = submissionNoteGroups(documents, detail.submissionGuide?.notes)
   const notesStatus = detail.submissionGuide?.notesStatus
   const preparingDocuments = detail.analysisPending && analysis?.proposal.draftStatus === 'GENERATING'
   const submissionPending = notesStatus === 'PENDING' || (documents.length === 0 && preparingDocuments)
@@ -210,22 +216,16 @@ export function BusinessSummary({ detail }: { detail: DocumentDetail }) {
         {submissionPending && <SectionStatus state="loading" compact={documents.length > 0}
           title={documents.length > 0 ? '제출 유의사항을 확인하고 있습니다' : '제출 정보를 확인하고 있습니다'}
           description="확인이 끝나면 자동으로 반영됩니다." />}
-        {notes.length > 0 && <aside className="business-summary__submission-notes" aria-label="제출 유의사항">
-          <strong>제출 유의사항</strong>
-          <ul>{notes.map((note, index) => <SubmissionNoteRow key={`${detail.detectionId}-${note.text}-${index}`} note={note} detail={detail} />)}</ul>
-        </aside>}
+        {notes.length > 0 && <SubmissionNotes key={detail.detectionId} notes={notes} detail={detail} />}
         {documents.length > 0 ? <div className="business-summary__table-wrap">
           <table className="business-summary__documents" aria-label="제출서류 안내">
             <thead><tr><th scope="col">서류명</th><th scope="col">제출 안내</th></tr></thead>
             <tbody>{documents.map((item, index) => <SubmissionDocumentRow
-              key={`${detail.detectionId}-${item.title}-${index}`} item={item} detail={detail} notes={documentNotes[index]} commonNotes={notes} />)}</tbody>
+              key={`${detail.detectionId}-${item.title}-${index}`} item={item} detail={detail}
+              displayedNotes={[...common, ...byDocument[index]]} />)}</tbody>
           </table>
         </div> : !submissionPending && <SectionStatus state="empty"
           title="제출서류는 원문에서 확인해 주세요" description="정리된 제출서류 목록을 찾지 못했습니다." />}
-        {unassigned.length > 0 && <aside className="business-summary__submission-notes business-summary__unassigned-notes" aria-label="서류별 추가 안내">
-          <strong>서류별 추가 안내</strong>
-          <ul>{unassigned.map((note, index) => <SubmissionNoteRow key={`${detail.detectionId}-${note.text}-${index}`} note={note} detail={detail} />)}</ul>
-        </aside>}
         {documents.length > 0 && <p className="business-summary__footnote">원문 근거가 확인된 서류입니다. 전체 제출 목록과 조건은 공고 원문을 함께 확인해 주세요.</p>}
       </div>
     </section>
