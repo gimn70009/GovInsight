@@ -109,6 +109,49 @@ export function evidenceAttachment(item: Pick<ProposalPreparationItem, 'source'>
   return attachmentByName(item.source.attachmentName, attachments)
 }
 
+export function submissionFileLabel(name: string, fileExtension?: string) {
+  const suffix = /\.([a-z][a-z0-9]{1,6})$/i.exec(name.trim())
+  const extension = (suffix?.[1] ?? fileExtension ?? '').replace(/^\./, '').toUpperCase()
+  const stem = name.trim().slice(0, suffix?.index).replace(/[_\s]+/gu, ' ').trim()
+  const notice = /^(.{1,36}?공고)\s*제?\s*(\d{4})[\s-]+(\d+)\s*호\s+(.+)$/u.exec(stem)
+  return {
+    extension,
+    number: notice ? `${notice[1]} 제${notice[2]}-${notice[3]}호` : null,
+    title: notice?.[4] ?? (stem || name),
+  }
+}
+
+// Older snapshots have only the extracted fragments. Keep ambiguous obligations verbatim.
+export function submissionConditionText(value: string, level?: SubmissionDocument['requirementLevel']) {
+  const original = value.trim().replace(/^[-•]\s+/u, '')
+  const text = original.replace(/[.。]$/u, '').trim()
+  if (level === 'OPTIONAL' || /(?:면제|제외|생략|불가|불필요|아님|또는|택일|선택|경우|해당\s*시|미제출|금지|다만|예외|없|않|[요다]$)/u.test(text)) return original
+  const target = /^제출\s*대상\s*[:：]\s*([가-힣A-Za-z0-9·ㆍ,\s]+[가-힣])$/u.exec(text)
+  if (target && /(?:기업|기관|업체|법인|개인|대표자|신청자|참가자|참가팀|사업자|단체|대학|조합|구성원|참여자)$/u.test(target[1])) {
+    const particle = (target[1].charCodeAt(target[1].length - 1) - 0xac00) % 28 ? '이' : '가'
+    return `${target[1]}${particle} 제출합니다.`
+  }
+  const freeForm = /^([^()（）\n/]+서)\s*[（(]자유\s*양식[)）]$/u.exec(text)
+  if (freeForm) return `${freeForm[1]}는 자유양식으로 작성해 주세요.`
+  const form = /^(.+?[을를])\s*확인\s*(?:한\s*)?후\s*((?:지정\s*)?양식)\s*작성$/u.exec(text)
+  if (form) return `${form[1].replace(/^과제유형/u, '과제 유형')} 확인한 후 ${form[2]}을 작성해 주세요.`
+  const quotes = /^(견적서\s*\d+부)\s*\/\s*(비교견적서\s*\d+부)(\s*이상)?$/u.exec(text)
+  if (quotes) return `${quotes[1]}와 ${quotes[2]}${quotes[3] ? ' 이상을' : '를'} 준비해 주세요.`
+  return original
+}
+
+export function submissionPosition(source: NonNullable<ProposalPreparationItem['source']>) {
+  const section = source.sectionTitle?.trim()
+  const location = source.location?.trim() ?? ''
+  const page = /^(변환본 )?([1-9]\d*)\s*(?:쪽|페이지)(?=$|\s|[·,])/u.exec(location)
+  let rest = location.slice(page?.[0].length ?? 0).replace(/^[\s·,]+/u, '')
+  if (section?.endsWith('표')) rest = rest.replace(/^표의\s*(?=\d+행$)/u, '')
+  return {
+    page: page ? `${page[1] ?? ''}${page[2]}쪽` : null,
+    label: section && rest.startsWith(section) ? rest : [section, rest].filter(Boolean).join(' '),
+  }
+}
+
 export function organizationEvidenceAttachment(item: ResponsibleOrganization, attachments: DocumentAttachment[]): DocumentAttachment | null {
   if (item.sourceType !== 'ATTACHMENT' || !item.attachmentName) return null
   return attachmentByName(item.attachmentName, attachments)

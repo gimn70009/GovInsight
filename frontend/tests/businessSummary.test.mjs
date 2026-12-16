@@ -1,10 +1,42 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { documentPresentation, evidenceAttachment, formatSupportScale, organizationEvidenceAttachment, summaryDocuments, submissionDocumentName, summaryValue } from '../src/utils/businessSummary.ts'
+import { documentPresentation, evidenceAttachment, formatSupportScale, organizationEvidenceAttachment, submissionConditionText, submissionFileLabel, submissionPosition, summaryDocuments, submissionDocumentName, summaryValue } from '../src/utils/businessSummary.ts'
 
 const source = { origin: 'NOTICE_BODY', sectionTitle: '제출서류', excerpt: '모든 신청기업은 사업계획서를 제출한다.' }
 const required = { title: '사업계획서', detail: '지정 서식 사용', requirementLevel: 'MANDATORY', stage: 'APPLICATION', source }
 const analysis = items => ({ proposal: { preparation: { submissionDocuments: items } } })
+
+test('saved fragments describe the action and preserve scope and counts', () => {
+  assert.equal(submissionConditionText('제출 대상: 도입·공급기업'), '도입·공급기업이 제출합니다.')
+  assert.equal(submissionConditionText('제출 대상: 대표자'), '대표자가 제출합니다.')
+  assert.equal(submissionConditionText('- 공정자동화 시스템 상세 사양서(자유양식).'),
+    '공정자동화 시스템 상세 사양서는 자유양식으로 작성해 주세요.')
+  assert.equal(submissionConditionText('과제유형(신규 설비 구축, 기존 설비 고도화)을 확인 후 양식 작성.'),
+    '과제 유형(신규 설비 구축, 기존 설비 고도화)을 확인한 후 양식을 작성해 주세요.')
+  assert.equal(submissionConditionText('견적서 1부 / 비교견적서 2부 이상.'),
+    '견적서 1부와 비교견적서 2부 이상을 준비해 주세요.')
+  for (const fragment of ['제출 대상: 해당 시 개인', '대표자 면제 사유서(자유양식)', '서류 A / 서류 B',
+    '신청서는 자유양식으로 작성해 주세요.', '유형2: 제출 대상 아님', '사본 또는 원본']) {
+    assert.equal(submissionConditionText(fragment), fragment)
+  }
+  assert.equal(submissionConditionText('신청서(자유양식)', 'OPTIONAL'), '신청서(자유양식)')
+})
+
+test('source labels separate the notice number and file type without inventing metadata', () => {
+  assert.deepEqual(submissionFileLabel('중기부_공고_제2026_677호_2027년_제조기반기업_공정자동화_구축_지원사업_수정_공고.hwpx'),
+    { number: '중기부 공고 제2026-677호', title: '2027년 제조기반기업 공정자동화 구축 지원사업 수정 공고', extension: 'HWPX' })
+  assert.deepEqual(submissionFileLabel('공고문_v1.2.PDF'), { number: null, title: '공고문 v1.2', extension: 'PDF' })
+  assert.deepEqual(submissionFileLabel('신청 안내'), { number: null, title: '신청 안내', extension: '' })
+})
+
+test('page and row labels stay independent, including when only the row is known', () => {
+  const position = location => submissionPosition({ sectionTitle: '제출서류 표', location })
+  assert.deepEqual(position('표의 2행'), { page: null, label: '제출서류 표 2행' })
+  assert.deepEqual(position('5쪽 · 표의 2행'), { page: '5쪽', label: '제출서류 표 2행' })
+  assert.deepEqual(position('변환본 5쪽 · 표의 2행'), { page: '변환본 5쪽', label: '제출서류 표 2행' })
+  assert.deepEqual(position('제출서류 표 2행'), { page: null, label: '제출서류 표 2행' })
+  assert.deepEqual(submissionPosition({ location: '5페이지' }), { page: '5쪽', label: '' })
+})
 
 test('submission titles retain copy counts omitted from cached display names', () => {
   for (const [title, documentNames] of [

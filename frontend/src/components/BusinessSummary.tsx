@@ -4,9 +4,9 @@ import { SectionStatus } from './SectionStatus'
 import { Fragment, useId, useState } from 'react'
 import { CalendarDays, ChevronDown, CircleHelp, FileText, Banknote, ExternalLink, Info, LayoutList } from 'lucide-react'
 import type { DocumentAttachment, DocumentDetail, ProposalPreparationItem, ResponsibleOrganization, SubmissionDocument, SubmissionGuide } from '../api/types'
-import { documentPresentation, evidenceAttachment, formatSummaryText, formatSupportScale, organizationEvidenceAttachment, summaryDocuments, summaryValue } from '../utils/businessSummary'
+import { documentPresentation, evidenceAttachment, formatSummaryText, formatSupportScale, organizationEvidenceAttachment, submissionConditionText, submissionFileLabel, submissionPosition, summaryDocuments, summaryValue } from '../utils/businessSummary'
 import './BusinessSummary.css'
-import { submissionNoteGroups, submissionNoteKey, submissionNoteParts, submissionNoteText } from '../utils/submissionNotes'
+import { submissionConditionParts, submissionNoteGroups, submissionNoteKey, submissionNoteParts, submissionNoteText } from '../utils/submissionNotes'
 import { missingAnalysisNotice } from '../utils/analysisStatus'
 
 const requirementLabels = {
@@ -32,41 +32,30 @@ function MissingValue({ hint }: { hint?: string }) {
 
 function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: SubmissionDocument; detail: DocumentDetail; displayedNotes: SubmissionGuide['notes'] }) {
   const [evidenceOpen, setEvidenceOpen] = useState(false)
-  const [conditionsExpanded, setConditionsExpanded] = useState(false)
   const [formatsExpanded, setFormatsExpanded] = useState(false)
   const evidenceId = useId()
-  const conditionsId = useId()
   const formatsId = useId()
   const { names, conditions: originalConditions, formats } = documentPresentation(item)
   const documentLabel = names.join(', ')
   const noteKeys = new Set(displayedNotes.map(note => submissionNoteKey(note.text)))
-  const conditions = originalConditions.filter(condition => !noteKeys.has(submissionNoteKey(condition)))
-  const hasGuidance = conditions.length > 0
-  const conditional = item.requirementLevel === 'CONDITIONAL' && hasGuidance
-  const guidance = <div className="business-summary__document-conditions">
-    <strong>제출 조건</strong>
-    <ul>{conditions.map(condition => <li key={condition}>{condition}</li>)}</ul>
-  </div>
+  const conditions = [...new Set(originalConditions
+    .filter(condition => !noteKeys.has(submissionNoteKey(condition)))
+    .map(condition => submissionConditionText(condition, item.requirementLevel))
+    .filter(condition => !noteKeys.has(submissionNoteKey(condition))))]
   return <Fragment>
     <tr className="business-summary__document-row">
       <th scope="row">
-        <div className="business-summary__document-names">
+        <button type="button" className="business-summary__document-toggle"
+          aria-label={`${documentLabel} 원문 근거 ${evidenceOpen ? '접기' : '확인'}`} aria-expanded={evidenceOpen} aria-controls={evidenceId}
+          onClick={() => setEvidenceOpen(value => !value)}>
+          <FileText size={18} aria-hidden="true" />
           <span className="business-summary__document-name">{documentLabel}</span>
-          <button type="button" className="business-summary__organization-toggle"
-            aria-label={`${documentLabel} 원문 근거 ${evidenceOpen ? '접기' : '확인'}`} aria-expanded={evidenceOpen} aria-controls={evidenceId}
-            onClick={() => setEvidenceOpen(value => !value)}>
-            <FileText size={15} aria-hidden="true" /><span>원문 근거 {evidenceOpen ? '접기' : '확인'}</span><ChevronDown size={14} aria-hidden="true" />
-          </button>
-        </div>
+          <ChevronDown size={17} aria-hidden="true" />
+        </button>
       </th>
       <td>
         <div className="business-summary__document-meta">
-          {conditional ? <button type="button" className="business-summary__requirement is-conditional"
-            aria-label={`${names.join(' · ')} 해당 시 제출 조건 ${conditionsExpanded ? '접기' : '보기'}`}
-            aria-expanded={conditionsExpanded} aria-controls={conditionsId}
-            onClick={() => setConditionsExpanded(value => !value)}>
-            <span>해당 시 제출</span><ChevronDown size={13} aria-hidden="true" />
-          </button> : item.requirementLevel && <span className={`business-summary__requirement is-${item.requirementLevel.toLowerCase()}`}>{requirementLabels[item.requirementLevel]}</span>}
+          {item.requirementLevel && <span className={`business-summary__requirement is-${item.requirementLevel.toLowerCase()}`}>{requirementLabels[item.requirementLevel]}</span>}
           {item.stage && <span className="business-summary__stage">{stageLabels[item.stage]}</span>}
           {formats.length > 0 && <button type="button" className="business-summary__formats-toggle"
             aria-label={`${names.join(' · ')} 파일 형식 ${formatsExpanded ? '접기' : '보기'}`} aria-expanded={formatsExpanded} aria-controls={formatsId}
@@ -81,15 +70,18 @@ function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: Submiss
             <ul aria-label="제출 파일 형식">{formats.map(format => <li key={format} className="business-summary__format">{format}</li>)}</ul>
           </div>
         </div>}
-        {conditional && <div id={conditionsId} hidden={!conditionsExpanded} className="business-summary__document-details"
-          role="region" aria-label={`${names.join(' · ')} 제출 조건`}>{guidance}</div>}
       </td>
     </tr>
     {evidenceOpen && <tr className="business-summary__document-evidence-row">
-      <td colSpan={2}><div id={evidenceId} className="business-summary__document-source">
-        {!conditional && hasGuidance && <div className="business-summary__document-details"
-          role="region" aria-label={`${names.join(' · ')} 제출 안내`}>{guidance}</div>}
-        <strong>{documentLabel} · 원문 근거</strong>
+      <td colSpan={2}><div id={evidenceId} className="business-summary__evidence" role="region" aria-label={`${documentLabel} 원문 근거`}>
+        {conditions.length > 0 && <div className="business-summary__document-conditions"
+          role="region" aria-label={`${documentLabel} 제출 조건`}>
+          <strong>제출 조건</strong>
+          <ol>{conditions.map(condition => <li key={condition}><span>
+            {submissionConditionParts(condition).map((part, i) =>
+              i % 2 ? <b key={i}>{part}</b> : part)}
+          </span></li>)}</ol>
+        </div>}
         <SubmissionSource source={item.source} detail={detail} />
       </div></td>
     </tr>}
@@ -97,13 +89,33 @@ function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: Submiss
 }
 
 function SubmissionSource({ source, detail }: { source: ProposalPreparationItem['source']; detail: DocumentDetail }) {
+  if (!source) return null
   const file = evidenceAttachment({ source }, detail.attachments)
-  return <>
-    <span>{source?.origin === 'NOTICE_BODY' ? '공고 본문' : source?.attachmentName || '첨부 문서'}</span>
-    {(source?.sectionTitle || source?.location) && <small>{[source?.sectionTitle, source?.location].filter(Boolean).join(' · ')}</small>}
-    <blockquote>{source?.excerpt}</blockquote>
-    {file && <a href={file.downloadUrl} target="_blank" rel="noreferrer">근거 문서 열기<ExternalLink size={12} aria-hidden="true" /></a>}
-  </>
+  const name = source.origin === 'NOTICE_BODY' ? '공고 본문' : source.attachmentName || '첨부 문서'
+  const { extension, number, title } = submissionFileLabel(name, file?.fileExtension)
+  const { page, label } = submissionPosition(source)
+  return <div className="business-summary__evidence-file">
+    <strong>원문 근거</strong>
+    <div className="business-summary__evidence-info">
+      <span className="business-summary__evidence-icon" data-extension={extension}>
+        <svg width="46" height="54" viewBox="0 0 46 54" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+          <path d="M28 2H7a5 5 0 0 0-5 5v40a5 5 0 0 0 5 5h28a5 5 0 0 0 5-5V14Z" />
+          <path d="M28 2v9a3 3 0 0 0 3 3h9" />
+          <path strokeWidth="2.5" strokeLinecap="round" d="M10 21h20M10 27h14" />
+        </svg>
+        {extension && <span>{extension}</span>}
+      </span>
+      <div title={name}>
+        {number && <small>{number}</small>}
+        <b>{title}</b>
+        {(page || label) && <div className="business-summary__evidence-location">
+          {page && <strong>{page}</strong>}{label && <span>{label}</span>}
+        </div>}
+      </div>
+    </div>
+    {file ? <a href={file.downloadUrl} target="_blank" rel="noreferrer">근거 문서 열기<ExternalLink size={15} aria-hidden="true" /></a>
+      : <blockquote>{source.excerpt}</blockquote>}
+  </div>
 }
 
 function SubmissionNotes({ notes }: { notes: SubmissionGuide['notes'] }) {
@@ -198,7 +210,7 @@ export function BusinessSummary({ detail }: { detail: DocumentDetail }) {
     <section className="business-summary__card" aria-labelledby={headingId + '-documents'}>
       <header className="business-summary__heading business-summary__documents-heading">
         <span className="business-summary__heading-icon" aria-hidden="true"><FileText size={22} /></span>
-        <div className="business-summary__heading-text"><h3 id={headingId + '-documents'}>제출서류</h3><p>제출 대상과 시기를 확인하고, 라벨을 눌러 조건과 파일 형식을 살펴보세요.</p></div>
+        <div className="business-summary__heading-text"><h3 id={headingId + '-documents'}>제출서류</h3><p>서류명을 눌러 제출 조건과 원문 근거를 확인하세요.</p></div>
         {documents.length > 0 && <span className="business-summary__heading-count">확인된 서류 {documents.length}건</span>}
       </header>
       <div className="business-summary__section-body">
