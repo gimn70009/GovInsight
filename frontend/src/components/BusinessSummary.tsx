@@ -33,10 +33,8 @@ function MissingValue({ hint }: { hint?: string }) {
 
 function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: SubmissionDocument; detail: DocumentDetail; displayedNotes: SubmissionGuide['notes'] }) {
   const [evidenceOpen, setEvidenceOpen] = useState(false)
-  const [formatsExpanded, setFormatsExpanded] = useState(false)
   const evidenceId = useId()
-  const formatsId = useId()
-  const { names, conditions: originalConditions, formats } = documentPresentation(item)
+  const { names, conditions: originalConditions } = documentPresentation(item)
   const documentLabel = names.join(', ')
   const noteKeys = new Set(displayedNotes.map(note => submissionNoteKey(note.text)))
   const conditions = [...new Set(originalConditions
@@ -58,19 +56,7 @@ function SubmissionDocumentRow({ item, detail, displayedNotes }: { item: Submiss
         <div className="business-summary__document-meta">
           {item.requirementLevel && <span className={`business-summary__requirement is-${item.requirementLevel.toLowerCase()}`}>{requirementLabels[item.requirementLevel]}</span>}
           {item.stage && <span className="business-summary__stage">{stageLabels[item.stage]}</span>}
-          {formats.length > 0 && <button type="button" className="business-summary__formats-toggle"
-            aria-label={`${names.join(' · ')} 파일 형식 ${formatsExpanded ? '접기' : '보기'}`} aria-expanded={formatsExpanded} aria-controls={formatsId}
-            onClick={() => setFormatsExpanded(value => !value)}>
-            <FileText size={13} aria-hidden="true" /><span>파일 형식</span><ChevronDown size={13} aria-hidden="true" />
-          </button>}
         </div>
-        {formats.length > 0 && <div id={formatsId} hidden={!formatsExpanded} className="business-summary__document-details"
-          role="region" aria-label={`${names.join(' · ')} 파일 형식`}>
-          <div className="business-summary__document-formats">
-            <strong>파일 형식</strong>
-            <ul aria-label="제출 파일 형식">{formats.map(format => <li key={format} className="business-summary__format">{format}</li>)}</ul>
-          </div>
-        </div>}
       </td>
     </tr>
     {evidenceOpen && <tr className="business-summary__document-evidence-row">
