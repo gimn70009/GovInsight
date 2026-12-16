@@ -8,11 +8,48 @@
 .participation-guide__filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 18px; }
 .participation-guide__filter label { flex-shrink: 0; color: #385472; font-size: 12px; font-weight: 600; }
 .participation-guide__filter select { flex: 1 1 260px; width: 100%; min-width: 0; max-width: 520px; padding: 9px 30px 9px 11px; border: 1px solid #cbdcef; border-radius: 6px; color: #294d74; background: #fff; font: inherit; font-size: 12px; }
-.participation-guide__index { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 20px; }
-.participation-guide__index-label { color: #61748b; font-size: 12px; }
-.participation-guide__index-links { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.participation-guide__index a { display: inline-flex; align-items: center; padding: 7px 11px; border: 1px solid #e0e8f1; border-radius: 7px; color: #3b5877; background: #fff; text-decoration: none; font-size: 12px; font-weight: 500; line-height: 1.5; }
-.participation-guide__index a:hover { background: #eff6ff; border-color: #b4cff1; color: #195bb5; }
+.participation-guide .business-summary__section-body { container: eligibility / inline-size; }
+.participation-guide__notice {
+  display: flex; align-items: center; gap: 10px; min-height: 50px; margin-bottom: 14px; padding: 2px 12px 2px 16px;
+  background: #fff8ec; border-radius: 12px; color: #40546d; font-size: 14px; line-height: 1.6; letter-spacing: -.035em;
+}
+.participation-guide__notice svg { flex: none; }
+.participation-guide__notice p { margin: 0; padding: 9px 0; word-break: keep-all; }
+.participation-guide__notice strong { color: #172f50; }
+.participation-guide__notice-art { margin-left: auto; }
+.participation-guide__index { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.participation-guide__index a {
+  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 4px; min-height: 54px;
+  border: 1px solid #dce5f1; border-radius: 12px; color: #172f50; background: #fff; text-decoration: none;
+  font-size: 14px; font-weight: 650; letter-spacing: -.035em; line-height: 1.5; word-break: keep-all;
+}
+.participation-guide__index a:is(:hover, :focus-visible) { background: #eff5ff; border-color: #2d72e8; color: #1755ba; }
+.participation-guide__index-icon {
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px;
+  color: #2d72e8; background: color-mix(in srgb, currentColor 10%, white);
+}
+.participation-guide__index-icon[data-icon="REVENUE"] { color: #048777; }
+.participation-guide__index-icon[data-icon="SECTOR"] { color: #8156d6; }
+.participation-guide__index-icon[data-icon="EXPERIENCE"] { color: #d46b28; }
+.participation-guide__index-icon[data-icon="BUSINESS_AGE"] { color: #b54c74; }
+.participation-guide__index-icon[data-icon="IP"] { color: #047ca3; }
+.participation-guide__index-icon[data-icon="CREDIT"] { color: #54668b; }
+@container eligibility (max-width: 629px) {
+  .participation-guide__index { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .participation-guide__index a { justify-content: flex-start; padding-inline: 12px; }
+}
+@container eligibility (max-width: 500px) {
+  .participation-guide__notice { padding-inline: 12px; gap: 8px; font-size: 13px; }
+  .participation-guide__notice-art { display: none; }
+  .participation-guide__notice strong { display: block; }
+  .participation-guide__index { gap: 8px; }
+  .participation-guide__index a { padding-inline: 5px; gap: 6px; font-size: 13px; }
+  .participation-guide__index-icon { width: 24px; height: 24px; border-radius: 7px; }
+  .participation-guide__index-icon svg { width: 16px; height: 16px; }
+}
+@container eligibility (max-width: 285px) {
+  .participation-guide__index a { flex-direction: column; justify-content: center; gap: 3px; text-align: center; }
+}
 .participation-guide__groups { display: grid; gap: 18px; }
 .participation-guide__group { min-width: 0; border: 1px solid #dce5ef; border-radius: 12px; background: #fff; scroll-margin-top: 100px; }
 .participation-guide__group-heading { display: flex; align-items: center; gap: 9px; padding: 13px 18px; border-radius: 11px 11px 0 0; border-bottom: 1px solid #dce5ef; background: #f3f6fa; }

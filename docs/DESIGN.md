@@ -176,6 +176,8 @@ Spring Boot가 본문과 첨부의 자격 구간, 표 행, 연결된 각주·예
 
 `PENDING`은 처리 중, `READY`는 현재 검사 통과, `PARTIAL`은 일부 미해결, `UNAVAILABLE`은 결과를 제공하지 못한 상태다. 빈 `READY` 결과도 원문 전체에 조건이 없다는 증명은 아니다. 항목의 `VERIFIED` 역시 인용·표시 검사 통과 상태다.
 
+신청 자격이 `PARTIAL`이면 크림색 안내에 누락 가능성과 공고 원문 확인 요청을 표시한다. 현재 보이는 자격 분야가 4개 이상이면 각 분야의 색상 아이콘과 이름을 바로가기 링크로 표시한다. 좁은 화면에서는 두 열로 배치한다. 별도의 바로가기 문구는 화면에 표시하지 않고 탐색 영역의 접근성 이름으로 유지한다. 링크를 선택하면 해당 분야로 스크롤하고 키보드 초점을 옮긴다.
+
 신청 자격 결과는 문서 버전과 입력·정책 키로 DB에 저장한다. 현재 정책은 `participation-condition-contract-v7-scope-ownership`이며 같은 키의 `READY`·`PARTIAL`·`UNAVAILABLE`을 재사용한다. 이전 정책은 백그라운드에서 DB 선점을 거쳐 갱신한다. 조회·재시작만으로 같은 종료 결과의 유료 호출을 반복하지 않는다. 정책 변경 시 재사용과 재생성 범위를 함께 검토한다. 구현은 [ParticipationRewriteService](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ParticipationRewriteService.java)를 따른다.
 
 ## 제출 안내와 회사 관점 검토

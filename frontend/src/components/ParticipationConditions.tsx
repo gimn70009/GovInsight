@@ -1,6 +1,6 @@
 import { SectionStatus } from './SectionStatus'
 import { useId, useState } from 'react'
-import { BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ClipboardCheck, ExternalLink, Factory, FileText, Landmark, TriangleAlert, TrendingUp } from 'lucide-react'
+import { Award, BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, ClipboardCheck, ExternalLink, Factory, FileText, Info, Landmark, Layers, TriangleAlert, TrendingUp, UsersRound } from 'lucide-react'
 import type { DocumentDetail, ParticipationRule, ParticipationCriterionEntry } from '../api/types'
 import { evidenceAttachment } from '../utils/businessSummary'
 import { companyParticipationRows, companyParticipationGuidance, companyParticipationExclusions, companyConditionSourceKey, companyConditionPresentation, companyConditionScope, companyConditionAppliesTo, activeCompanyConditionProgram } from '../utils/companyParticipation'
@@ -74,6 +74,32 @@ const criterionIcons = {
   SECTOR: Factory,
   EXPERIENCE: BriefcaseBusiness,
   CREDIT: Landmark,
+}
+
+const shortcutIcons = {
+  ...criterionIcons,
+  BUSINESS_FORM: UsersRound,
+  REVENUE: ChartNoAxesCombined,
+  SECTOR: Layers,
+  EXPERIENCE: Award,
+}
+
+function PartialEligibilityNotice() {
+  return <div className="participation-guide__notice" role="note">
+    <Info size={18} fill="#df8b11" color="#fff" aria-hidden="true" />
+    <p>일부 신청 조건이 빠졌을 수 있으니 <strong>공고 원문도 확인해 주세요.</strong></p>
+    <svg className="participation-guide__notice-art" width="79" height="46" viewBox="0 0 84 48" aria-hidden="true"
+      fill="none" stroke="#eab25e" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 32c9 4 14-4 17-9" strokeDasharray="2 4" />
+      <g transform="rotate(11 43 23)">
+        <path d="M31 6h17l8 8v24H31a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3Z" fill="#fff" />
+        <path d="M48 6v8h8M34 17h9m-9 5h12m-12 5h7" />
+      </g>
+      <circle cx="53" cy="29" r="8.3" fill="#fff8ec" strokeWidth="2" />
+      <path d="m59 35 6 6" strokeWidth="3" />
+      <path d="M49 28q.6-2.6 3.4-3.1M67 10v6m-3-3h6M18 10v4m-2-2h4" />
+    </svg>
+  </div>
 }
 
 function ConditionContext({ condition }: { condition: ConditionPresentation }) {
@@ -170,9 +196,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
     <div className="business-summary__section-body">
       {pending && <SectionStatus state="loading" compact={visibleCount > 0}
         title="신청 자격을 확인하고 있습니다" description="확인이 끝나면 자동으로 반영됩니다." />}
-      {status === 'PARTIAL' && <SectionStatus state="unavailable" compact
-        title="일부 신청 조건은 확인을 완료하지 못했습니다"
-        description="아래 조건 외에 누락된 요건이 있을 수 있으니 공고 원문을 함께 확인해 주세요." />}
+      {status === 'PARTIAL' && <PartialEligibilityNotice />}
       {visibleCount > 0 ? <>
         {canFilter && <div className="participation-guide__filter">
           <label htmlFor={filterId}>해당 사업</label>
@@ -182,13 +206,19 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
           </select>
         </div>}
         {visibleRows.length >= 4 && <nav className="participation-guide__index" aria-label="신청 자격 항목 바로가기">
-          <span className="participation-guide__index-label" aria-hidden="true">자격 항목 바로가기</span>
-          <div className="participation-guide__index-links">{visibleRows.map(row => <a key={row.code} href={`#${headingId}-${row.code}`} onClick={event => {
-            event.preventDefault()
-            const target = document.getElementById(`${headingId}-${row.code}`)
-            target?.scrollIntoView({ block: 'start' })
-            target?.focus({ preventScroll: true })
-          }}>{row.label}</a>)}</div>
+          {visibleRows.map(row => {
+            const Icon = shortcutIcons[row.code]
+            const targetId = `${headingId}-${row.code}`
+            return <a key={row.code} href={`#${targetId}`} onClick={event => {
+              event.preventDefault()
+              const target = document.getElementById(targetId)
+              target?.scrollIntoView({ block: 'start' })
+              target?.focus({ preventScroll: true })
+            }}>
+              <span className="participation-guide__index-icon" data-icon={row.code} aria-hidden="true"><Icon size={18} /></span>
+              {row.label}
+            </a>
+          })}
         </nav>}
         <div className="participation-guide__groups">
           {visibleRows.map(row => {

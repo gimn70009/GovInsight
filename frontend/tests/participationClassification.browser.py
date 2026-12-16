@@ -83,8 +83,11 @@ async def check(browser, sample, original, readable=False, required_ids=()):
         for button in await region.locator(".participation-guide__condition-toggle").all():
             await expect(button).to_have_attribute("aria-expanded", "false")
         if await region.locator("[data-criterion]").count() >= 4:
-            await expect(region.get_by_role("navigation", name="신청 자격 항목 바로가기", exact=True)).to_be_visible()
-            await expect(region.locator(".participation-guide__index-label")).to_have_text("자격 항목 바로가기")
+            nav = region.get_by_role("navigation", name="신청 자격 항목 바로가기", exact=True)
+            await expect(nav).to_be_visible()
+            labels = await region.locator("[data-criterion] h4").all_text_contents()
+            await expect(nav.get_by_role("link")).to_have_text(labels)
+            await expect(nav.locator("a svg")).to_have_count(len(labels))
         await expect(region.get_by_role("status")).to_have_count(0)
         await h.page.clock.run_for(300)
         OUT.mkdir(parents=True, exist_ok=True)
