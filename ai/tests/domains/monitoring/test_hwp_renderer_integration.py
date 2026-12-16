@@ -75,6 +75,10 @@ def test_real_conversion_to_mock_openai_reuses_success_cache(monkeypatch, extens
     first, second = parser.parse(source), parser.parse(source)
     assert first.warning is None and second.warning is None
     assert "A11" in first.text and "B22" in second.text
+    index = json.loads(first.page_texts_json)
+    assert index["converted"] is True
+    assert "A11" in index["pages"][0][0]
+    assert index == json.loads(second.page_texts_json)
     assert len(requests) == ocr.calls == 1
     vlm_ocr._CACHE.clear()
 

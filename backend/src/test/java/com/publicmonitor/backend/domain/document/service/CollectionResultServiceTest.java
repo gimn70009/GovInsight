@@ -132,6 +132,7 @@ class CollectionResultServiceTest {
             assertThat(attachment.getFileHash()).isEqualTo("a".repeat(64));
             assertThat(attachment.getExtractedText()).isEqualTo("HWPX 추출 본문");
             assertThat(attachment.getArchiveEntriesJson()).contains("양식.hwpx");
+            assertThat(attachment.getPageTextsJson()).isEqualTo(PAGES);
             assertThat(attachment.getParseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED);
             return List.of(attachment);
         });
@@ -198,10 +199,13 @@ class CollectionResultServiceTest {
         assertThat(storedAttachment.getFileHash()).isEqualTo("a".repeat(64));
         assertThat(storedAttachment.getExtractedText()).isEqualTo("HWPX 추출 본문");
         assertThat(storedAttachment.getArchiveEntriesJson()).contains("양식.hwpx");
+        assertThat(storedAttachment.getPageTextsJson()).isEqualTo(PAGES);
         verify(versionRepository, never()).save(any());
         verify(attachmentRepository, never()).saveAll(any());
         verify(detectionRepository).save(any());
     }
+
+    private static final String PAGES = "{\"converted\":true,\"pages\":[[\"HWPX 추출 본문\"]]}";
 
     private CollectionResultRequest request(String title, String content) {
         CollectedDocument document = new CollectedDocument(
@@ -219,7 +223,8 @@ class CollectionResultServiceTest {
                         "HWPX 추출 본문",
                         AttachmentParseStatus.COMPLETED,
                         null,
-                        "[{\"fileName\":\"양식.hwpx\",\"status\":\"COMPLETED\",\"partIndex\":0}]"
+                        "[{\"fileName\":\"양식.hwpx\",\"status\":\"COMPLETED\",\"partIndex\":0}]",
+                        PAGES
                 ))
         );
         return new CollectionResultRequest(

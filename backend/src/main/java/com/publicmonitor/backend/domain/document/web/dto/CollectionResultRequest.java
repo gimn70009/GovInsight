@@ -99,8 +99,18 @@ public record CollectionResultRequest(
             @Size(max = 2000) String errorMessage,
 
             @Schema(description = "ZIP 내부 파일별 상태와 본문 순번 JSON", nullable = true)
-            @Size(max = 100000) String archiveEntriesJson
+            @Size(max = 100000) String archiveEntriesJson,
+
+            @Schema(description = "PDF 변환 여부와 빈 쪽을 포함한 쪽별 추출문·판독문 JSON", nullable = true)
+            @Size(max = 2000000) String pageTextsJson
     ) {
+        public CollectedAttachment(String fileName, String downloadUrl, String contentType, Long fileSize,
+                String fileHash, String extractedText, AttachmentParseStatus parseStatus, String errorMessage,
+                String archiveEntriesJson) {
+            this(fileName, downloadUrl, contentType, fileSize, fileHash, extractedText, parseStatus, errorMessage,
+                    archiveEntriesJson, null);
+        }
+
         public CollectedAttachment(String fileName, String downloadUrl, String contentType, Long fileSize,
                 String fileHash, String extractedText, AttachmentParseStatus parseStatus, String errorMessage) {
             this(fileName, downloadUrl, contentType, fileSize, fileHash, extractedText, parseStatus, errorMessage, null);

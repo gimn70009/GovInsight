@@ -385,6 +385,56 @@ class SubmissionDocumentResolverTest {
         assertThat(guide.notes()).singleElement().satisfies(note -> assertThat(note.text()).contains("모든 서류"));
     }
 
+    @Test
+    void 변환본_한_쪽에서만_일치한_제출표에_쪽수와_행을_함께_표시한다() {
+        String table = "신청서류\n[표]\n제출서류\t비고\n사업계획서\t필수\n[/표]";
+        String first = "[PDF 3페이지 시각 판독]\n사업 개요\n\n[PDF 5페이지 시각 판독]\n";
+        String local = "\n\n[문서 전체 텍스트 추출]\n" + table;
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.hwpx", first + table + local)), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc -> {
+            assertThat(doc.source().location()).isEqualTo("변환본 5쪽 · 표의 2행");
+            assertThat(doc.source().excerpt()).isEqualTo("사업계획서\t필수");
+        });
+        for (String text : List.of(first + "사업 기간" + local, first.replace("사업 개요", table) + table + local)) {
+            var ambiguous = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.hwpx", text)), null);
+            assertThat(ambiguous.documents()).isNotEmpty().allSatisfy(doc ->
+                    assertThat(doc.source().location()).isEqualTo("표의 2행"));
+        }
+    }
+
+    @Test
+    void pdf_빈_쪽과_중복_판독을_보존하고_원본_쪽수와_표의_행을_연결한다() {
+        String table = "신청서류\n[표]\n제출서류\t비고\n사업계획서\t필수\n[/표]";
+        var file = attachment("공고.pdf", table).recordPageTexts("""
+                {"converted":false,"pages":[["서문"],[""],["사업 계획서 필수","사업계획서\\t필수"]]}
+                """);
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(file), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc -> {
+            assertThat(doc.source().location()).isEqualTo("3쪽 · 표의 2행");
+            assertThat(doc.source().excerpt()).isEqualTo("사업계획서\t필수");
+        });
+    }
+
+    @Test
+    void 한글_판독_대상이_아닌_쪽도_고유한_서류명으로_찾고_같은_이름이_여러_쪽이면_생략한다() {
+        String title = "인재채움뱅크 운영기관 신청서";
+        String nativeText = "제출서류\n[표]\n제출서류\t비고\n" + title + "\t필수\n[/표]";
+        var file = attachment("공고.hwpx", nativeText);
+        String index = """
+                {"converted":true,"pages":[["표지"],["공고 개요"],["필수 인재채움뱅크\\n운영 기관 신청서"]]}
+                """;
+        file.recordPageTexts(index);
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(file), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc ->
+                assertThat(doc.source().location()).isEqualTo("변환본 3쪽 · 표의 2행"));
+        for (String invalid : List.of(index.replace("표지", title), index.replace("표지", title + " 필수")
+                .replace("공고 개요", title + " 필수"), "{", "{\"pages\":[null]}")) {
+            file.recordPageTexts(invalid);
+            assertThat(SubmissionDocumentResolver.resolve(null, List.of(file), null).documents())
+                    .singleElement().satisfies(doc -> assertThat(doc.source().location()).isEqualTo("표의 2행"));
+        }
+    }
+
     private static String fixture(String name) throws IOException {
         try (var stream = SubmissionDocumentResolverTest.class.getResourceAsStream("/submission-documents/" + name + ".txt")) {
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);

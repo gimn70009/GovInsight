@@ -79,6 +79,14 @@ public class DocumentAttachment extends BaseEntity {
     @Column(name = "archive_entries_json", columnDefinition = "CLOB")
     private String archiveEntriesJson;
 
+    @Column(name = "page_texts_json", columnDefinition = "CLOB")
+    private String pageTextsJson;
+
+    public DocumentAttachment recordPageTexts(String json) {
+        if (json != null && !json.isBlank()) this.pageTextsJson = json;
+        return this;
+    }
+
     public DocumentAttachment recordArchiveEntries(String archiveEntriesJson) {
         this.archiveEntriesJson = archiveEntriesJson;
         return this;
@@ -159,6 +167,8 @@ public class DocumentAttachment extends BaseEntity {
                 && this.extractedText != null && !this.extractedText.isBlank()) {
             return;
         }
+        // Keep prior page boundaries only when a retry refers to the identical file.
+        if (fileHash == null || !fileHash.equals(this.fileHash)) this.pageTextsJson = null;
         this.contentType = contentType;
         this.fileSize = fileSize;
         this.fileHash = fileHash;

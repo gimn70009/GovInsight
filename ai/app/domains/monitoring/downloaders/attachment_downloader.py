@@ -113,6 +113,7 @@ class AttachmentDownloader:
                     "file_size": metadata.file_size,
                     "file_hash": metadata.file_hash,
                     "extracted_text": parsed.text if parsed is not None else None,
+                    "page_texts_json": getattr(parsed, "page_texts_json", None),
                     "archive_entries_json": json.dumps(parsed.archive_entries, ensure_ascii=False)
                     if parsed is not None and parsed.archive_entries else None,
                     "parse_status": _successful_parse_status(attachment.file_name, parsed),
@@ -138,6 +139,7 @@ class AttachmentDownloader:
                     "file_size": metadata.file_size if metadata is not None else None,
                     "file_hash": metadata.file_hash if metadata is not None else None,
                     "extracted_text": None,
+                    "page_texts_json": None,
                     "archive_entries_json": None,
                     "parse_status": AttachmentParseStatus.FAILED,
                     "error_message": _safe_error_message(exception),

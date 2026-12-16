@@ -158,7 +158,7 @@ public class CollectionResultService {
                             attachment.extractedText(),
                             attachment.parseStatus(),
                             attachment.errorMessage()
-                    ).recordArchiveEntries(attachment.archiveEntriesJson()))
+                    ).recordArchiveEntries(attachment.archiveEntriesJson()).recordPageTexts(attachment.pageTextsJson()))
                     .toList());
         } else {
             updateAttachmentMetadata(version, attachments);
@@ -197,6 +197,7 @@ public class CollectionResultService {
                             savedAttachment.updateDownloadMetadata(collected.contentType(), collected.fileSize(),
                                     collected.fileHash(), archive.text(), collected.parseStatus(), collected.errorMessage());
                             savedAttachment.recordArchiveEntries(archive.entriesJson());
+                            savedAttachment.recordPageTexts(collected.pageTextsJson());
                         })
         );
     }
@@ -220,7 +221,8 @@ public class CollectionResultService {
                         attachment.extractedText(),
                         attachment.parseStatus(),
                         attachment.errorMessage(),
-                        attachment.archiveEntriesJson()
+                        attachment.archiveEntriesJson(),
+                        attachment.pageTextsJson()
                 ))
                 .toList();
     }

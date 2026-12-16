@@ -24,6 +24,7 @@ class CollectionAttachmentRequest(CamelCaseModel):
     file_hash: str | None = Field(default=None, min_length=64, max_length=64)
     extracted_text: str | None = None
     archive_entries_json: str | None = Field(default=None, max_length=100_000)
+    page_texts_json: str | None = Field(default=None, max_length=2_000_000)
     parse_status: AttachmentParseStatus
     error_message: str | None = Field(default=None, max_length=2000)
 
@@ -75,6 +76,7 @@ class CollectionSourceResultRequest(CamelCaseModel):
                             file_hash=attachment.file_hash,
                             extracted_text=attachment.extracted_text,
                             archive_entries_json=attachment.archive_entries_json,
+                            page_texts_json=attachment.page_texts_json,
                             parse_status=attachment.parse_status,
                             error_message=attachment.error_message,
                         )

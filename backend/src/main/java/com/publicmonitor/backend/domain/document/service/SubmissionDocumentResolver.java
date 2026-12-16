@@ -83,9 +83,11 @@ final class SubmissionDocumentResolver {
                         item.stage(), item.appliesTo(), item.source()));
             }
         }
+        var pages = new SubmissionPageIndex(attachments);
         return new SubmissionGuide(result.stream().filter(item -> !coveredCategory(item, result))
                 .map(item -> preferenceScope(item, body, attachments))
-                .map(SubmissionDocumentDisplay::prepare).toList(), List.copyOf(notes.values()));
+                .map(SubmissionDocumentDisplay::prepare)
+                .map(pages::locate).toList(), List.copyOf(notes.values()));
     }
 
     private static SubmissionDocument preferenceScope(SubmissionDocument item, String body, List<DocumentAttachment> files) {
