@@ -12,7 +12,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from app.core.openai_models import ChatOpenAI
-from app.domains.report.evidence import select_report_evidence
 from app.domains.submission.prompts import PROMPT
 from app.domains.submission.quantities import comparison_quote
 from app.domains.submission.schemas import (
@@ -22,6 +21,7 @@ from app.domains.submission.schemas import (
     NotesRequest,
     NotesResponse,
 )
+from app.domains.submission.selection import select_context, verified_review
 
 logger = logging.getLogger(__name__)
 _slots = asyncio.Semaphore(2)
@@ -53,12 +53,7 @@ class NotesSettings:
         )
 
 
-def valid_note(note: Note, request: NotesRequest) -> bool:
-    sources = {s.id: s.text for s in request.sources}
-    source = sources.get(note.sourceId, "")
-    if note.quote not in source or note.scopeQuote not in source:
-        return False
-    text = note.text
+def valid_sentence(quote: str, text: str, numeric_quote: str) -> bool:
     if (
         text != text.strip()
         or not text.endswith(("다.", "요."))
@@ -70,10 +65,6 @@ def valid_note(note: Note, request: NotesRequest) -> bool:
     def numbers(value):
         return Counter(n.replace(",", "") for n in _NUMBER.findall(value))
 
-    doc = next((d for d in request.documents if d.id == note.documentId), None)
-    numeric_quote = comparison_quote(note.quote, doc.title, doc.excerpt) if (
-        note.scope == "DOCUMENT" and doc and doc.sourceId == note.sourceId
-    ) else note.quote
     if numbers(numeric_quote) != numbers(text):
         return False
 
@@ -82,16 +73,27 @@ def valid_note(note: Note, request: NotesRequest) -> bool:
 
     if measures(numeric_quote) != measures(text):
         return False
-    if set(_BOUND.findall(note.quote)) != set(_BOUND.findall(text)):
+    if set(_BOUND.findall(quote)) != set(_BOUND.findall(text)):
         return False
-    if bool(_NEGATIVE.search(note.quote)) != bool(_NEGATIVE.search(text)):
+    if bool(_NEGATIVE.search(quote)) != bool(_NEGATIVE.search(text)):
         return False
-    if _EXCEPTION.search(note.quote) and not _EXCEPTION.search(text):
+    if _EXCEPTION.search(quote) and not _EXCEPTION.search(text):
         return False
-    if _EXCLUSIVE.search(text) and not _EXCLUSIVE.search(note.quote):
+    return not _EXCLUSIVE.search(text) or bool(_EXCLUSIVE.search(quote))
+
+
+def valid_note(note: Note, request: NotesRequest) -> bool:
+    sources = {s.id: s.text for s in request.sources}
+    source = sources.get(note.sourceId, "")
+    if note.quote not in source or note.scopeQuote not in source:
+        return False
+    doc = next((d for d in request.documents if d.id == note.documentId), None)
+    numeric_quote = comparison_quote(note.quote, doc.title, doc.excerpt) if (
+        note.scope == "DOCUMENT" and doc and doc.sourceId == note.sourceId
+    ) else note.quote
+    if not valid_sentence(note.quote, note.text, numeric_quote):
         return False
     if note.scope == "DOCUMENT":
-        doc = next((d for d in request.documents if d.id == note.documentId), None)
         peers = [
             d
             for d in request.documents
@@ -148,11 +150,11 @@ def context(request: NotesRequest) -> tuple[NotesRequest, bool]:
     ordered = sorted(request.sources, key=lambda s: len(s.text))
     for index, source in enumerate(ordered):
         budget = remaining // (len(ordered) - index)
-        selected = select_report_evidence(source.text, budget)
-        incomplete |= selected.truncated
-        if selected.text.strip():
-            sources.append(source.model_copy(update={"text": selected.text}))
-            remaining -= len(selected.text)
+        text = select_context(source.text, budget)
+        incomplete |= text != source.text
+        if text.strip():
+            sources.append(source.model_copy(update={"text": text}))
+            remaining -= len(text)
     ids = {s.id for s in sources}
     documents = [d for d in request.documents if d.sourceId in ids]
     return NotesRequest(sources=sources, documents=documents, incomplete=incomplete), incomplete
@@ -196,14 +198,19 @@ async def extract_notes(request: NotesRequest, *, settings=None, runner=None) ->
             if identity not in seen:
                 notes.append(note)
                 seen.add(identity)
-        status = "PARTIAL" if incomplete or not draft.complete else "READY"
+        review, rejected = verified_review(draft, request, selected, valid_sentence)
+        status = "PARTIAL" if incomplete or rejected or not draft.complete else "READY"
         logger.info(
             "Submission notes finished status=%s accepted=%s rejected=%s",
             status,
             len(notes),
             len(draft.notes) - len(notes),
         )
-        return NotesResponse(notes=notes, rewrites=valid_rewrites(draft, selected), status=status)
+        return NotesResponse(
+            missingDocuments=review.missingDocuments,
+            conditionAdditions=review.conditionAdditions,
+            notes=notes, rewrites=valid_rewrites(draft, selected), status=status,
+        )
     except Exception as exc:
         logger.warning("Submission notes unavailable error_type=%s", type(exc).__name__)
         return NotesResponse()

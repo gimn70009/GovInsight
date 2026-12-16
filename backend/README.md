@@ -229,7 +229,7 @@ GET /api/document-detections/{id} 응답의 participationGuide.categories는 8�
 
 ## 제출 유의사항 문맥 정리 (2026-11-04)
 
-상세 화면의 `submissionGuide.notes`는 현재 공고 원문을 Python 전용 프롬프트로 읽고 원문·서류 ID·수치/단위·적용 범위를 검증한 문장입니다. 서류 목록은 기존 파서로 유지합니다. 최초 조회는 비동기 `notesStatus=PENDING`, 이후 `READY/PARTIAL/UNAVAILABLE`이며 화면이 완료까지 갱신합니다. 실패/부분 누락은 원문 확인을 안내합니다. 메일용 상세 조회는 새 모델 작업을 시작하지 않습니다.
+제출 안내는 코드가 먼저 서류명·수량과 필수 여부를 추출하고 모델이 누락을 검수합니다. `missingDocuments`는 원문에서 검증한 행 전체를 기준으로 코드가 제목을 만들고 중복을 확인해 원문 순서에 추가합니다. `conditionAdditions`는 원문과 ID를 대조해 기존 서류의 조건만 보완합니다. 기존 서류명·필수 여부·제출 시기는 검수로 바뀌지 않습니다. 개별 설명은 `submissionGuide.documents[].conditions`, 공통 안내는 `submissionGuide.notes`에 표시합니다. 대기·실패 시에도 기존 서류를 유지합니다. `notesStatus`는 PENDING, READY, PARTIAL, UNAVAILABLE 중 하나입니다. 메일용 상세 조회는 새 모델 작업을 시작하지 않습니다.
 
 Python `POST /internal/monitoring/submission-notes`의 [요청·응답과 한도](../ai/README.md#제출-유의사항-전용-문맥-정리-2026-11-04)에 따라 서류별 `conditions`를 함께 보내고 `rewrites`를 받습니다. 서류 ID와 0부터 시작하는 조건 번호가 일치하고 원래 대상·수량·문구 순서가 보존될 때만 표시 문장을 교체합니다. 기존 상세 응답의 `submissionGuide.documents[].conditions` 구조는 유지합니다. 버전별 입력 SHA-256과 최종 결과를 저장하며 동시 조회는 DB의 이전 키 조건으로 선점해 중복 유료 호출을 방지합니다. 실패/중단된 같은 입력을 자동 재시도하지 않습니다.
 

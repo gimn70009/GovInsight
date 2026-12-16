@@ -4,10 +4,16 @@ import java.util.regex.Pattern;
 
 /** Syntax shared by explicit submission lists; broader noun labels stay inside that context. */
 final class SubmissionListSyntax {
-    private static final Pattern MARKER = Pattern.compile("^(?:(?:[①-⑳□■○◦●ㅇ•*-]|[0-9]+[.)]|[가-하][.)]|[（(][0-9]+[)）])\\h*)+");
-    private static final Pattern NUMBERED = Pattern.compile("^(?:[-•]\\h*)?(?:[①-⑳]|[0-9]+[.)]|[가-하][.)]|[（(][0-9]+[)）])");
+    static final String BULLET = "[○◦●ㅇ•·ㆍ‧▪▫‣∙–-]";
+    private static final String NUMBER = "(?:[①-⑳]|[0-9]+[.)]|[가-하][.)]|[（(][0-9]+[)）])";
+    private static final Pattern MARKER = Pattern.compile("^(?:(?:[□■*]|" + BULLET + "|" + NUMBER + ")\\h*)+");
+    private static final Pattern NUMBERED = Pattern.compile("^(?:" + BULLET + "\\h*)?" + NUMBER);
+    private static final Pattern POINT = Pattern.compile("^" + BULLET + "(?=\\h*\\S)");
+    private static final Pattern INDEX = Pattern.compile("[0-9]+|[①-⑳가-하]");
     private static final Pattern ANNOTATION = Pattern.compile("\\h+[*※]\\h*");
-    private static final Pattern NOMINAL = Pattern.compile("^.{0,150}?(?:정관|규약|약정|협약|명부|목록|현황|내역|증명서류|증명자료)(?:\\h*등)?(?:\\h*[（(][^\\n]{0,100}[)）])?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매))?$");
+    private static final Pattern NOMINAL = Pattern.compile("^.{0,150}?(?:정관|규약|약정|협약|명부|목록|현황|내역|증명서류|증명자료"
+            + "|소개서|협약서|실적|이력|포트폴리오|사진|영상|도면|원본|사양서|내역서|인증서|추천장|위임장|증빙|실적자료)"
+            + "(?:\\h*등)?(?:\\h*[（(][^\\n]{0,100}[)）])?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매))?$");
     private static final Pattern REFERENCE = Pattern.compile("^[（(\\[].{0,80}(?:참조|참고|별첨|별지|붙임|서식|양식).{0,20}[)）\\]]$");
 
     private SubmissionListSyntax() {}
@@ -29,14 +35,35 @@ final class SubmissionListSyntax {
     static boolean group(String text) { return unmarked(text).matches("(?:첨부|추가|구비|제출)\\h*(?:서류|자료)(?:\\h*[（(][^\\n]{1,100}[)）])?\\h*[:：]?"); }
     static String marker(String line) {
         var marker = NUMBERED.matcher(line.strip());
-        if (!marker.find()) return "";
-        String value = marker.group().replaceFirst("^[-•]\\h*", "");
+        if (!marker.find()) {
+            var point = POINT.matcher(line.strip());
+            return point.find() ? point.group() : "";
+        }
+        String value = marker.group().replaceFirst("^" + BULLET + "\\h*", "");
         return value.replaceAll("[0-9]+", "0").replaceAll("[①-⑳]", "①").replaceAll("[가-하]", "가");
+    }
+    static boolean follows(String previous, String next) {
+        String style = marker(previous);
+        if (style.isEmpty() || !style.equals(marker(next))) return false;
+        if (POINT.matcher(previous).find() && !NUMBERED.matcher(previous).find()) return true;
+        return index(next) == index(previous) + 1;
+    }
+
+    static boolean firstNumber(String line) {
+        return NUMBERED.matcher(line).find() && index(line) == 1;
+    }
+
+    private static int index(String line) {
+        var index = INDEX.matcher(line);
+        if (!index.find() || index.group().length() > 4) return -1;
+        String value = index.group();
+        if (Character.isDigit(value.charAt(0))) return Integer.parseInt(value);
+        return value.charAt(0) >= '가' ? "가나다라마바사아자차카타파하".indexOf(value) : value.charAt(0);
     }
     static boolean document(String line) {
         if (line.strip().matches("^[*※].*") || group(line)) return false;
         String title = title(line);
         return SubmissionDocumentResolver.isDocument(title)
-                || (NUMBERED.matcher(line.strip()).find() && NOMINAL.matcher(title).matches());
+                || (!marker(line).isEmpty() && NOMINAL.matcher(title).matches());
     }
 }

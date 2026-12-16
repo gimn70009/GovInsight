@@ -324,9 +324,13 @@ POST /internal/monitoring/participation-rewrite와 /participation-rewrite/stream
 
 ## 제출 유의사항 전용 문맥 정리 (2026-11-04)
 
-`POST /internal/monitoring/submission-notes`는 저장 원문에서 제출 유의사항을 추출하고 같은 모델 호출에서 서류별 제출 조건을 행동 안내 문장으로 다듬습니다. 구현은 `app/domains/submission/`, 프롬프트는 `prompts.py`입니다. 문의처/예시/사업 소개를 제외하고 공통 조건·개별 서류·미연결 적용 대상을 구분합니다. 기존 보고서의 원문 문맥 선택기를 재사용합니다.
+`POST /internal/monitoring/submission-notes`는 한 번의 모델 호출로 코드가 추출한 서류 목록을 검수하고 개별 제출 조건과 공통 유의사항을 정리합니다. 구현은 `app/domains/submission/`, 프롬프트는 `prompts.py`입니다. 긴 원문은 제출서류 구역을 우선 확보하고 나머지 예산으로 보고서 문맥 선택기를 사용합니다.
 
-요청은 `sources[{id,text}], documents[{id,title,sourceId,excerpt,stage,appliesTo,conditions}], incomplete`, 응답은 `notes[{sourceId,quote,text,scope,documentId,scopeQuote,appliesTo}], rewrites[{documentId,conditionIndex,text}], status`입니다. 상태는 READY/PARTIAL/UNAVAILABLE이며 Java가 작업 대기 상태 PENDING을 관리합니다. 각각의 인용과 범위를 검증하며 저장 원문은 수정하지 않습니다.
+요청은 `sources[{id,text}], documents[{id,title,sourceId,excerpt,stage,appliesTo,conditions,requirementLevel}], incomplete`입니다. `documents`는 코드가 추출한 기준 목록입니다. 목록이 비어 있어도 원문을 검토하고 코드가 놓친 서류만 반환합니다.
+
+v5 응답에서 `missingDocuments[{sourceId,heading,quote,requirementLevel,conditions}]`는 누락된 서류의 제출 구역 제목과 순번·수량이 포함된 원문 행, 필수 여부와 설명입니다. 서류명 필드는 없습니다. `conditionAdditions[{documentId,quote,conditions}]`는 기존 서류 ID에 연결할 추가 조건만 담습니다. 두 배열은 각각 최대 100건이고, `conditions[{quote,text}]`는 항목당 최대 12건입니다. 누락이 없으면 두 배열이 비어 있어도 정상입니다. 필수 여부는 MANDATORY, CONDITIONAL, OPTIONAL 중 하나입니다.
+
+기존 `notes[{sourceId,quote,text,scope,documentId,scopeQuote,appliesTo}]`, `rewrites[{documentId,conditionIndex,text}]`, `status`도 유지합니다. 검수 결과가 원문이나 모델에 제공한 문맥과 일치하지 않거나 기준 목록과 보완 결과를 합쳐도 뒤에 이어진 번호가 빠지면 PARTIAL로 표시합니다. 상태는 READY/PARTIAL/UNAVAILABLE이며 Java가 작업 대기 상태 PENDING을 관리합니다.
 
 조건은 요청 전체에서 최대 24개, 각 200자까지 받습니다. `conditionIndex`는 해당 서류의 `conditions` 배열에서 0부터 시작합니다. 같은 조건을 여러 번 고쳤거나 수치·범위·부정 표현 검증에 실패하면 그 수정안은 제외합니다. Java에서 문장의 내용과 순서를 다시 대조합니다. 조건을 보내지 않은 이전 요청에서는 빈 배열로 처리합니다.
 
