@@ -98,7 +98,7 @@ HWP·HWPX·PDF에는 제한된 VLM OCR 경로가 있다. HWP·HWPX는 로컬 렌
 
 `document_detail_snapshots`는 문서 버전과 1:1이며 표시 JSON, 정책 버전, revision과 작업 토큰을 저장한다. 수집·분석·생성 결과가 바뀌면 갱신을 예약한다. 작업자는 누락 버전을 보충하고 최대 2개를 동시에 처리한다. 임대 만료 작업을 회수하고 갱신 시도를 최대 3회로 제한하며, revision과 토큰 검사로 오래된 작업의 덮어쓰기를 막는다. 갱신 중에는 이전 표시 결과를 보존한다.
 
-표시 정책 `document-detail-view-v3-notice-first`과 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
+표시 정책 `document-detail-view-v4-eligibility`와 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
 
 ## AI 에이전트의 역할과 실행 경계
 
@@ -198,9 +198,13 @@ Spring Boot가 본문과 첨부의 자격 구간, 표 행, 연결된 각주·예
 
 Python은 출처에 실제로 있는 이름, 상위 관계, 같은 문서의 인용·해당 표의 행과 열·소속 구역을 대조한다. 단일 사업이나 근거가 부족한 유형은 라벨을 생략하며, 여러 유형 전체에 적용된다고 판단한 조건만 공통으로 표시한다. 병렬 이름은 ` / `, 상하 관계는 ` · `로 구분한다. 명시적인 기관·사업 구간은 인용 위치에 따른 기존 범위가 우선한다. 문서가 길거나 표 구조가 손실되면 유형을 확인하지 못할 수 있다.
 
-응답의 `program_scopes_resolved`가 참이면 백엔드는 비어 있는 범위까지 그대로 존중하며 상위 구역명으로 채우지 않는다. 이전 응답은 인용 위치를 복원하는 기존 경로를 유지하고, 이미 저장된 상세 화면에서도 구역 제목과 안내 문장으로 잘못 붙은 라벨을 걸러 낸다. 사업 구조 정보는 기존 유료 캐시 식별자를 변경하지 않으며 기존 공고에 새 유형이나 공통 라벨을 일괄 생성하지 않는다.
+응답의 `program_scopes_resolved`가 참이면 모델이 비워 둔 범위를 일반 상위 구역명으로 채우지 않는다. 같은 문서에 번호와 사업목적·사업개요가 반복되고 해당 지원대상이 한 사업에 속하거나, 서로 다른 문서에 명시적인 사업명이 각각 하나씩 있으면 원문에서 확인한 이름을 사용할 수 있다. 이전 응답은 인용 위치를 복원하는 기존 경로를 유지하고, 이미 저장된 상세 화면에서도 구역 제목과 안내 문장으로 잘못 붙은 라벨을 걸러 낸다. 사업 구조 정보는 기존 유료 캐시 식별자를 변경하지 않으며 기존 공고에 새 유형이나 공통 라벨을 일괄 생성하지 않는다.
 
 사업 유형의 코드 계약은 [business_type.py](../ai/app/domains/analysis/workflow/business_type.py), 신청 자격 라벨 검사는 [context_labels.py](../ai/app/domains/participation/context_labels.py)와 백엔드 표시 경로가 담당한다. 근거 없는 라벨을 추정해서 채우지 않으며 라벨 문제만으로 정상 조건 본문을 버리지 않는다.
+
+신청 자격 분석은 모집이 없는 행정처분·승인, 지침·규정, 결과 공고를 건너뛴다. OCR 미리보기의 서식 경계 때문에 전체 본문이 누락되면 본문에서 자격 구역을 별도로 수집한다. 보충 근거의 긴 식별자는 모델 요청 안에서만 짧은 별칭으로 변환하고, 원문 대조 전에 복원한다. 참가·참여 대상, 신청(추천) 자격, 재포상 제한을 우선 검토하고 한 조건의 세부 설명은 최대 16개까지 받는다. 연도 약식 표기와 기업 수 단위를 정규화하고 금액의 단위와 이상·초과·이하·미만을 함께 확인한다.
+
+표시 갱신 시 [원문 조건 보완](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ParticipationSourceRecovery.java)은 검토 대상 문장을 그대로 승인하지 않는다. 원문에서 확인할 수 있는 매출 범위, 컨소시엄 인원, 참여대학 범위, 참여 주체와 구성, 추천 자격·재포상 금지 등 명시된 항목을 짧은 원문과 세부 조건으로 보완한다. 선택지 표의 뒷부분이 누락되면 같은 행의 번호와 주석을 유지한다. 기존 분석의 식별자와 호출 한도를 유지한다. 첨부 조회 순서가 달라져도 다운로드 주소 순서로 구성한 전체 요청의 키가 저장된 키와 일치하면 그 순서로 복원한다. 표시 정책 갱신만으로 모델을 다시 호출하지 않는다.
 
 신청 자격 화면은 표시 검증을 통과한 조건과 지원 제외를 보여주고, 각 조건의 세부 설명과 원문 근거를 펼칠 수 있게 한다. 검증되지 않은 생성 문장은 확정 조건으로 표시하지 않으며, 별도의 `아직 정리되지 않은 원문 구간` 영역도 표시하지 않는다. 미검증 출처 데이터는 보존하고 표시된 조건의 근거 원문 보기는 유지한다. 일반 공지의 지원 가능성 표시는 저장된 자격 값과 관계없이 `신청 대상 아님`으로 구분한다.
 

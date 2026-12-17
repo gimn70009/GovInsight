@@ -104,7 +104,7 @@ final class ParticipationRewriteProjection {
                     String.join("\n", item.supportingQuotes()), item.kind(), item.sourceIds().stream()
                     .flatMap(id -> input.evidence().get(id).stream()).map(source -> Objects.toString(source.sectionTitle(), ""))
                     .collect(java.util.stream.Collectors.joining("\n")), false) == null) {
-                var details = item.details().stream().filter(detail -> validDetail(detail, input.evidence())).limit(6).toList();
+                var details = item.details().stream().filter(detail -> validDetail(detail, input.evidence())).limit(16).toList();
                 grounded.add(new Statement(item.sourceIds(), item.criterion(), item.text(), item.groupLabel(),
                         item.supportingQuotes(), item.kind(), item.scope(), item.audience(), details, item.reviewRequired()));
             }
@@ -155,6 +155,8 @@ final class ParticipationRewriteProjection {
             String scope = result.programScopesResolved() ? displayScope(item.scope(), applicant)
                     : ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
                             item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms);
+            if (scope == null && item.scope() == null && currentInput.scopes() != null)
+                scope = displayScope(currentInput.scopes().explicitProgram(mainSources, item.supportingQuotes()), applicant);
             var rule = new ParticipationRule(procedure ? "APPLICATION_GUIDANCE"
                     : "EXCLUSION".equals(item.kind()) ? "EXCLUSION"
                     : "PREFERENCE".equals(item.kind()) ? "PREFERENCE" : "BASIC",
@@ -164,6 +166,10 @@ final class ParticipationRewriteProjection {
                     new ParticipationCriterionEntry(rule, null, null, List.of(), review ? "REVIEW_REQUIRED" : "VERIFIED", quotes));
             displayedRules.add(rule);
             for (String id : item.sourceIds()) displayedQuotes.computeIfAbsent(id, ignored -> new ArrayList<>()).addAll(item.supportingQuotes());
+        }
+        int beforeRecovery = displayedRules.size();
+        if (input == currentInput && !"PENDING".equals(status)) {
+            ParticipationSourceRecovery.supplement(input, applicabilitySources, entries, displayedRules);
         }
         for (var source : currentInput.availableSources()) {
             if (ParticipationRecruitmentScope.referenceOnly(currentInput, List.of(source.id()))) continue;
@@ -191,6 +197,8 @@ final class ParticipationRewriteProjection {
         // Old READY caches may contain only rejected/unresolved evidence. Do not report absence.
         String displayStatus = ("READY".equals(status) || "PARTIAL".equals(status)) && displayedRules.isEmpty() && !unresolved.isEmpty()
                 ? "UNAVAILABLE" : status;
+        if ("UNAVAILABLE".equals(displayStatus) && displayedRules.size() > beforeRecovery)
+            displayStatus = "PARTIAL";
         return new ParticipationGuide(List.of(), displayedRules, raw.variants(),
                 List.of(new ParticipationCategory("COMPANY_REQUIREMENTS", "참여기업 조건", rows)), displayStatus);
     }

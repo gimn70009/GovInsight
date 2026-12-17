@@ -114,7 +114,7 @@ class Statement(StrictModel):
     kind: Literal["ELIGIBILITY", "EXCLUSION", "PREFERENCE", "DEDUCTION", "FUNDING"]
     scope: str | None = Field(default=None, max_length=100)
     audience: str | None = Field(default=None, max_length=100)
-    details: list[ConditionDetail] = Field(default_factory=list, max_length=6)
+    details: list[ConditionDetail] = Field(default_factory=list, max_length=16)
 
 
 class Draft(StrictModel):

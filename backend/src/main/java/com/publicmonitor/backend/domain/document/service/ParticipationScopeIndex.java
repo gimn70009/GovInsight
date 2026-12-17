@@ -51,6 +51,28 @@ final class ParticipationScopeIndex {
         for (var source : evidence) labels.addAll(ParticipationScopeOwnership.owners(source.excerpt(), scopeRegions(source), quote));
         return labels.isEmpty() ? null : labels.size() == 1 ? labels.iterator().next() : "적용 범위 확인 필요";
     }
+    // Only explicit repeated program headings qualify. Never infer a program from a generic section.
+    private static final Pattern PROGRAM = Pattern.compile(
+            "(?m)^\\h*[①-⑳](?:-\\d+)?\\h+([^\\r\\n□■\\t]{2,64}?)\\s*[□■]\\h*사업\\h*(?:목적|개요)");
+    private final Map<RequirementSource, Set<String>> numberedPrograms = new HashMap<>();
+
+    private static final Pattern PROGRAM_NAME = Pattern.compile(
+            "(?m)^\\h*[□■]\\h*사업\\h*명\\h*[:：]\\h*([^\\r\\n\\t]{2,60})$");
+    private final Map<RequirementSource, String> filePrograms = new HashMap<>();
+    private final Set<String> namedPrograms = new HashSet<>();
+
+    String explicitProgram(List<RequirementSource> originals, List<String> quotes) {
+        var labels = new HashSet<String>();
+        for (var source : originals) {
+            if (quotes.stream().noneMatch(source.excerpt()::contains)) continue;
+            var numbered = numberedPrograms.getOrDefault(source, Set.of());
+            labels.addAll(numbered);
+            if (numbered.isEmpty() && namedPrograms.size() > 1 && filePrograms.containsKey(source))
+                labels.add(filePrograms.get(source));
+        }
+        return labels.size() == 1 ? labels.iterator().next() : null;
+    }
+
     private final Map<RequirementSource, String> documentNames = new LinkedHashMap<>();
     private final Map<RequirementSource, List<String>> outlines = new HashMap<>();
     List<String> outline(RequirementSource source) { return outlines.getOrDefault(source, List.of()); }
@@ -74,7 +96,17 @@ final class ParticipationScopeIndex {
             if (displayIndex == null) displayIndex = new ParticipationScopeIndex(frozen, true);
             displayIndex.addDocument(document, rules);
             if (!frozen && !rules.isEmpty()) {
-                var outline = ParticipationProgramOutline.extract(originalDocument(document));
+                var original = originalDocument(document);
+                var names = PROGRAM_NAME.matcher(original).results().map(m -> m.group(1).strip()).distinct().limit(2).toList();
+                if (names.size() == 1 && !generic(names.getFirst()) && !ParticipationContextLabels.description(names.getFirst())) {
+                    String name = names.getFirst();
+                    for (var rule : rules) for (var source : rule.sources()) {
+                        if (source.attachmentName() == null) continue;
+                        filePrograms.put(source, name);
+                        namedPrograms.add(name);
+                    }
+                }
+                var outline = ParticipationProgramOutline.extract(original);
                 for (var rule : rules) for (var source : rule.sources())
                     outlines.merge(source, outline, (a, b) -> a.equals(b) ? a : List.of());
             }
@@ -143,6 +175,11 @@ final class ParticipationScopeIndex {
                 if (!recruitment.isBlank()) recruitments.put(source, recruitment);
             }
         }
+        var programs = new TreeMap<Integer, String>();
+        if (!frozen && !forDisplay) {
+            var matcher = PROGRAM.matcher(document);
+            while (matcher.find()) programs.put(matcher.start(), matcher.group(1).strip());
+        }
         var parentSections = parentSections(document);
         var ownedRegions = ParticipationScopeOwnership.scan(document);
         String recruitmentDocument = forDisplay ? originalDocument(document) : document;
@@ -151,6 +188,13 @@ final class ParticipationScopeIndex {
             String excerpt = source.excerpt();
             int start = document.indexOf(excerpt, cursor);
             if (start < 0) continue;
+            if (programs.size() >= 2 && excerpt.stripLeading().matches("(?s)^[□■]\\h*(?:지원|참여|신청)\\h*(?:대상|자격).*")) {
+                var heading = programs.floorEntry(start);
+                if (heading != null && programs.subMap(heading.getKey(), false, start + excerpt.length(), false).isEmpty()
+                        && !document.substring(heading.getKey(), start).matches("(?s).*\\R\\h*(?:공통\\s*사항|[①-⑳]\\h+).*")) {
+                    numberedPrograms.computeIfAbsent(source, ignored -> new HashSet<>()).add(heading.getValue());
+                }
+            }
             var localOwners = ParticipationScopeOwnership.local(ownedRegions, excerpt, start);
             var previousOwners = ownership.get(source);
             if (previousOwners == null) ownership.put(source, localOwners);

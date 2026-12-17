@@ -101,14 +101,20 @@ def prose(texts):
     return texts if isinstance(texts, str) else "\n".join(dict.fromkeys(texts))
 
 
+def quantity_text(value):
+    # A marked short calendar year is not a duration. 社 denotes a company count.
+    value = re.sub(r"(?<=\d)개\s*社", "개사", distinct_cells(value))
+    return re.sub(r"['’‘](\d{2})(?=\s*년)", r"20\1", value)
+
+
 def quantities(value):
     return Counter((number, "count" if unit in {"명", "인"} else unit)
-                   for number, unit in QUANTITY.findall(distinct_cells(value)))
+                   for number, unit in QUANTITY.findall(quantity_text(value)))
 
 
 def quantity_bounds(value):
     result = Counter()
-    value = distinct_cells(value)
+    value = quantity_text(value)
     for match in QUANTITY.finditer(value):
         bound = BOUND.match(value[match.end():])
         prefix = re.search(r"(최소|최대)\s*$", value[:match.start()])
@@ -131,10 +137,20 @@ def counted_targets(value):
     return result
 
 
+def amount_bounds(value):
+    # Keep the amount, denomination and strictness together, including compound Korean amounts.
+    pattern = (
+        r"(?<![\d,])((?:\d[\d,.]*\s*억\s*)?\d[\d,.]*\s*(?:억|천만|백만|만|천)?"
+        r"\s*(?:원|불|달러))(?:을|를|이|가|은|는)?\s*(이상|이하|미만|초과)"
+    )
+    return {(re.sub(r"[\s,]", "", amount), bound) for amount, bound in re.findall(pattern, value)}
+
+
 def row_values_preserved(row, texts):
     displayed = prose(texts)
     if not (quantities(row) <= quantities(displayed)
-            and quantity_bounds(row) <= quantity_bounds(displayed)):
+            and quantity_bounds(row) <= quantity_bounds(displayed)
+            and amount_bounds(row) <= amount_bounds(displayed)):
         return False
     for number, unit, noun in counted_targets(row):
         # Preserve a counted object's identity even when the sentence reverses word order.
