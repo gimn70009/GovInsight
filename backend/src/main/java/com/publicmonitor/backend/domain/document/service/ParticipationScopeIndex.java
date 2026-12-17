@@ -52,6 +52,8 @@ final class ParticipationScopeIndex {
         return labels.isEmpty() ? null : labels.size() == 1 ? labels.iterator().next() : "적용 범위 확인 필요";
     }
     private final Map<RequirementSource, String> documentNames = new LinkedHashMap<>();
+    private final Map<RequirementSource, List<String>> outlines = new HashMap<>();
+    List<String> outline(RequirementSource source) { return outlines.getOrDefault(source, List.of()); }
     String documentName(RequirementSource source) { return documentNames.getOrDefault(source, source.attachmentName()); }
     private final Map<RequirementSource, String> recruitments = new LinkedHashMap<>();
     private final Map<RequirementSource, Set<String>> originalContexts = new LinkedHashMap<>();
@@ -71,6 +73,11 @@ final class ParticipationScopeIndex {
         if (!forDisplay) {
             if (displayIndex == null) displayIndex = new ParticipationScopeIndex(frozen, true);
             displayIndex.addDocument(document, rules);
+            if (!frozen && !rules.isEmpty()) {
+                var outline = ParticipationProgramOutline.extract(originalDocument(document));
+                for (var rule : rules) for (var source : rule.sources())
+                    outlines.merge(source, outline, (a, b) -> a.equals(b) ? a : List.of());
+            }
         }
         var lines = lines(document);
         var stack = new TreeMap<Integer, String>();
@@ -99,6 +106,7 @@ final class ParticipationScopeIndex {
                     }
                 }
                 if (forDisplay && heading != null && (fragmentTitle(heading.title())
+                        || ParticipationContextLabels.description(heading.title())
                         || administrativeHeading(heading.title()))) heading = null;
                 boolean contentsPage = contents && text.matches(".*\\s\\d+\\s*$");
                 if (contents && heading != null && !contentsPage && !TOC_ENTRY.matcher(text).matches() && hasContent(lines, i + 1))
@@ -116,7 +124,8 @@ final class ParticipationScopeIndex {
                 }
                 if (!contents && heading == null && common(text)) stack.put(100, "공통");
                 else if (!contents && heading == null && !TOC_ENTRY.matcher(text).matches() && standaloneTitle(text) && !isGeneric(text)
-                        && hasContent(lines, i + 1) && (!forDisplay || (!fragmentTitle(text) && followingSection(lines, i + 1)))) {
+                        && hasContent(lines, i + 1) && (!forDisplay || (!fragmentTitle(text)
+                        && !ParticipationContextLabels.description(text) && followingSection(lines, i + 1)))) {
                     int level = text.matches(".*(?:형|트랙)$") ? 100 : 1;
                     stack.tailMap(level, true).clear();
                     stack.put(level, cleanTitle(text));
@@ -261,6 +270,7 @@ final class ParticipationScopeIndex {
 
     private static boolean displayGeneric(String title) {
         String key = title.replaceAll("\\s+", "").replaceAll("[:：]$", "");
+        if (ParticipationContextLabels.typeHeading(key)) return true;
         return key.matches("지원|운영비지원|사업비지원|신청자격|사업신청자격|지원(?:내용|조건|내용및조건|내용및지원조건|과제)|유의사항|사업별지원계획");
     }
 

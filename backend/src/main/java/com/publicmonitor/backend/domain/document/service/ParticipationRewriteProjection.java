@@ -110,7 +110,7 @@ final class ParticipationRewriteProjection {
             }
             else if (item != null && item.sourceIds() != null) unresolved.addAll(item.sourceIds());
         }
-        var displayItems = ParticipationDisplayStatements.prepare(input, grounded);
+        var displayItems = ParticipationDisplayStatements.prepare(input, grounded, result.programScopesResolved());
         var knownPrograms = displayItems.stream().map(item -> displayScope(item.scope(), null))
                 .filter(Objects::nonNull).flatMap(value -> Arrays.stream(value.split(" / "))).distinct().toList();
         for (var item : displayItems) {
@@ -152,11 +152,13 @@ final class ParticipationRewriteProjection {
             if (detailReview) notices.add(ParticipationPresentationQuality.DETAIL_REVIEW);
             // Page labels are presentation metadata, not part of source identity or the paid request.
             var locatedSources = currentInput.scopes() == null ? sources : currentInput.scopes().locatePages(sources, quotes);
+            String scope = result.programScopesResolved() ? displayScope(item.scope(), applicant)
+                    : ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
+                            item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms);
             var rule = new ParticipationRule(procedure ? "APPLICATION_GUIDANCE"
                     : "EXCLUSION".equals(item.kind()) ? "EXCLUSION"
                     : "PREFERENCE".equals(item.kind()) ? "PREFERENCE" : "BASIC",
-                    criterion.label, item.text(), ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
-                            item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms), audience,
+                    criterion.label, item.text(), scope, audience,
                     semanticReason == null ? readableDetails : List.of(), List.of(), notices, List.of(), locatedSources);
             entries.computeIfAbsent(criterion.name(), ignored -> new ArrayList<>()).add(
                     new ParticipationCriterionEntry(rule, null, null, List.of(), review ? "REVIEW_REQUIRED" : "VERIFIED", quotes));
@@ -235,6 +237,7 @@ final class ParticipationRewriteProjection {
         // Compare headings without numbering, but preserve the original spelling of real programs.
         String heading = compact.replaceFirst("^(?:\\(?(?:[0-9]+(?:-[0-9]+)*|[가-힣]|[IVXⅠ-Ⅻ]+)[.)]|[①-⑳])", "");
         return compact.isEmpty() || ParticipationContextLabels.structural(value)
+                || ParticipationContextLabels.typeHeading(heading) || ParticipationContextLabels.description(value)
                 || compact.matches("(?:별표|별지|붙임)[0-9]+(?:호)?")
                 || compact.matches(".*(?:법률|시행령|시행규칙|운영요령|규정)제[0-9]+조(?:의[0-9]+)?(?:제[0-9]+항)?") || Set.of("상위구역", "원문구역", "적용유형", "유형명", "신청역할", "신청주체명",
                 "신청자격", "신청요건", "신청자격및신청요건", "지원대상", "지원내용", "사업개요",

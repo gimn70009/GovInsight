@@ -95,6 +95,8 @@ function businessScopeLabel(value: string | null | undefined): string | null {
     const heading = label.replace(/\s+/g, '')
       .replace(/^(?:\(?(?:[0-9]+(?:-[0-9]+)*|[가-힣]|[IVXⅠ-Ⅻ]+)[.)]|[①-⑳])/, '')
     if (!contextLabel(heading)
+      || /^(?:지원|모집|공모)?(?:세부|내역)?(?:사업|과제)?(?:지원)?(?:유형|구분|종류|분류)(?:별안내|안내)?$/.test(heading)
+      || /하여|하며|하도록|하는경우|에따라|중선택|중택|할수있|합니다|됩니다|해야함/.test(heading)
       || /^(?:(?:(?:세부|내역)?(?:사업|과제))?(?:지원)?(?:유형|구분)|(?:사업|유형)별(?:지원계획|지원내용|신청자격)|신청자격및선정기준)$/.test(heading)) return null
     return label
   }).filter(Boolean).join(' · ')).filter(Boolean)

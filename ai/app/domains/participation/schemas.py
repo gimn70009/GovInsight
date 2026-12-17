@@ -70,12 +70,18 @@ class Source(StrictModel):
     scope_regions: list[ScopeRegion] = Field(default_factory=list)
 
 
+class ProgramContext(StrictModel):
+    source_ids: list[str]
+    lines: list[str]
+
+
 class RewriteRequest(StrictModel):
     # Attachment candidates are not model input. focused.select_sources enforces
     # the source, byte and token budgets after deduplication and local selection.
     sources: list[Source]
     criteria: list[Criterion] = Field(min_length=1, max_length=40)
     business_types: list[str] = Field(default_factory=list, max_length=40)
+    program_context: list[ProgramContext] = Field(default_factory=list)
 
 
 class PreparedRow(StrictModel):
@@ -141,6 +147,7 @@ class Review(StrictModel):
 
 
 class RewriteResponse(StrictModel):
+    program_scopes_resolved: bool = False
     diagnostics: dict[str, int] = Field(default_factory=dict)
     statements: list[Statement]
     evidence_only_ids: list[str]

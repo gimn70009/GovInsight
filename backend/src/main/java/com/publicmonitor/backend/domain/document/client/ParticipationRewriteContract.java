@@ -17,8 +17,15 @@ public final class ParticipationRewriteContract {
             this(id, excerpt, groupLabel, criteria, List.of());
         }
     }
+    public record ProgramContext(@JsonProperty("source_ids") List<String> sourceIds, List<String> lines) {}
     public record Request(List<Source> sources, List<Criterion> criteria,
-                          @JsonProperty("business_types") List<String> businessTypes) {}
+                          @JsonProperty("business_types") List<String> businessTypes,
+                          @JsonProperty("program_context") @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) List<ProgramContext> programContext) {
+        public Request(List<Source> sources, List<Criterion> criteria, List<String> businessTypes) {
+            this(sources, criteria, businessTypes, List.of());
+        }
+    }
     public record Detail(@JsonProperty("source_ids") List<String> sourceIds, String text,
                          @JsonProperty("supporting_quotes") List<String> supportingQuotes,
                          @JsonProperty("review_required") Boolean reviewRequired) {
@@ -52,8 +59,16 @@ public final class ParticipationRewriteContract {
     public record Response(List<Statement> statements,
                            @JsonProperty("evidence_only_ids") List<String> evidenceOnlyIds, String status,
                            @JsonProperty("irrelevant_source_ids") List<String> irrelevantSourceIds,
-                           java.util.Map<String, Integer> diagnostics) {
-        public Response { diagnostics = diagnostics == null ? java.util.Map.of() : java.util.Map.copyOf(diagnostics); }
+                           java.util.Map<String, Integer> diagnostics,
+                           @JsonProperty("program_scopes_resolved") Boolean programScopesResolved) {
+        public Response {
+            diagnostics = diagnostics == null ? java.util.Map.of() : java.util.Map.copyOf(diagnostics);
+            programScopesResolved = Boolean.TRUE.equals(programScopesResolved);
+        }
+        public Response(List<Statement> statements, List<String> evidenceOnlyIds, String status,
+                        List<String> irrelevantSourceIds, java.util.Map<String, Integer> diagnostics) {
+            this(statements, evidenceOnlyIds, status, irrelevantSourceIds, diagnostics, false);
+        }
         public Response(List<Statement> statements, List<String> evidenceOnlyIds, String status, List<String> irrelevantSourceIds) {
             this(statements, evidenceOnlyIds, status, irrelevantSourceIds, java.util.Map.of());
         }

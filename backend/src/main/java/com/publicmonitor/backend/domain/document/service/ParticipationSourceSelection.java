@@ -2,6 +2,7 @@ package com.publicmonitor.backend.domain.document.service;
 
 import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.Request;
 import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.Source;
+import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.ProgramContext;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionDetailResponse.RequirementSource;
 import java.util.*;
 
@@ -101,7 +102,14 @@ final class ParticipationSourceSelection {
                             input.scopes() == null ? List.of() : input.scopes().scopeRegions(original));
                 })
                 .toList();
-        return new Request(sources, input.request().criteria(), input.request().businessTypes());
+        var outlines = new LinkedHashMap<List<String>, List<String>>();
+        if (input.scopes() != null) for (var source : sources) {
+            var original = input.evidence().get(source.id()).stream().filter(this::includes).findFirst().orElseThrow();
+            var lines = input.scopes().outline(original);
+            if (!lines.isEmpty()) outlines.computeIfAbsent(lines, ignored -> new ArrayList<>()).add(source.id());
+        }
+        return new Request(sources, input.request().criteria(), input.request().businessTypes(),
+                outlines.entrySet().stream().map(e -> new ProgramContext(e.getValue(), e.getKey())).toList());
     }
 
     static boolean compatibleCandidate(RequirementSource source) {

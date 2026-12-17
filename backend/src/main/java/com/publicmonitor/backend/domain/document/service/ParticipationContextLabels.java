@@ -8,6 +8,15 @@ import java.util.regex.Pattern;
 final class ParticipationContextLabels {
     private ParticipationContextLabels() {}
 
+    static boolean typeHeading(String compact) {
+        return compact.matches("(?:지원|모집|공모)?(?:세부|내역)?(?:사업|과제)?(?:지원)?(?:유형|구분|종류|분류)(?:별안내|안내)?");
+    }
+
+    static boolean description(String value) {
+        return value.replaceAll("\\s+", "").matches(
+                ".*(?:하여|하며|하도록|하는경우|에따라|중선택|중택|할수있|합니다|됩니다|해야함).*");
+    }
+
     static boolean programRole(String value) {
         return value.strip().matches(".+(?:구성한|구성된|보유한|소재한|영위하는|충족하는|해당하는)"
                 + ".{0,30}(?:기업|기관|단체|협의체|컨소시엄)")

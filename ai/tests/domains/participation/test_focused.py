@@ -803,8 +803,8 @@ def test_recruitment_context_is_sent_once_and_never_assigned_to_other_notices():
     assert focused.call_budget().reserve(messages, Extraction) <= 9000
 
 
-def test_recruitment_context_keeps_existing_output_contract():
-    assert set(Extraction.model_fields) == {"items", "unresolved_source_ids"}
+def test_program_catalog_precedes_conditions_and_preserves_item_contract():
+    assert list(Extraction.model_fields) == ["programs", "items", "unresolved_source_ids"]
     assert set(ExtractedCondition.model_fields) == {
         "source_id", "criterion", "kind", "text", "quote", "scope", "audience", "details"
     }
