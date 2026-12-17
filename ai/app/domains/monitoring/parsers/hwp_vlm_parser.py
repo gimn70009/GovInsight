@@ -52,6 +52,7 @@ class HwpVlmParser:
                 text = "\n\n".join([*readings, "[문서 전체 텍스트 추출]\n" + original.text])
             return replace(
                 original, text=text, warning=warning,
+                page_index_attempted=True,
                 page_texts_json=page_texts_json(native, pages, converted=True),
             )
         except Exception as exc:
@@ -64,6 +65,7 @@ class HwpVlmParser:
             )
             return replace(
                 original, warning="한글 PDF 변환/OCR 검증에 실패해 기존 추출문을 유지합니다.",
+                page_index_attempted=True,
                 page_texts_json=page_texts_json(native, native, converted=True),
             )
 

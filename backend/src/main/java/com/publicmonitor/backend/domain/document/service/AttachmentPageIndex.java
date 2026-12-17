@@ -27,6 +27,8 @@ final class AttachmentPageIndex {
     private final Map<String, List<DocumentAttachment>> files = new HashMap<>();
     private final Map<DocumentAttachment, List<Page>> loaded = new HashMap<>();
     private final Map<String, List<DocumentAttachment>> pdfs = new HashMap<>();
+    private record Pair(DocumentAttachment source, DocumentAttachment target) {}
+    private final Map<Pair, SubmissionTablePages> tables = new HashMap<>();
     private final Map<DocumentAttachment, String> texts = new HashMap<>();
 
     private record Stored(Boolean converted, List<List<String>> pages) {}
@@ -50,6 +52,27 @@ final class AttachmentPageIndex {
                 pdfs.computeIfAbsent(name.substring(0, name.length() - 4), ignored -> new ArrayList<>()).add(file);
             }
         }
+    }
+
+    private final Map<DocumentAttachment, Boolean> nativePdfs = new HashMap<>();
+    private final Map<DocumentAttachment, PrintedPageNumbers> folios = new HashMap<>();
+
+    private String printed(DocumentAttachment file, String location) {
+        if (location == null || file.getPageTextsJson() == null) return location;
+        return folios.computeIfAbsent(file, candidate -> {
+            var data = stored(candidate);
+            return data == null ? new PrintedPageNumbers(List.of(), false)
+                    : new PrintedPageNumbers(data.pages(), data.converted());
+        }).display(location);
+    }
+
+    private boolean nativePdf(DocumentAttachment file) {
+        // Older downloads sometimes inherited the HWPX display name of the first export.
+        return nativePdfs.computeIfAbsent(file, candidate -> {
+            if (candidate.getPageTextsJson() == null) return false;
+            var data = stored(candidate);
+            return data != null && !data.converted();
+        });
     }
 
     SubmissionDocument locate(SubmissionDocument item) {
@@ -77,29 +100,93 @@ final class AttachmentPageIndex {
                 && file.getExtractedText().contains(source.excerpt())).limit(2).toList();
         if (matches.size() != 1) return source;
         var file = matches.getFirst();
+        if (source.attachmentUrl() != null && !source.attachmentUrl().equals(file.getDownloadUrl())) return source;
         var linked = new RequirementSource(source.origin(), source.attachmentName(), source.sectionTitle(),
-                source.location(), source.excerpt(), file.getDownloadUrl());
+                source.location(), source.excerpt(), file.getDownloadUrl(), source.preferredPdf());
         return reference(linked, title, quotes, file);
     }
 
-    private RequirementSource reference(RequirementSource source, String title, List<String> quotes, DocumentAttachment file) {
+    private RequirementSource physicalPage(RequirementSource source, String title, List<String> quotes, DocumentAttachment file) {
         var original = locate(source, title, quotes, file);
-        if (!"ATTACHMENT".equals(source.origin()) || source.excerpt() == null || source.excerpt().isBlank()
-                || pdfs.isEmpty()) return original;
+        if (title != null && !hasPage(original.location()) && isTableRow(source)) {
+            String page = tablePage(file, file, source.excerpt());
+            if (page != null) {
+                String location = source.location() == null ? page : page + " · " + source.location();
+                original = new RequirementSource(source.origin(), source.attachmentName(), source.sectionTitle(),
+                        location, source.excerpt(), source.attachmentUrl(), source.preferredPdf());
+            }
+        }
+        return original;
+    }
+
+    private RequirementSource originalPage(RequirementSource source, String title, List<String> quotes, DocumentAttachment file) {
+        var original = physicalPage(source, title, quotes, file);
+        String display = printed(file, original.location());
+        if (java.util.Objects.equals(display, original.location())) return original;
+        if (hasPage(source.location())) {
+            // Stored values may already be printed numbers. Reproduce the old physical
+            // match from the citation before changing anything, even on a second startup.
+            int split = source.location().indexOf(" · ");
+            String detail = split < 0 ? null : source.location().substring(split + 3);
+            var probe = new RequirementSource(source.origin(), source.attachmentName(), source.sectionTitle(),
+                    detail, source.excerpt(), source.attachmentUrl());
+            if (!source.location().equals(physicalPage(probe, title, quotes, file).location())) return source;
+        }
+        return new RequirementSource(original.origin(), original.attachmentName(), original.sectionTitle(),
+                display, original.excerpt(), original.attachmentUrl(), original.preferredPdf());
+    }
+
+    private RequirementSource reference(RequirementSource source, String title, List<String> quotes, DocumentAttachment file) {
+        if (source.attachmentUrl() != null && !source.attachmentUrl().equals(file.getDownloadUrl())) return source;
+        var original = originalPage(source, title, quotes, file);
         var stem = EDITABLE.matcher(file.getFileName());
         if (!stem.matches()) return original;
-        var candidates = pdfs.get(stem.group(1));
-        if (candidates == null || candidates.size() != 1) return original;
+        var candidates = pdfs.getOrDefault(stem.group(1), List.of());
+        boolean legacy = candidates.isEmpty();
+        if (legacy && !hasPage(original.location()) && title != null && isTableRow(source)) {
+            candidates = files.get(file.getFileName()).stream()
+                    .filter(candidate -> candidate != file && nativePdf(candidate)).toList();
+        }
+        if (candidates.size() != 1) return original;
         var pdf = candidates.getFirst();
         String text = texts.computeIfAbsent(pdf, AttachmentPageIndex::fullText);
-        if (text.isEmpty() || !text.equals(texts.computeIfAbsent(file, AttachmentPageIndex::fullText))) return original;
+        if (text.isEmpty()) return original;
         String excerpt = content(source.excerpt());
-        if (excerpt.isEmpty() || !text.contains(excerpt)) return original;
+        String originalText = texts.computeIfAbsent(file, AttachmentPageIndex::fullText);
+        if (originalText.isEmpty()) return original;
+        if (legacy || !text.equals(originalText)
+                || excerpt.isEmpty() || !text.contains(excerpt)) {
+            if (hasPage(original.location()) || title == null || !isTableRow(source) || !nativePdf(pdf)) return original;
+            String page = tablePage(file, pdf, source.excerpt());
+            if (page == null) return original;
+            String name = legacy ? stem.group(1) + ".pdf" : pdf.getFileName();
+            return withPdf(original, pdf, name, page);
+        }
         // Keep the extraction source intact. The PDF may have entirely different page boundaries.
         var citation = new RequirementSource("ATTACHMENT", pdf.getFileName(), source.sectionTitle(), null, source.excerpt());
         var target = locate(citation, title, quotes, pdf);
+        return withPdf(original, pdf, pdf.getFileName(), target.location());
+    }
+
+    private RequirementSource withPdf(RequirementSource original, DocumentAttachment pdf, String name, String physical) {
+        var previous = original.preferredPdf();
+        if (previous != null && (!name.equals(previous.fileName()) || !pdf.getDownloadUrl().equals(previous.downloadUrl())
+                || (hasPage(previous.location()) && !previous.location().equals(physical)))) return original;
         return new RequirementSource(original.origin(), original.attachmentName(), original.sectionTitle(), original.location(),
-                original.excerpt(), original.attachmentUrl(), new PdfReference(pdf.getFileName(), pdf.getDownloadUrl(), target.location()));
+                original.excerpt(), original.attachmentUrl(), new PdfReference(name, pdf.getDownloadUrl(), printed(pdf, physical)));
+    }
+
+    private static boolean isTableRow(RequirementSource source) {
+        return "제출서류 표".equals(source.sectionTitle()) && source.excerpt().contains("\t");
+    }
+
+    private String tablePage(DocumentAttachment file, DocumentAttachment target, String quote) {
+        if (target.getPageTextsJson() == null || file.getExtractedText() == null) return null;
+        return tables.computeIfAbsent(new Pair(file, target), pair -> {
+            var data = stored(target);
+            return data == null ? new SubmissionTablePages("", List.of(), false)
+                    : new SubmissionTablePages(file.getExtractedText(), data.pages(), data.converted());
+        }).location(quote);
     }
 
     private static String fullText(DocumentAttachment file) {
@@ -124,10 +211,6 @@ final class AttachmentPageIndex {
 
     static boolean hasPage(String location) {
         return location != null && NUMBERED.matcher(location).find();
-    }
-
-    static boolean canPreferPdf(String name) {
-        return EDITABLE.matcher(name).matches();
     }
 
     private RequirementSource locate(RequirementSource source, String documentTitle, List<String> quotes, DocumentAttachment file) {
@@ -164,7 +247,7 @@ final class AttachmentPageIndex {
         String location = matches.getFirst().label();
         if (source.location() != null && !source.location().isBlank()) location += " · " + source.location();
         return new RequirementSource(source.origin(), source.attachmentName(), source.sectionTitle(), location,
-                source.excerpt(), source.attachmentUrl());
+                source.excerpt(), source.attachmentUrl(), source.preferredPdf());
     }
 
     private static List<Page> matches(List<Page> pages, String value) {
@@ -180,21 +263,29 @@ final class AttachmentPageIndex {
     private static List<Page> load(DocumentAttachment file) {
         String json = file.getPageTextsJson();
         if (json == null) return legacyReadings(file.getExtractedText());
+        var data = stored(file);
+        if (data == null) return List.of();
+        var result = new ArrayList<Page>();
+        for (var variants : data.pages()) {
+            int number = result.size() + 1;
+            // Native text and OCR from the same page count once. Never match across variants.
+            String text = normalize(String.join("\u0000", variants));
+            result.add(data.converted() ? Page.converted(number, text) : new Page(number + "쪽", text, ""));
+        }
+        return result;
+    }
+
+    private static Stored stored(DocumentAttachment file) {
         try {
-            var data = JSON.readValue(json, Stored.class);
+            var data = JSON.readValue(file.getPageTextsJson(), Stored.class);
             if (data == null || data.converted() == null || data.pages() == null
-                    || data.pages().size() > (data.converted() ? 100 : 2000)) return List.of();
-            var result = new ArrayList<Page>();
+                    || data.pages().size() > (data.converted() ? 100 : 2000)) return null;
             for (var variants : data.pages()) {
-                if (variants == null || variants.isEmpty() || variants.size() > 2 || variants.contains(null)) return List.of();
-                int number = result.size() + 1;
-                // Native text and OCR from the same page count once. Never match across variants.
-                String text = normalize(String.join("\u0000", variants));
-                result.add(data.converted() ? Page.converted(number, text) : new Page(number + "쪽", text, ""));
+                if (variants == null || variants.isEmpty() || variants.size() > 2 || variants.contains(null)) return null;
             }
-            return result;
+            return data;
         } catch (JacksonException ignored) {
-            return List.of();
+            return null;
         }
     }
 

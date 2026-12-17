@@ -678,15 +678,17 @@ async def submission_source_card(browser):
         await h.close()
 
 
-async def submission_pdf(browser):
+async def submission_pdf(browser, legacy=False):
     h = await refresh.Harness(browser).start()
     try:
         data = ready()
         data['attachments'] = [dict(fileName='안내.' + ext, fileExtension=ext, fileSize=512,
                                     parseStatus='COMPLETED', downloadUrl='https://example.org/notice.' + ext)
                                for ext in ('hwpx', 'pdf')]
+        if legacy:
+            data['attachments'][1].update(fileName='안내.hwpx', fileExtension='hwpx')
         source = dict(origin='ATTACHMENT', attachmentName='안내.hwpx', sectionTitle='제출서류',
-                      location='변환본 5쪽', excerpt='지원신청서 1부',
+                      location='표의 3행' if legacy else '변환본 5쪽', excerpt='지원신청서 1부',
                       preferredPdf=dict(fileName='안내.pdf', downloadUrl='https://example.org/notice.pdf', location='3쪽'))
         data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[
             dict(title='지원신청서', documentNames=['지원신청서'], source=source)])
@@ -764,6 +766,7 @@ async def main():
         try:
             await submission_source_card(browser)
             await submission_pdf(browser)
+            await submission_pdf(browser, legacy=True)
             await same_name_submission_links(browser)
             await evidence_file_colors(browser)
             await resolved_category_table(browser)

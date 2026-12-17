@@ -9,6 +9,7 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS, ATTACHMENT_MAX_SIZE_BYTES
+from app.domains.monitoring.downloaders.document_variants import DocumentVariants, actual_name
 from app.domains.monitoring.parsers import AttachmentParseError, AttachmentParserRegistry
 from app.domains.monitoring.parsers.proposal_ocr import remember_source
 from app.domains.monitoring.schemas.collected_document import (
@@ -30,6 +31,7 @@ class DownloadedMetadata:
     content_type: str | None
     file_size: int
     file_hash: str
+    disposition: str = ""
 
 
 class AttachmentDownloader:
@@ -72,8 +74,9 @@ class AttachmentDownloader:
     ) -> CollectedDocument:
         document_key = hashlib.sha256(document.original_url.encode("utf-8")).hexdigest()[:12]
         self.parser_registry.start_document(document_key)
+        variants = DocumentVariants()
         attachments = [
-            await self._download(client, attachment, document.original_url)
+            await self._download(client, attachment, document.original_url, variants)
             for attachment in document.attachments if not attachment.is_body_image
         ]
         if not (document.content_text or "").strip() and not any(
@@ -89,6 +92,7 @@ class AttachmentDownloader:
         client: httpx.AsyncClient,
         attachment: CollectedAttachment,
         referer: str,
+        variants: DocumentVariants | None = None,
     ) -> CollectedAttachment:
         metadata: DownloadedMetadata | None = None
         try:
@@ -100,9 +104,18 @@ class AttachmentDownloader:
                     referer,
                     file_path,
                 )
-                parser = (self.parser_registry.body_image_parser() if attachment.is_body_image
-                          else self.parser_registry.find(attachment.file_name))
-                parsed = await run_in_threadpool(parser.parse, file_path) if parser else None
+                if attachment.is_body_image:
+                    parser = self.parser_registry.body_image_parser()
+                    parsed = await run_in_threadpool(parser.parse, file_path)
+                else:
+                    variants = variants or DocumentVariants()
+                    name = await run_in_threadpool(
+                        actual_name, file_path, attachment.file_name, metadata.disposition
+                    )
+                    attachment = attachment.model_copy(update={"file_name": name})
+                    parser = self.parser_registry.find(name)
+                    parsed = (await run_in_threadpool(variants.parse, file_path, name, parser)
+                              if parser else None)
                 if parsed is not None and parsed.text:
                     await remember_source(
                         file_path, attachment.file_name, metadata.file_hash, metadata.file_size
@@ -174,6 +187,7 @@ class AttachmentDownloader:
                 content_type=_content_type(response),
                 file_size=file_size,
                 file_hash=digest.hexdigest(),
+                disposition=response.headers.get("content-disposition", ""),
             )
 
 

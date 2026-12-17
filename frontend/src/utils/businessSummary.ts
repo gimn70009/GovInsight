@@ -110,17 +110,27 @@ type EvidenceSource = NonNullable<ProposalPreparationItem['source']>
 export function preferredEvidenceSource(source: EvidenceSource, attachments: DocumentAttachment[]): EvidenceSource {
   const pdf = source.preferredPdf
   if (source.origin !== 'ATTACHMENT' || !pdf || !pdf.downloadUrl || !/\.pdf$/i.test(pdf.fileName)) return source
+  if (source.attachmentUrl === pdf.downloadUrl) return source
   const candidate = { ...source, attachmentName: pdf.fileName, attachmentUrl: pdf.downloadUrl,
-    location: pdf.location, preferredPdf: null }
+    location: pdf.location }
   return evidenceAttachment({ source: candidate }, attachments)?.parseStatus === 'COMPLETED' ? candidate : source
 }
 
 export function evidenceAttachment(item: Pick<ProposalPreparationItem, 'source'>, attachments: DocumentAttachment[]): DocumentAttachment | null {
   if (item.source?.origin !== 'ATTACHMENT' || !item.source.attachmentName) return null
   const { attachmentName, attachmentUrl } = item.source
-  return attachmentByName(attachmentName, attachmentUrl
-    ? attachments.filter(file => file.downloadUrl === attachmentUrl)
-    : attachments)
+  const candidates = attachmentUrl ? attachments.filter(file => file.downloadUrl === attachmentUrl) : attachments
+  const match = attachmentByName(attachmentName, candidates)
+  if (match || !attachmentUrl || candidates.length !== 1 || !/\.pdf$/i.test(attachmentName)) return match
+  // Older collections named the PDF after its HWP export. Require the verified
+  // download URL, the same stem and a successfully parsed file in this notice.
+  const verified = item.source.preferredPdf
+  if (verified?.downloadUrl !== attachmentUrl || verified.fileName !== attachmentName
+    || !verified.location || verified.location !== item.source.location) return null
+  const legacy = candidates[0]
+  if (legacy.parseStatus !== 'COMPLETED' || !/\.hwpx?$/i.test(legacy.fileName)
+    || legacy.fileName.replace(/\.hwpx?$/i, '.pdf') !== attachmentName) return null
+  return attachmentByName(legacy.fileName, candidates)
 }
 
 export function submissionFileLabel(name: string, fileExtension?: string) {

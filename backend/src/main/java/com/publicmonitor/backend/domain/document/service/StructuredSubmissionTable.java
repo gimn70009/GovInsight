@@ -20,6 +20,10 @@ final class StructuredSubmissionTable {
     }
 
     static SubmissionGuide read(String text, String fileName) {
+        return read(text, fileName, new SubmissionTableReadings(text, fileName));
+    }
+
+    static SubmissionGuide read(String text, String fileName, SubmissionTableReadings readings) {
         var result = new ArrayList<SubmissionDocument>();
         var notes = new ArrayList<SubmissionNote>();
         var matcher = TABLE.matcher(text);
@@ -248,6 +252,8 @@ final class StructuredSubmissionTable {
                         List.copyOf(conditions), SubmissionDocumentDisplay.formats(rawRows[r])));
             }
             if (result.size() > priorCount) {
+                readings.register(matcher.start(), previousTable < 0 ? context : context.substring(previousTable + 4),
+                        firstHeaders, headers, number, nameColumn, obligations, result.subList(priorCount, result.size()));
                 for (String note : footnotes) {
                     if (!SubmissionNoteFormatter.actionable(note)) continue;
                     if (SubmissionNoteFormatter.common(note)) {
@@ -271,7 +277,7 @@ final class StructuredSubmissionTable {
                 }
             }
         }
-        return new SubmissionGuide(List.copyOf(result), List.copyOf(notes));
+        return new SubmissionGuide(readings.reconcile(result), List.copyOf(notes));
     }
 
     private static boolean nameHeader(String value) {

@@ -148,6 +148,81 @@ class DocumentDetailSnapshotIntegrationTest {
         assertThat(displayed.location()).isEqualTo("변환본 4쪽");
         assertThat(displayed.preferredPdf()).isEqualTo(new PdfReference("공고.pdf", "https://example.org/pdf", null));
     }
+    @Test void existingSubmissionRecoversOnlyMissingPageWithoutRebuildingTheGuide() {
+        Long id = version();
+        String quote = "사업계획서 1부를 제출합니다.";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), "안내.hwpx", "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("{\"converted\":true,\"pages\":[[\"표지\"],[\"" + quote + "\"]]}"));
+        var source = new RequirementSource("ATTACHMENT", "안내.hwpx", "제출서류", "표의 3행", quote);
+        var item = new SubmissionDocument("사업계획서", "", "MANDATORY", null, null, source);
+        var guide = new SubmissionGuide(List.of(item), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        assertThat(result.submissionGuide().documents().getFirst().source().location()).isEqualTo("변환본 2쪽 · 표의 3행");
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
+    @Test void storedSubmissionUsesThePrintedFolioAfterRestart() {
+        Long id = version();
+        String quote = "사업 신청서 1부";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), "안내.hwpx", "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("""
+                        {"converted":true,"pages":[["표지"],["사업 신청서 1부\\n-1-"],["본문\\n- 2 -"]]}
+                        """));
+        var source = new RequirementSource("ATTACHMENT", "안내.hwpx", "제출서류", "변환본 2쪽 · 표의 3행", quote);
+        var item = new SubmissionDocument(quote, "", "MANDATORY", null, null, source);
+        var guide = new SubmissionGuide(List.of(item), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        assertThat(result.submissionGuide().documents().getFirst().source().location()).isEqualTo("1쪽 · 표의 3행");
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
+    @Test void storedVisualDuplicateIsRemovedOnlyWhenOriginalSurvives() {
+        Long id = version();
+        String visual = SubmissionTableReadingsTest.table(SubmissionTableReadingsTest.SPLIT + "\n" + SubmissionTableReadingsTest.OTHER);
+        String local = SubmissionTableReadingsTest.table(SubmissionTableReadingsTest.MERGED + "\n" + SubmissionTableReadingsTest.OTHER);
+        String name = "안내.hwpx";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), name, "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), SubmissionTableReadingsTest.readings(visual, local),
+                AttachmentParseStatus.COMPLETED, null));
+        var seen = StructuredSubmissionTable.read(visual, name).documents();
+        var original = StructuredSubmissionTable.read(local, name).documents();
+        var guide = new SubmissionGuide(List.of(seen.getFirst(), seen.getLast(), original.getFirst()), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        var other = original.getLast();
+        var located = new RequirementSource("ATTACHMENT", name, "제출서류 표", "변환본 30쪽 · 표의 4행",
+                SubmissionTableReadingsTest.OTHER);
+        assertThat(result.submissionGuide().documents()).containsExactly(original.getFirst(),
+                new SubmissionDocument(other.title(), other.detail(), other.requirementLevel(), other.stage(),
+                        other.appliesTo(), located, other.documentNames(), other.conditions(), other.formats()));
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
     @Test void sourceChangeCannotBeOverwrittenByAnOlderBuilder() {
         Long id = version(); var store = store(); store.enqueueMissing(id); var old = store.claim(id); em.flush();
         snapshots.invalidate(id, now()); em.clear();

@@ -10,6 +10,7 @@ class ParsedAttachment:
     archive_entries: tuple[dict, ...] = ()
     warning: str | None = None
     page_texts_json: str | None = None
+    page_index_attempted: bool = False
 
 
 def page_texts_json(native: list[str], readings: list[str], *, converted: bool) -> str | None:

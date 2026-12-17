@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 /** Supplements a proposal checklist with explicit submission sections from the same notice version. */
 final class SubmissionDocumentResolver {
-    private static final int MAX_TEXT = 200_000;
+    static final int MAX_TEXT = 200_000;
     private static final int MAX_BLOCK = 8_000;
     private static final String DOCUMENT = "체크리스트|계획서|신청서|공적조서|동의서|확인서|증명서|증명원|확약서|서약서|추천서|제안서|보고서|재무제표|등록증|등기부등본|등본|초본|증빙양식|증빙서류|증빙자료|이력서|사본|공문|발표자료|요약서|지정증|지정서|대조표|각서|신고서|고유번호증|운영규정|사업실적|협정서";
     private static final Pattern TITLE = Pattern.compile("^.{0,150}?(?:" + DOCUMENT + ")[\\\"”’']?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매|개|식))?(?:\\h*[（(][^\\n]{0,100}[)）])?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매|개|식))?\\h*$");
@@ -169,7 +169,8 @@ final class SubmissionDocumentResolver {
         if (text == null || text.isBlank()) return;
         boolean truncated = text.length() > MAX_TEXT;
         String bounded = text.substring(0, Math.min(text.length(), MAX_TEXT));
-        var structured = StructuredSubmissionTable.read(bounded, fileName);
+        var readings = new SubmissionTableReadings(bounded, fileName);
+        var structured = StructuredSubmissionTable.read(bounded, fileName, readings);
         for (var note : structured.notes()) {
             String identity = note.text() + ":" + note.appliesTo();
             // Common wording can repeat in alternate attachments; scoped notes also need their row evidence.
@@ -179,7 +180,7 @@ final class SubmissionDocumentResolver {
         for (var item : structured.documents()) {
             String identity = titleKey(item.title()) + ":" + item.stage() + ":" + item.requirementLevel() + ":" + key(item.appliesTo());
             if ("제출서류 표 내 목록".equals(item.source().sectionTitle())) identity += ":" + key(GroupedSubmissionTable.comparisonQuote(item.source().excerpt()));
-            documents.putIfAbsent(identity, item);
+            documents.putIfAbsent(identity + readings.identifier(item), item);
         }
         bounded = StructuredSubmissionTable.withoutTables(bounded);
         // Board bodies can be flattened into one line with parenthesized field labels.

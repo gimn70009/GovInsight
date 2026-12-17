@@ -99,6 +99,23 @@ test('only a verified PDF in the current attachments can replace a file and its 
   assert.equal(preferredEvidenceSource(invalid, [unsafe]), invalid)
 })
 
+test('legacy PDF exports use the verified URL, matching stem and page together', () => {
+  const hwpx = { fileName: '안내.hwpx', downloadUrl: 'https://example.org/?fileOrd=6', parseStatus: 'COMPLETED' }
+  const pdf = { ...hwpx, downloadUrl: 'https://example.org/?fileOrd=7' }
+  const source = { origin: 'ATTACHMENT', attachmentName: hwpx.fileName, attachmentUrl: hwpx.downloadUrl,
+    preferredPdf: { fileName: '안내.pdf', downloadUrl: pdf.downloadUrl, location: '31쪽' } }
+  const shown = preferredEvidenceSource(source, [hwpx, pdf])
+  assert.equal(submissionPosition(shown).page, '31쪽')
+  assert.equal(evidenceAttachment({ source: shown }, [hwpx, pdf]), pdf)
+  assert.equal(evidenceAttachment({ source: { ...shown, preferredPdf: null } }, [hwpx, pdf]), null)
+  const bad = { ...source, preferredPdf: { ...source.preferredPdf, downloadUrl: hwpx.downloadUrl } }
+  assert.equal(preferredEvidenceSource(bad, [hwpx, pdf]), bad)
+  for (const files of [[hwpx], [hwpx, pdf, pdf], [hwpx, { ...pdf, fileName: '다른.hwpx' }],
+    [hwpx, { ...pdf, parseStatus: 'FAILED' }]]) {
+    assert.equal(preferredEvidenceSource(source, files), source)
+  }
+})
+
 test('same-name evidence opens only the identified attachment listed in the notice', () => {
   const first = { fileName: '공고.hwpx', downloadUrl: 'https://example.org/download?fileOrd=1' }
   const second = { ...first, downloadUrl: 'https://example.org/download?fileOrd=2' }
