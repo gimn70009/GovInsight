@@ -32,6 +32,8 @@ final class SubmissionDocumentResolver {
     private static final Pattern CONDITIONAL = Pattern.compile("해당\\h*(?:시|자|기업|기관)|경우|한하여|한해|한함|대상만|기관만|기업만|택\\h*1|택일|중\\h*하나");
     private static final Pattern EXEMPTION = Pattern.compile("제출\\h*(?:불필요|면제|생략)|제출하지|미제출|해당\\h*없음");
 
+    private static final Pattern ROUND = Pattern.compile("^(?:[ㅇ○◦•-]\\h*)?[(（](사전심사|예선|본선|결선)\\h*제출물[)）]\\h*(.+)$");
+    private static final Pattern TRACK = Pattern.compile("(?i)^(?:[가-하\\d]+[.)]\\h*)?((?:track|트랙)\\h*\\d+)\\b.*");
     private static final Pattern CAUTION = Pattern.compile("^(?:[※<\\[(（]\\h*)?(?:(?:제출|작성)(?:\\h*시)?\\h*)?(?:유의|주의)(?:\\h*사항|$)");
     private static final Pattern ACTOR = Pattern.compile("^([가-힣· ]{1,40}(?:[이가]\\h*있는|[을를]\\h*선정한)\\h*경우)\\h+(.+)$");
 
@@ -176,15 +178,18 @@ final class SubmissionDocumentResolver {
         }
         for (var item : structured.documents()) {
             String identity = titleKey(item.title()) + ":" + item.stage() + ":" + item.requirementLevel() + ":" + key(item.appliesTo());
-            if ("제출서류 표 내 목록".equals(item.source().sectionTitle())) identity += ":" + key(item.source().excerpt());
+            if ("제출서류 표 내 목록".equals(item.source().sectionTitle())) identity += ":" + key(GroupedSubmissionTable.comparisonQuote(item.source().excerpt()));
             documents.putIfAbsent(identity, item);
         }
         bounded = StructuredSubmissionTable.withoutTables(bounded);
+        // Board bodies can be flattened into one line with parenthesized field labels.
+        if (fileName == null) bounded = bounded.replaceAll("\\h+(?=[ㅇ○◦]\\h*[(（](?:제출|신청|접수|구비)\\h*(?:서류|자료|방법|기간)[)）])", "\n");
         String[] lines = bounded.replace('\u00a0', ' ').replaceAll("(?m)^\\h*-\\h*(?=[①-⑳])", "").replaceAll("([①-⑳])", "\n$1").split("\\R");
         Block block = null;
         String context = "";
         var precedingNotes = new ArrayList<String>();
         boolean blocked = false;
+        String track = null;
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].strip();
             if (line.isBlank()) continue;
@@ -192,20 +197,44 @@ final class SubmissionDocumentResolver {
                 // The final row may have lost an exception after a truncation/file boundary.
                 block = null;
                 blocked = true;
+                track = null;
                 continue;
             }
             if (BLOCKED.matcher(line).find()) {
                 if (block != null) emit(block, fileName, documents, notes);
                 block = null;
                 blocked = true;
+                track = null;
+                continue;
+            }
+            var trackHeading = TRACK.matcher(line);
+            if (trackHeading.matches()) track = trackHeading.group(1);
+            var round = ROUND.matcher(line);
+            if (!blocked && round.matches()) {
+                if (block != null) emit(block, fileName, documents, notes);
+                block = null;
+                precedingNotes.clear();
+                String scope = (track == null ? "" : track + " · ") + round.group(1);
+                String[] items = round.group(2).split("\\h*[,，]?\\h*(?=[➊-➓])");
+                for (String part : items) {
+                    String title = part.replaceFirst("^[➊-➓]\\h*", "").strip();
+                    if (title.length() > 180 || !(isDocument(title) || part.matches("^[➊-➓].+"))) continue;
+                    String level = round.group(1).matches("본선|결선") ? "CONDITIONAL" : "MANDATORY";
+                    var item = new SubmissionDocument(title, null, level, "EVALUATION", scope,
+                            source(fileName, round.group(1) + " 제출물", line));
+                    documents.putIfAbsent(titleKey(title) + ":EVALUATION:" + key(scope), item);
+                }
                 continue;
             }
             var heading = HEADING.matcher(line);
             boolean submissionHeading = heading.matches() && (heading.group(2).isBlank() || SubmissionListSyntax.reference(heading.group(2)) || isDocument(heading.group(2))
                     || !NumberedSubmissionList.items(heading.group(2)).isEmpty());
             if (submissionHeading && !blocked) {
-                if (block == null || block.hasRows()) {
-                    if (block != null) emit(block, fileName, documents, notes);
+                if (block == null || block.hasRows() || block.lines.stream().anyMatch(SubmissionPreferenceScope::introducesBonus)) {
+                    if (block != null) {
+                        emit(block, fileName, documents, notes);
+                        precedingNotes.clear();
+                    }
                     block = new Block(line, stage(heading.group(1), context), text);
                     block.lines.addAll(precedingNotes);
                     block.precedingNotes.addAll(precedingNotes);
@@ -420,6 +449,7 @@ final class SubmissionDocumentResolver {
                 if (entry.group != null) rowPattern = Pattern.quote(entry.group) + "[\\s\\S]{0,8000}?" + rowPattern;
                 var exact = Pattern.compile(rowPattern).matcher(block.source);
                 if (exact.find()) quote = exact.group();
+                else if (entry.group == null && block.source.contains(entry.original)) quote = entry.original;
             }
             String title = entry.title;
             var actor = ACTOR.matcher(title);

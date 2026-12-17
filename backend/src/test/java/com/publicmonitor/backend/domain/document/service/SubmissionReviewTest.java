@@ -29,6 +29,18 @@ class SubmissionReviewTest {
                 new Response(List.of(), "READY", List.of(), rows, List.of(additions)));
     }
 
+    @Test void tableReviewReadsOnlyTheVerifiedNameColumnAndRejectsWrongObligation() {
+        String row = "현장 배치 자료집\t해당 시";
+        String text = HEADER + "\n[표]\n서류명\t제출여부\n" + row + "\n[/표]";
+        var result = project(text, List.of(missing(row, "MANDATORY"), missing(row, "CONDITIONAL")));
+        assertThat(result.documents()).singleElement().satisfies(doc -> {
+            assertThat(doc.title()).isEqualTo("현장 배치 자료집");
+            assertThat(doc.requirementLevel()).isEqualTo("CONDITIONAL");
+            assertThat(doc.source().excerpt()).isEqualTo(row);
+        });
+        assertThat(project(text.replace("서류명", "평가내용"), List.of(missing(row, "CONDITIONAL"))).documents()).isEmpty();
+    }
+
     @Test void emptyReviewIsCompleteAndNeverRemovesParserRows() {
         var guide = project(BODY, List.of());
         assertThat(guide.notesStatus()).isEqualTo("READY");

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from app.domains.report.evidence import select_report_evidence
 from app.domains.submission.schemas import (
     ConditionAddition,
+    Document,
     MissingDocument,
     NotesDraft,
     NotesRequest,
@@ -73,6 +74,15 @@ def _in_section(row: MissingDocument, text: str) -> bool:
 def _same_row(excerpt: str, quote: str) -> bool:
     first = quote.strip().splitlines()[0].strip()
     return any(line.strip() == first for line in excerpt.splitlines()) or excerpt.strip() == quote
+
+
+def _already_listed(doc: Document, quote: str) -> bool:
+    first = quote.strip().splitlines()[0].strip()
+    if re.match(r"^(?:[①-⑳]|\d+[.)]|[가-하][.)])", first):
+        # An excerpt may cover multiple numbered rows. Only the named one is in the catalog.
+        if "".join(doc.title.split()) not in "".join(first.split()):
+            return False
+    return _same_row(doc.excerpt, quote)
 
 
 def _stage(heading: str) -> str | None:
@@ -148,7 +158,7 @@ def verified_review(
         stage = _stage(row.heading)
         if key in seen or any(
             d.sourceId == row.sourceId
-            and _same_row(d.excerpt, row.quote)
+            and _already_listed(d, row.quote)
             and (not stage or not d.stage or stage == d.stage)
             for d in original.documents
         ):

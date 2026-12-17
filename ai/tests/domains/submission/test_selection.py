@@ -75,6 +75,20 @@ def test_review_only_reports_missing_rows_and_local_footnotes():
     assert out.conditionAdditions == [addition]
 
 
+def test_separate_number_in_previous_excerpt_is_still_reviewed():
+    doc = DOC.model_copy(update={"excerpt": ROW + "\n" + EXTRA})
+    out = extract(request(HEADING + "\n" + doc.excerpt, [doc]), [missing()])
+    assert out.missingDocuments == [missing()]
+
+
+def test_table_review_preserves_entire_row_with_tabs():
+    row = "3\t시범운영 기록집\t해당 시"
+    body = f"{HEADING}\n[표]\n번호\t서류명\t필수여부\n{row}\n[/표]"
+    candidate = missing(quote=row, conditions=[])
+    out = extract(request(body), [candidate, missing(quote="시범운영 기록집", conditions=[])])
+    assert out.missingDocuments == [candidate]
+
+
 def test_complete_catalog_does_not_need_to_be_echoed():
     out = extract(request(HEADING + "\n" + ROW, [DOC]), [])
     assert out.status == "READY"

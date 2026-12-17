@@ -12,7 +12,7 @@ final class SubmissionListSyntax {
     private static final Pattern INDEX = Pattern.compile("[0-9]+|[①-⑳가-하]");
     private static final Pattern ANNOTATION = Pattern.compile("\\h+[*※]\\h*");
     private static final Pattern NOMINAL = Pattern.compile("^.{0,150}?(?:정관|규약|약정|협약|명부|목록|현황|내역|증명서류|증명자료"
-            + "|소개서|협약서|실적|이력|포트폴리오|사진|영상|도면|원본|사양서|내역서|인증서|추천장|위임장|증빙|실적자료)"
+            + "|허가증|검토표|점검표|인감계|(?:계획서|보고서)\\h*제본(?:\\h*\\d+\\h*부)?|(?:증명서|증빙자료|증빙서류)\\h*일체|소개서|협약서|실적|이력|포트폴리오|사진|영상|도면|원본|사양서|내역서|인증서|추천장|위임장|증빙|실적자료)"
             + "(?:\\h*등)?(?:\\h*[（(][^\\n]{0,100}[)）])?(?:\\h*(?:각\\h*)?\\d+\\h*(?:부|매))?$");
     private static final Pattern REFERENCE = Pattern.compile("^[（(\\[].{0,80}(?:참조|참고|별첨|별지|붙임|서식|양식).{0,20}[)）\\]]$");
 
@@ -64,6 +64,7 @@ final class SubmissionListSyntax {
         if (line.strip().matches("^[*※].*") || group(line)) return false;
         String title = title(line);
         return SubmissionDocumentResolver.isDocument(title)
-                || (!marker(line).isEmpty() && NOMINAL.matcher(title).matches());
+                || (!marker(line).isEmpty() && (NOMINAL.matcher(title).matches()
+                    || title.matches("(?i)제출\\h*서류\\h*USB\\h*\\d+\\h*개")));
     }
 }

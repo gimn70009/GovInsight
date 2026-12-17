@@ -64,9 +64,11 @@ final class SubmissionReview {
             int position = position(row, origin);
             if (position < 0) { partial = true; continue; }
             String quote = origin.text().substring(position, position + row.quote().length());
-            String title = originalTitle(quote);
+            String title = quote.contains("\t")
+                    ? tableTitle(origin.text(), position, quote, row.requirementLevel())
+                    : originalTitle(quote);
             String stage = SubmissionDocumentResolver.stage(row.heading(), "");
-            if (!validTitle(title, row.requirementLevel(), quote)
+            if (title == null || !validTitle(title, row.requirementLevel(), quote)
                     || documents.stream().anyMatch(doc -> duplicate(doc, origin, stage, title, quote))) {
                 partial = true;
                 continue;
@@ -130,6 +132,43 @@ final class SubmissionReview {
         return quote.lines().findFirst().orElse("").strip();
     }
 
+    // A verified tab-separated row is not itself a title. Only a single unambiguous
+    // name column with an explicit matching obligation can supply an unfamiliar name.
+    private static String tableTitle(String text, int position, String quote, String level) {
+        int start = text.lastIndexOf("[표]", position);
+        int end = text.indexOf("[/표]", position);
+        if (start < 0 || end < position + quote.length() || text.lastIndexOf("[/표]", position) > start
+                || quote.contains("\n") || quote.contains("⏎") || position - start > 12000) return null;
+        String[] header = text.substring(start + 3, position).strip().split("\\R", 2)[0].split("\t", -1);
+        String[] cells = quote.split("\t", -1);
+        if (cells.length != header.length) return null;
+        String name = null, obligation = null;
+        for (int i = 0; i < header.length; i++) {
+            String value = cells[i].strip();
+            switch (SubmissionMatrix.compact(header[i])) {
+                case "제출서류", "제출자료", "서류명", "부속서류명", "제출서류명" -> {
+                    if (name != null || value.matches(".*(?:[①-⑳]|https?://|마감|접수기간).*")) return null;
+                    name = SubmissionDocumentResolver.cleanTitle(value);
+                }
+                case "필수여부", "제출여부", "필수선택", "제출구분" -> {
+                    if (obligation != null) return null;
+                    obligation = switch (SubmissionMatrix.compact(value)) {
+                        case "필수", "필수제출" -> "MANDATORY";
+                        case "해당시", "해당시필수", "해당시제출" -> "CONDITIONAL";
+                        case "선택", "선택제출" -> "OPTIONAL";
+                        default -> "";
+                    };
+                }
+                case "번호", "순번", "연번" -> { if (!value.matches("\\d+[.)]?")) return null; }
+                case "비고", "서식", "파일형식" -> {
+                    if (!value.matches("(?i)-?|(?:\\[?서식\\h*\\d+\\]?|hwp[x]?|pdf|xlsx?|docx?)")) return null;
+                }
+                default -> { return null; }
+            }
+        }
+        return level.equals(obligation) ? name : null;
+    }
+
     private static String originalTitle(String quote) {
         var title = new StringBuilder();
         for (String line : quote.lines().map(String::strip).toList()) {
@@ -161,7 +200,12 @@ final class SubmissionReview {
         if (doc.title().replaceAll("\\s+", "").equals(title.replaceAll("\\s+", ""))) return true;
         String excerpt = source.excerpt();
         if (excerpt == null || excerpt.isBlank()) return false;
-        return excerpt.lines().anyMatch(line -> line.strip().equals(first(quote)))
+        // A different numbered row can be embedded in the preceding item's explanation.
+        String firstLine = first(quote);
+        if (firstLine.matches("^(?:[①-⑳]|\\d+[.)]|[가-하][.)]).*")
+                && excerpt.lines().anyMatch(line -> line.strip().equals(firstLine))
+                && !firstLine.replaceAll("\\s+", "").contains(doc.title().replaceAll("\\s+", ""))) return false;
+        return excerpt.lines().anyMatch(line -> line.strip().equals(firstLine))
                 || quote.contains(excerpt) || excerpt.contains(quote);
     }
 
