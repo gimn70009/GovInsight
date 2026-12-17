@@ -23,11 +23,11 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "MODEL_UNCLASSIFIED",
+    "expectedNature": "ADMINISTRATIVE",
+    "expectedAiReason": "NOTICE_ADMINISTRATIVE",
     "sourceUrl": "https://www.molit.go.kr/USR/BORD0201/m_69/DTL.jsp?id=N01_B&cate=&mode=view&idx=270097&key=&search=&search_regdate_s=2025-10-16&search_regdate_e=2026-10-16&order=&desc=asc&srch_prc_stts=&item_num=0&search_dept_id=&search_dept_nm=&srch_usr_nm=N&srch_usr_titl=N&srch_usr_ctnt=N&srch_mng_nm=N&old_dept_nm=&search_gbn=&search_section=&source=&search1=&lcmspage=1",
     "documentType": "GENERAL_NOTICE",
-    "expectedAiNature": null
+    "expectedAiNature": "ADMINISTRATIVE"
   },
   {
     "id": "molit-v19",
@@ -38,11 +38,11 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "MODEL_UNCLASSIFIED",
+    "expectedNature": "ADMINISTRATIVE",
+    "expectedAiReason": "NOTICE_ADMINISTRATIVE",
     "sourceUrl": "https://www.molit.go.kr/USR/BORD0201/m_69/DTL.jsp?id=N01_B&cate=&mode=view&idx=270096&key=&search=&search_regdate_s=2025-10-16&search_regdate_e=2026-10-16&order=&desc=asc&srch_prc_stts=&item_num=0&search_dept_id=&search_dept_nm=&srch_usr_nm=N&srch_usr_titl=N&srch_usr_ctnt=N&srch_mng_nm=N&old_dept_nm=&search_gbn=&search_section=&source=&search1=&lcmspage=1",
     "documentType": "GENERAL_NOTICE",
-    "expectedAiNature": null
+    "expectedAiNature": "ADMINISTRATIVE"
   },
   {
     "id": "molit-v41",
@@ -53,11 +53,11 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "MODEL_UNCLASSIFIED",
+    "expectedNature": "ADMINISTRATIVE",
+    "expectedAiReason": "NOTICE_ADMINISTRATIVE",
     "sourceUrl": "https://www.molit.go.kr/USR/BORD0201/m_69/DTL.jsp?id=N01_B&cate=&mode=view&idx=270039&key=&search=&search_regdate_s=2025-10-16&search_regdate_e=2026-10-16&order=&desc=asc&srch_prc_stts=&item_num=0&search_dept_id=&search_dept_nm=&srch_usr_nm=N&srch_usr_titl=N&srch_usr_ctnt=N&srch_mng_nm=N&old_dept_nm=&search_gbn=&search_section=&source=&search1=&lcmspage=1",
     "documentType": "GENERAL_NOTICE",
-    "expectedAiNature": null
+    "expectedAiNature": "ADMINISTRATIVE"
   },
   {
     "id": "molit-v42",

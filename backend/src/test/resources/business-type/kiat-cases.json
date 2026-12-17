@@ -63,8 +63,8 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "NOTICE_GENERAL"
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY"
   },
   {
     "id": "kiat-public-44",
@@ -120,7 +120,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "WORKFORCE",
+    "expectedCode": "WORK_EXPERIENCE",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED",
     "attachmentName": "[붙임1] 첨단분야 인턴십 및 글로벌 교육과정 기본계획.pdf",
@@ -136,8 +136,8 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "NOTICE_GENERAL"
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY"
   },
   {
     "id": "kiat-planning-survey",
@@ -148,8 +148,8 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "NOTICE_GENERAL"
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY"
   },
   {
     "id": "kiat-planning-survey-rnd-background",
@@ -160,8 +160,8 @@
     "quote": "연구개발을 지원하는 제도를 소개합니다.",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "NOTICE_GENERAL"
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY"
   },
   {
     "id": "kiat-planning-survey-zip",
@@ -172,8 +172,8 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "NOTICE_GENERAL",
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY",
     "attachmentName": "안내문 및 양식.zip",
     "attachmentText": "[파일: 안내문.hwpx]\n본 수요조사는 과제 선정이 아닌 의견 수렴을 위해 실시합니다. 조사 결과는 신규사업 기획을 위한 기초자료로만 활용합니다.\n[파일: 양식.hwpx]\n연구개발 지원 희망액을 적으세요."
   },
@@ -222,7 +222,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "ADVISORY",
+    "expectedCode": "SURVEY",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED"
   },
@@ -258,7 +258,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "MARKET",
+    "expectedCode": "EXPORT",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED"
   },

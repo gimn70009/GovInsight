@@ -11,7 +11,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service @RequiredArgsConstructor
 @org.springframework.context.annotation.Lazy
 public class DocumentDetailSnapshotStore {
-    public static final String POLICY = "document-detail-view-v1";
+    public static final String POLICY = "document-detail-view-v3-notice-first";
     private final DocumentDetailSnapshotRepository snapshots;
     private final DocumentVersionRepository versions;
     private final ObjectMapper mapper;

@@ -62,7 +62,7 @@
     "sourceFile": "participation-conditions/clean-structured.txt",
     "title": "소공인 클린제조환경조성사업 참여기업 모집공고",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "ADOPTION",
+    "expectedCode": "SAFETY",
     "rationale": "사업목적에 작업장 환경개선 지원, 세부지원내용에 안전장치 교체·개보수와 안전장비를 명시한다."
   },
   {
@@ -73,7 +73,7 @@
     "sourceFile": "participation-conditions/clean-legacy.txt",
     "title": "소공인 클린제조환경조성사업 참여기업 모집공고",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "ADOPTION",
+    "expectedCode": "SAFETY",
     "rationale": "사업목적에 작업장 환경개선 지원, 세부지원내용에 안전장치 교체·개보수와 안전장비를 명시한다."
   },
   {

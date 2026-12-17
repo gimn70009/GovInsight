@@ -27,7 +27,7 @@ from app.domains.analysis.legal.risks import (
     find_legal_risk_candidates,
     no_candidate_legal_risks,
 )
-from app.domains.analysis.schemas.business_type import BusinessTypeAssessment
+from app.domains.analysis.schemas.business_type import BusinessTypeAssessment, NoticeKind
 from app.domains.analysis.schemas.feasibility import (
     ConfiguredOpportunityAssessment,
     FeasibilityEvidence,
@@ -51,6 +51,7 @@ from app.domains.analysis.workflow.business_type import (
     BUSINESS_TYPE_INSTRUCTIONS,
     reviewed_business_type,
 )
+from app.domains.analysis.workflow.business_type_retry import ACTIVE, TypeSelection, repair_type
 from app.domains.analysis.workflow.configured_scoring import (
     configured_system_prompt,
     criteria_context,
@@ -149,6 +150,7 @@ class BaseComparisonSummary(CamelCaseModel):
     application_deadline: str = Field(min_length=5, max_length=300)
     eligibility: str = Field(min_length=5, max_length=1000)
     required_partner: str = Field(min_length=5, max_length=1000)
+    notice_kind: NoticeKind | None = None
     business_type: BusinessTypeAssessment | None = None
 
 
@@ -177,6 +179,8 @@ class AnalysisRunner(Protocol):
 
 
 class LangChainAnalysisRunner:
+    _type_model = None
+
     def __init__(self, settings: AnalysisSettings) -> None:
         self._settings = settings
         model = ChatOpenAI(
@@ -186,6 +190,7 @@ class LangChainAnalysisRunner:
             max_retries=0,
             reasoning_effort="minimal",
         )
+        self._type_model = model.with_structured_output(TypeSelection)
         self._analysis_model = model.with_structured_output(BaseAnalysisDraft)
         self._configured_analysis_model = model.with_structured_output(ConfiguredBaseAnalysisDraft)
         evidence_model = ChatOpenAI(
@@ -221,6 +226,7 @@ class LangChainAnalysisRunner:
     async def _analyze_within_timeout(
         self, document: AnalysisDocumentRequest, feedback: str | None,
     ) -> AgentAnalysis:
+        deadline = asyncio.get_running_loop().time() + self._settings.timeout_seconds
         compact_retry = needs_compact_retry(feedback)
         if compact_retry:
             max_text_chars = min(self._settings.max_text_chars, 24_000)
@@ -297,6 +303,20 @@ class LangChainAnalysisRunner:
         business_type, business_type_review = reviewed_business_type(
             base_draft.comparison_summary.business_type, document,
         )
+        kind = draft_payload["comparison_summary"].pop("notice_kind", None)
+        active_notice = kind in ACTIVE or (
+            kind is None and base_draft.proposal.document_type in {
+                ProposalDocumentType.BUSINESS_NOTICE, ProposalDocumentType.PROPOSAL_REQUEST,
+            }
+        )
+        if kind in ACTIVE and business_type:
+            business_type_review = business_type_review.model_copy(update={"notice_kind": kind})
+        elif (active_notice and not business_type and not feedback
+              and not business_type_review.notice_kind and self._type_model is not None):
+            business_type, business_type_review = await repair_type(
+                self._type_model, document, business_type_review, max_text_chars,
+                deadline - asyncio.get_running_loop().time() - 1,
+            )
         draft_payload["comparison_summary"]["business_type"] = (
             business_type.model_dump() if business_type else None
         )

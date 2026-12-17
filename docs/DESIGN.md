@@ -98,7 +98,7 @@ HWP·HWPX·PDF에는 제한된 VLM OCR 경로가 있다. HWP·HWPX는 로컬 렌
 
 `document_detail_snapshots`는 문서 버전과 1:1이며 표시 JSON, 정책 버전, revision과 작업 토큰을 저장한다. 수집·분석·생성 결과가 바뀌면 갱신을 예약한다. 작업자는 누락 버전을 보충하고 최대 2개를 동시에 처리한다. 임대 만료 작업을 회수하고 갱신 시도를 최대 3회로 제한하며, revision과 토큰 검사로 오래된 작업의 덮어쓰기를 막는다. 갱신 중에는 이전 표시 결과를 보존한다.
 
-표시 정책 `document-detail-view-v1`과 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
+표시 정책 `document-detail-view-v3-notice-first`과 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
 
 ## AI 에이전트의 역할과 실행 경계
 
@@ -167,6 +167,32 @@ Spring Boot가 본문과 첨부의 자격 구간, 표 행, 연결된 각주·예
 | 대표 사업 유형 | 공고가 제공하는 핵심 지원 활동의 분류 | 분석 결과와 원문 근거로 대표 유형 하나를 선택한다. 일반 공지·결과 발표를 신규 지원사업으로 확대하지 않는다. |
 | 적용 사업 `scope` | 해당 조건이 적용되는 실제 세부 사업·유형 | 인용 위치의 사업·기관 범위를 따른다. 구역 제목, 서식명, 지역·신청 대상 설명만으로 사업명을 만들지 않는다. |
 | 신청 구분 `audience` | 해당 조건의 신청 주체·역할 | 인용 및 연결된 자격표 행에 근거가 있는 주체를 표시한다. 다른 사업이나 다른 행의 주체를 가져오지 않는다. |
+
+사업 요약의 ‘사업 유형’ 행은 대표 사업 유형 25개와 공고 성격 12개에 같은 형식을 적용한다. 대표 사업 유형이 있으면 그 유형을 우선하고, 공고 성격만 표시하는 경우에도 굵은 이름 하나와 오른쪽의 분류별 선 그림을 보여준다. 화면 너비가 좁으면 그림을 줄이고 이름은 줄바꿈한다. 분석 중·분석 실패·확인 필요·해당 없음처럼 분류가 정해지지 않은 상태는 문구만 표시한다.
+
+먼저 이번 공고가 요청하는 행동으로 공고 성격을 판별한다. 지원사업 모집, 수행·운영기관 모집, 입찰·용역은 실제 지원 또는 과업을 기준으로 대표 유형을 고른다. 사전 수요조사, 공모전·경진대회, 지정 모집, 포상·표창, 선정 결과, 지침·규정 안내, 행정처분·승인, 설명회·행사 안내, 기타 일반 공지는 공고 성격을 표시한다. 가신청은 본 신청과 별도로 수요를 확인한다는 원문이 있어야 한다. 수요조사 수행기관을 모집하거나 응답자에게 실질적 지원을 제공하는 경우에는 해당 과업과 지원을 확인한다.
+
+대표 사업 유형은 다음 25개로 구분한다.
+
+| 코드 | 화면 표시 | 코드 | 화면 표시 |
+| --- | --- | --- | --- |
+| RND | 연구개발(R&D) | DEMONSTRATION | 실증·시범 |
+| COMMERCIALIZATION | 제품화·사업화 | ADOPTION | 설비·시스템 도입 |
+| CERTIFICATION | 시험·인증 | SPACE | 공간·입주 |
+| MARKET | 판로·마케팅 | EXPORT | 수출·해외진출 |
+| FINANCE | 자금·금융 | INVESTMENT | 투자·투자유치 |
+| WORKFORCE | 채용·고용지원 | EDUCATION | 교육·인재양성 |
+| ADVISORY | 컨설팅·전문지원 | SURVEY | 조사·정책연구 |
+| IP | 지식재산·특허 | TRANSFER | 기술이전·거래 |
+| STARTUP | 창업·보육 | SAFETY | 안전·작업환경 개선 |
+| COST_RELIEF | 경영안정·비용지원 | QUALIFICATION | 자격·기량검증 |
+| WORK_EXPERIENCE | 일경험·취업연계 | DATA | 데이터·정보지원 |
+| INTERNATIONAL | 국제협력·교류 | NETWORKING | 행사·네트워킹 |
+| COMPREHENSIVE | 종합지원 | | |
+
+분석 모델은 현재 지원 내용과 수행 과업에서 핵심 지원, 주된 예산과 산출물을 확인한다. 설비 도입에 딸린 사용 교육처럼 부가 역할이 명시된 활동만으로 대표 유형을 선택하지 않는다. 독립 사업을 묶어 지원하는 공고에서 공통 핵심 활동이 없으면 종합지원을 선택한다. 수출 등 공통 핵심 활동이 분명하면 구체적인 유형을 우선한다. Python은 유형과 인용을 검증하고 백엔드는 현재 원문에 대조한다. 명시된 주된 과업과 저장된 보조 활동이 충돌하면 주된 과업을 우선한다. 이전의 포괄적 분류가 인용과 맞지 않고 그 인용이 한 세부 유형만 뒷받침할 때는 해당 유형을 사용한다. 유효한 저장값이 없으면 원문 지원 구역을 확인하고 대표 근거가 없으면 확인 필요로 남긴다. 표시 정책이 바뀌면 기존 상세 화면도 백그라운드에서 순차 갱신한다.
+
+신규 분석의 `comparison_summary.notice_kind`는 공고 성격을 먼저 선택하는 중간 필드다. 검증 결과는 기존 `businessTypeReview`의 `noticeKind`와 사유로 전달한다. 같은 이름의 첨부가 여러 개면 인용이 유일하게 일치해야 한다. 첫 근거는 대표 활동을 직접 뒷받침해야 한다. 최초 분석에서 분류 검증에 실패하고 현재 과업 후보가 있을 때는 다른 분석 결과를 유지한 채 분류만 한 번 재요청할 수 있다. 모델은 현재 원문 후보(최대 32개, 본문 합계 최대 1만 자)에서 번호를 고르고 코드는 선택된 인용을 재검증한다. 재요청은 전체 분석 시간 안에서 최대 15초로 제한한다. 기존 상세 표시 갱신은 분류 모델을 다시 호출하지 않는다.
 
 신규 신청 자격 분석은 한 번의 호출 안에서 먼저 사업 목록을 작성한다. 백엔드는 자격 인용 후보와 별개로 같은 문서의 제목과 표를 `program_context`로 보내고, Python은 선택한 출처와 연결된 줄만 전체 입력 한도 안에서 `outlines`로 제공한다. 긴 설명 셀은 생략하고 구역과 열 순서를 유지한다. 모델은 `programs`에 원문명·출처 ID·상위 ID를 기록하고 각 조건에 목록 순번에 해당하는 P번호, 여러 P번호, 공통 또는 null을 반환한다. 제목과 표는 사업명 검증에만 쓰며 자격 자체에는 별도 원문 인용이 필요하다.
 

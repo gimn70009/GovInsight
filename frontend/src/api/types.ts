@@ -316,9 +316,14 @@ export interface ParticipationGuide {
 
 export type BusinessTypeCode = 'RND' | 'DEMONSTRATION' | 'COMMERCIALIZATION' | 'ADOPTION'
   | 'CERTIFICATION' | 'MARKET' | 'FINANCE' | 'WORKFORCE' | 'ADVISORY' | 'SPACE'
+  | 'EXPORT' | 'INVESTMENT' | 'EDUCATION' | 'SURVEY' | 'IP' | 'STARTUP' | 'TRANSFER' | 'SAFETY'
+  | 'COST_RELIEF' | 'QUALIFICATION' | 'WORK_EXPERIENCE' | 'DATA' | 'INTERNATIONAL' | 'NETWORKING' | 'COMPREHENSIVE'
+
+export type NoticeNatureCode = 'RESULT' | 'REGULATION' | 'AWARD' | 'DESIGNATION_RECRUITMENT' | 'GENERAL' | 'CONTEST'
+  | 'DEMAND_SURVEY' | 'ADMINISTRATIVE' | 'BRIEFING' | 'SUPPORT' | 'OPERATOR' | 'PROCUREMENT'
 
 export interface BusinessTypeSummary {
-  noticeNature?: { code: 'RESULT' | 'REGULATION' | 'AWARD' | 'DESIGNATION_RECRUITMENT' | 'GENERAL' | 'CONTEST'; label: string } | null
+  noticeNature?: { code: NoticeNatureCode; label: string } | null
   status: 'CLASSIFIED' | 'REVIEW_REQUIRED' | 'NOT_APPLICABLE'
   code: BusinessTypeCode | null
   label: string | null

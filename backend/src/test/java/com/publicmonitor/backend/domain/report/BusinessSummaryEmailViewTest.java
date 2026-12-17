@@ -22,7 +22,7 @@ class BusinessSummaryEmailViewTest {
     @Test
     void 웹_상세의_같은_필드에서_여섯_항목과_기관_역할을_읽는다() {
         var view = BusinessSummaryEmailView.from(BusinessSummaryEmailFixtures.jumpUp());
-        assertThat(view.type()).isEqualTo("조사·컨설팅·전문지원");
+        assertThat(view.type()).isEqualTo("컨설팅·전문지원");
         assertThat(view.sourceOrganization()).isEqualTo("중소벤처기업부");
         assertThat(view.organizations()).extracting(BusinessSummaryEmailView.Organization::name)
                 .containsExactly("중소벤처기업진흥공단", "이노비즈협회");

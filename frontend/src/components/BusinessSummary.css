@@ -182,9 +182,30 @@
   .business-summary__submission-notes h4 { font-size: 15px; }
 }
 
-.business-summary__type-label { color: #263f5d; font-size: 15px; font-weight: 650; }
+.business-summary__type-row th { vertical-align: middle; }
+.business-summary__facts .business-summary__type-cell {
+  padding-block: 7px;
+  vertical-align: middle;
+  background: linear-gradient(100deg, #fff 50%, #f1f7ff 115%);
+}
+.business-summary__type-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 56px;
+}
+.business-summary__type-label { color: #132f51; font-size: 17px; font-weight: 700; letter-spacing: -.04em; line-height: 1.5; }
+.business-summary__type-art { display: flex; justify-content: flex-end; width: min(148px, 35%); min-width: 42px; overflow: hidden; color: #427ee2; }
+.business-summary__type-art svg { display: block; flex: none; width: 100%; max-height: 50px; }
 .business-summary__type-status { color: #61748b; font-size: 13px; font-weight: 500; }
 @media (max-width: 600px) {
+  .business-summary__type-content { gap: 6px; min-height: 50px; }
+  .business-summary__type-label { font-size: 15px; }
+  .business-summary__type-art { width: min(105px, 32%); }
+}
+@media (max-width: 400px) {
+  .business-summary__type-art svg { width: 150%; }
   .business-summary__type-label { font-size: 14px; }
 }
 

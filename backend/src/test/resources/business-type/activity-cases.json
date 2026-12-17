@@ -1,0 +1,180 @@
+[
+  {
+    "id": "role-presurvey",
+    "title": "대학 재정지원 가신청 수요조사",
+    "body": "사업 참여 희망 분야 수요를 위한 사전 가신청 공고임. 본 신청은 별도 사업 공고 확인.\n□ 지원내용: 인재양성 교육을 지원합니다.",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "NOT_APPLICABLE",
+    "expectedCode": null,
+    "expectedNature": "DEMAND_SURVEY",
+    "expectedAiReason": "NOTICE_DEMAND_SURVEY"
+  },
+  {
+    "id": "role-mixed-survey",
+    "title": "지원사업 가신청 수요조사 및 참여기업 모집",
+    "body": "본 수요조사는 희망분야 수요를 위한 사전 가신청 공고입니다. 참여기업을 모집합니다.\n□ 지원내용: 교육훈련을 제공합니다.",
+    "candidateType": "EDUCATION",
+    "quote": "본 수요조사는 희망분야 수요를 위한 사전 가신청 공고입니다. 참여기업을 모집합니다.\n□ 지원내용: 교육훈련을 제공합니다.",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "EDUCATION",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-contest",
+    "title": "미래 연구 Challenge 2030 대회 공고",
+    "body": "대회를 다음과 같이 공고하오니 참여 바랍니다.",
+    "attachmentText": "우수팀 시상 내역 및 상금(총액)",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "NOT_APPLICABLE",
+    "expectedCode": null,
+    "expectedNature": "CONTEST",
+    "expectedAiReason": "NOTICE_CONTEST"
+  },
+  {
+    "id": "role-update",
+    "title": "사업 결산서 작성지침 개정ㆍ배포",
+    "body": "작성지침을 붙임과 같이 개정·배포하오니 참고 바랍니다.",
+    "attachmentText": "□ 사업 내용\n연구개발단계 기술성숙도",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "NOT_APPLICABLE",
+    "expectedCode": null,
+    "expectedNature": "REGULATION",
+    "expectedAiReason": "NOTICE_REGULATION"
+  },
+  {
+    "id": "role-briefing",
+    "title": "사업 설명회 개최 안내",
+    "body": "참석 신청기간을 안내합니다. 사업 설명회 참석자를 모집합니다.",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "NOT_APPLICABLE",
+    "expectedCode": null,
+    "expectedNature": "BRIEFING",
+    "expectedAiReason": "NOTICE_BRIEFING"
+  },
+  {
+    "id": "role-disposition",
+    "title": "사업계획 변경 승인 공고",
+    "body": "신청 사업계획을 승인하였기에 고시합니다.",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "NOT_APPLICABLE",
+    "expectedCode": null,
+    "expectedNature": "ADMINISTRATIVE",
+    "expectedAiReason": "NOTICE_ADMINISTRATIVE"
+  },
+  {
+    "id": "role-cost",
+    "title": "경영안정 바우처",
+    "body": "1. 시행 목적\n□ 고정비용에 사용이 가능한 바우처를 지원하여 경영부담을 완화",
+    "candidateType": "COST_RELIEF",
+    "quote": "1. 시행 목적\n□ 고정비용에 사용이 가능한 바우처를 지원하여 경영부담을 완화",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "COST_RELIEF",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-skills",
+    "title": "기량검증 계획 공고",
+    "body": "1. 검증 개요\n○ 기량검증을 통과한 신청자의 체류자격 변경 지원",
+    "candidateType": "QUALIFICATION",
+    "quote": "1. 검증 개요\n○ 기량검증을 통과한 신청자의 체류자격 변경 지원",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "QUALIFICATION",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-work",
+    "title": "실무 프로그램 운영기관 모집",
+    "body": "□ 사업 개요\n청년이 현장에서 직접 과업을 수행하면서 직무 역량을 강화하도록 지원",
+    "candidateType": "WORK_EXPERIENCE",
+    "quote": "□ 사업 개요\n청년이 현장에서 직접 과업을 수행하면서 직무 역량을 강화하도록 지원",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "WORK_EXPERIENCE",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-data",
+    "title": "데이터 공급기관 모집",
+    "body": "□ 사업목적: 학습 데이터를 확보·가공·구축하고 환경 조성",
+    "candidateType": "DATA",
+    "quote": "□ 사업목적: 학습 데이터를 확보·가공·구축하고 환경 조성",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "DATA",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-intl",
+    "title": "국제협력 사업 모집",
+    "body": "□ 사업목적: 해외기관과 교류 프로그램을 운영합니다.",
+    "candidateType": "INTERNATIONAL",
+    "quote": "□ 사업목적: 해외기관과 교류 프로그램을 운영합니다.",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "INTERNATIONAL",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-network",
+    "title": "네트워킹 사업 모집",
+    "body": "□ 지원내용: 기업 교류회 개최를 지원합니다.",
+    "candidateType": "NETWORKING",
+    "quote": "□ 지원내용: 기업 교류회 개최를 지원합니다.",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "NETWORKING",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-multi",
+    "title": "기업 통합지원 참여기업 모집",
+    "body": "□ 지원내용: 시제품 제작 및 직무교육을 통합 지원합니다.",
+    "candidateType": "COMPREHENSIVE",
+    "quote": "□ 지원내용: 시제품 제작 및 직무교육을 통합 지원합니다.",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "COMPREHENSIVE",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-exports",
+    "title": "수출지원사업 통합공고",
+    "body": "□ 지원내용: 수출상담회, 해외 마케팅, 전시회 참가를 지원합니다.",
+    "candidateType": "EXPORT",
+    "quote": "□ 지원내용: 수출상담회, 해외 마케팅, 전시회 참가를 지원합니다.",
+    "expectedStatus": "CLASSIFIED",
+    "expectedCode": "EXPORT",
+    "expectedNature": null,
+    "expectedAiReason": "VALIDATED"
+  },
+  {
+    "id": "role-title-only",
+    "title": "기량검증 계획 공고",
+    "body": "일정은 추후 공지합니다.",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "REVIEW_REQUIRED",
+    "expectedCode": null,
+    "expectedNature": null,
+    "expectedAiReason": "MODEL_UNCLASSIFIED"
+  },
+  {
+    "id": "role-voucher-unknown",
+    "title": "바우처 공고",
+    "body": "□ 지원내용: 선정 기업에 바우처를 지원합니다.",
+    "candidateType": null,
+    "quote": "",
+    "expectedStatus": "REVIEW_REQUIRED",
+    "expectedCode": null,
+    "expectedNature": null,
+    "expectedAiReason": "MODEL_UNCLASSIFIED"
+  }
+]
