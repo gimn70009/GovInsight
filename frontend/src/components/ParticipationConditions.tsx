@@ -37,7 +37,7 @@ function RuleEvidence({ item, detail }: { item: Pick<ParticipationRule, 'sources
   const selectedIndex = selected < 0 ? defaultIndex : selected
   const source = options[selectedIndex]
   if (!source) return null
-  return <EvidenceFile detail={detail} participation source={source}>
+  return <EvidenceFile detail={detail} source={source}>
     {options.length > 1 && <div className="participation-guide__source-selector">
       <label htmlFor={id}>원문 선택</label>
       <select id={id} value={selectedIndex} title={sourceName(source)}

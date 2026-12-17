@@ -98,7 +98,7 @@ HWP·HWPX·PDF에는 제한된 VLM OCR 경로가 있다. HWP·HWPX는 로컬 렌
 
 `document_detail_snapshots`는 문서 버전과 1:1이며 표시 JSON, 정책 버전, revision과 작업 토큰을 저장한다. 수집·분석·생성 결과가 바뀌면 갱신을 예약한다. 작업자는 누락 버전을 보충하고 최대 2개를 동시에 처리한다. 임대 만료 작업을 회수하고 갱신 시도를 최대 3회로 제한하며, revision과 토큰 검사로 오래된 작업의 덮어쓰기를 막는다. 갱신 중에는 이전 표시 결과를 보존한다.
 
-표시 정책 `document-detail-view-v5-submission`와 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
+표시 정책 `document-detail-view-v6-evidence`와 신청 자격 추출 정책은 서로 다른 책임이다. 화면 응답이 저장됐다는 사실은 개별 AI 결과의 완전성을 의미하지 않는다. 구현은 [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)와 [갱신 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)를 따른다. 기존 DB의 해당 테이블 추가 SQL은 [document-detail-snapshots.sql](../backend/schema/document-detail-snapshots.sql)에 있다.
 
 ## AI 에이전트의 역할과 실행 경계
 
@@ -234,7 +234,7 @@ Python은 출처에 실제로 있는 이름, 상위 관계, 같은 문서의 인
 
 펼친 안내에서는 왼쪽에 제출 조건을 번호 목록으로, 오른쪽에 원문 근거를 표시한다. 폭이 좁으면 같은 순서로 위아래에 배치한다. 표시할 조건이 없어도 제출 조건 칸을 유지하고 문서 아이콘과 짧은 안내를 표시한다. 모든 조건이 제출 유의사항과 중복되어 생략된 경우에는 유의사항을 확인하도록 안내한다. 저장된 표시용 서류명에서 끝의 제출 부수·매수가 생략된 경우, 수량이 남아 있는 전체 제목을 사용해 `중 1부`·`각 2부` 같은 범위를 보존한다.
 
-원문 근거는 신청 자격과 같은 배치로 첨부파일 아이콘 오른쪽에 쪽수와 파일명을 차례로 표시한다. 두 카드 모두 쪽수가 없으면 파일명 위에 작은 주황색 안내 아이콘과 ‘쪽수를 찾지 못했어요’를 표시한다. 공고 번호와 표·행 설명은 생략한다. 연결할 파일을 확인했고 유효한 HTTP(S) 주소가 있을 때만 ‘첨부파일 바로가기’로 해당 파일을 연다. 공고 본문이 출처이거나 링크를 확정할 수 없으면 원문 발췌를 표시한다.
+원문 근거는 신청 자격과 같은 배치로 첨부파일 아이콘 오른쪽에 쪽수와 파일명을 차례로 표시한다. 두 카드 모두 쪽수가 없으면 파일명 위에 작은 주황색 안내 아이콘과 ‘쪽수를 찾지 못했어요’를 표시한다. 공고 번호와 표·행 설명은 생략한다. 연결할 파일을 확인했고 유효한 HTTP(S) 주소가 있을 때만 ‘첨부파일 바로가기’로 해당 파일을 연다. 제출서류와 신청 자격 모두 원문 발췌를 표시하지 않는다. 같은 이름의 첨부가 여러 개면 인용문 전체가 정확히 한 파일에 포함되는 경우에만 그 다운로드 주소를 연결한다. 파일을 특정하지 못하면 링크 확인 안내만 표시하고, 공고 본문에는 첨부 버튼을 두지 않는다. 변환본의 굵은 한글·괄호가 중복 판독되면 세 쌍 이상 연속된 부분을 대조용으로만 정리한다. 제출서류 인용문 전체가 한 쪽에만 일치할 때 그 쪽을 표시하고 원문과 숫자는 유지한다.
 
 신청 자격과 제출서류 모두 확장자를 제외한 이름이 같은 PDF가 하나이고 한글·DOCX·XLSX 원본과 PDF의 전체 추출문이 일치하면 PDF를 우선 연결한다. 공백과 줄바꿈, 추출기가 추가한 표 표시는 비교에서 제외한다. 한글 문서는 앞에 덧붙인 일부 쪽의 판독문을 제외한 전체 본문을 쓴다. 추출 실패, 누락 표시, 본문 불일치, 인용문 미확인 시에는 원래 첨부를 유지한다.
 

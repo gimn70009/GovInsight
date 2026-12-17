@@ -73,7 +73,6 @@
 .business-summary__evidence-location strong { color: #1d5fd8; }
 .business-summary__evidence-file a { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: auto; min-height: 45px; padding: 8px; border: 1px solid #b8d2ff; border-radius: 10px; background: #fff; color: #195edb; font-size: 15px; font-weight: 650; text-decoration: none; }
 .business-summary__evidence-file a:hover { background: #edf4ff; border-color: #85b1fc; }
-.business-summary__evidence-file blockquote { margin: 0; padding-left: 12px; border-left: 2px solid #cedef4; white-space: pre-line; }
 .business-summary__documents .business-summary__document-evidence-row td { padding-top: 0; }
 .business-summary__document-source, .business-summary__organization-source { margin-top: 9px; padding: 12px 14px; background: #f6f8fb; border-radius: 8px; color: #56677c; }
 .business-summary__organization-source { border: 1px solid #cbdff9; border-radius: 10px; background: #f5f9ff; color: #3c526b; }

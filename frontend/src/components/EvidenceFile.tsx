@@ -14,10 +14,9 @@ export function EmptyDocumentIcon() {
   </svg>
 }
 
-export function EvidenceFile({ source: original, detail, participation = false, children }: {
+export function EvidenceFile({ source: original, detail, children }: {
   source: ProposalPreparationItem['source']
   detail: DocumentDetail
-  participation?: boolean
   children?: ReactNode
 }) {
   if (!original) return null
@@ -51,7 +50,6 @@ export function EvidenceFile({ source: original, detail, participation = false, 
     {file && <a href={file.downloadUrl} target="_blank" rel="noreferrer">
       첨부파일 바로가기<ExternalLink size={15} aria-hidden="true" />
     </a>}
-    {!file && !participation && <blockquote>{source.excerpt}</blockquote>}
-    {!file && participation && source.origin === 'ATTACHMENT' && <small>첨부파일 링크를 확인할 수 없어요.</small>}
+    {!file && source.origin === 'ATTACHMENT' && <small>첨부파일 링크를 확인할 수 없어요.</small>}
   </div>
 }

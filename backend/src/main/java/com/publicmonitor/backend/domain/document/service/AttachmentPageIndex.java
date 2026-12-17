@@ -20,6 +20,7 @@ final class AttachmentPageIndex {
     private static final Pattern MARKER = Pattern.compile("(?m)^\\[PDF ([1-9]\\d{0,3})페이지 시각 판독]\\R");
     private static final Pattern TABLE_MARKER = Pattern.compile("(?m)^\\h*\\[/?표]\\h*$");
     private static final Pattern LAYOUT = Pattern.compile("[\\s\\p{Z}⏎\\u200B]+");
+    private static final Pattern OVERPRINT = Pattern.compile("(?:([가-힣()])\\1){3,}+");
     private static final Pattern EDITABLE = Pattern.compile("(?i)^(.+)\\.(?:hwpx?|docx|xlsx)$");
     private static final Pattern SPACING = Pattern.compile("[\\s\\p{Z}·ㆍ‧•⏎\\u200B]+");
     private static final Pattern NUMBERED = Pattern.compile("\\d+\\h*(?:쪽|페이지)|(?:page|p\\.)\\h*\\d+", Pattern.CASE_INSENSITIVE);
@@ -29,7 +30,17 @@ final class AttachmentPageIndex {
     private final Map<DocumentAttachment, String> texts = new HashMap<>();
 
     private record Stored(Boolean converted, List<List<String>> pages) {}
-    private record Page(String label, String text) {}
+    private record Page(String label, String text, String withoutOverprint) {
+        static Page converted(int number, String text) {
+            String singleText = OVERPRINT.matcher(text).replaceAll(match -> {
+                String pairs = match.group();
+                var single = new StringBuilder(pairs.length() / 2);
+                for (int i = 0; i < pairs.length(); i += 2) single.append(pairs.charAt(i));
+                return single.toString();
+            });
+            return new Page("변환본 " + number + "쪽", text, singleText.equals(text) ? "" : singleText);
+        }
+    }
 
     AttachmentPageIndex(List<DocumentAttachment> attachments) {
         for (var file : attachments) {
@@ -44,20 +55,22 @@ final class AttachmentPageIndex {
     SubmissionDocument locate(SubmissionDocument item) {
         var source = item.source();
         if (source == null) return item;
-        var candidates = files.get(source.attachmentName());
-        if (candidates == null || candidates.size() != 1) return item;
-        var located = reference(source, item.title(), List.of(), candidates.getFirst());
+        var located = resolveFile(source, item.title(), List.of());
         if (located == item.source()) return item;
         return new SubmissionDocument(item.title(), item.detail(), item.requirementLevel(), item.stage(), item.appliesTo(),
                 located, item.documentNames(), item.conditions(), item.formats());
     }
 
     RequirementSource locateParticipation(RequirementSource source, List<String> quotes) {
+        return resolveFile(source, null, quotes);
+    }
+
+    private RequirementSource resolveFile(RequirementSource source, String title, List<String> quotes) {
         if (!"ATTACHMENT".equals(source.origin()) || source.attachmentName() == null
                 || source.excerpt() == null || source.excerpt().isBlank()) return source;
         var candidates = files.get(source.attachmentName());
         if (candidates == null) return source;
-        if (candidates.size() == 1) return reference(source, null, quotes, candidates.getFirst());
+        if (candidates.size() == 1) return reference(source, title, quotes, candidates.getFirst());
         // Identical display names can refer to different downloads. Keep the exact
         // source section intact, including the distinctions lost in normalized text.
         var matches = candidates.stream().filter(file -> file.getExtractedText() != null
@@ -66,7 +79,7 @@ final class AttachmentPageIndex {
         var file = matches.getFirst();
         var linked = new RequirementSource(source.origin(), source.attachmentName(), source.sectionTitle(),
                 source.location(), source.excerpt(), file.getDownloadUrl());
-        return reference(linked, null, quotes, file);
+        return reference(linked, title, quotes, file);
     }
 
     private RequirementSource reference(RequirementSource source, String title, List<String> quotes, DocumentAttachment file) {
@@ -126,6 +139,11 @@ final class AttachmentPageIndex {
         String quote = normalize(source.excerpt());
         if (quote.isEmpty()) return source;
         var matches = matches(pages, quote);
+        // Converted HWP boldface can render consecutive glyphs twice. Match only the
+        // entire original citation, never a shortened title or a modified number.
+        if (matches.isEmpty() && documentTitle != null && quote.length() >= 8) {
+            matches = pages.stream().filter(page -> page.withoutOverprint().contains(quote)).limit(2).toList();
+        }
         // Table column order and line breaks may differ after rendering. A distinctive title
         // is a fallback only when present in the actual quote, never a tie-breaker.
         if (matches.isEmpty() && file.getPageTextsJson() != null && documentTitle != null) {
@@ -169,9 +187,10 @@ final class AttachmentPageIndex {
             var result = new ArrayList<Page>();
             for (var variants : data.pages()) {
                 if (variants == null || variants.isEmpty() || variants.size() > 2 || variants.contains(null)) return List.of();
-                String label = (data.converted() ? "변환본 " : "") + (result.size() + 1) + "쪽";
+                int number = result.size() + 1;
                 // Native text and OCR from the same page count once. Never match across variants.
-                result.add(new Page(label, normalize(String.join("\u0000", variants))));
+                String text = normalize(String.join("\u0000", variants));
+                result.add(data.converted() ? Page.converted(number, text) : new Page(number + "쪽", text, ""));
             }
             return result;
         } catch (JacksonException ignored) {
@@ -191,7 +210,7 @@ final class AttachmentPageIndex {
             String number = markers.group(1);
             int start = markers.end();
             next = markers.find();
-            pages.add(new Page("변환본 " + number + "쪽", normalize(text.substring(start, next ? markers.start() : end))));
+            pages.add(Page.converted(Integer.parseInt(number), normalize(text.substring(start, next ? markers.start() : end))));
         } while (next);
         return pages;
     }

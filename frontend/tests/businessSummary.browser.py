@@ -607,7 +607,9 @@ async def grouped_document_names(browser):
                     'el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1')
             await toggle.focus()
             await h.page.keyboard.press('Enter')
-            await expect(table.locator('blockquote')).to_have_text(quote)
+            await expect(table.locator('blockquote')).to_have_count(0)
+            await expect(table.locator('.business-summary__evidence-file')).not_to_contain_text(quote)
+            await expect(table.locator('.business-summary__evidence-file b')).to_have_text('공고 본문')
             await expect(table.locator('.business-summary__evidence-file > strong')).to_have_text('원문 근거')
             await expect(table.locator('.business-summary__evidence-file a')).to_have_count(0)
             await table.screenshot(path=str(OUT / f'grouped-documents-{width}.png'))
@@ -699,6 +701,32 @@ async def submission_pdf(browser):
         await h.close()
 
 
+async def same_name_submission_links(browser):
+    h = await refresh.Harness(browser).start()
+    try:
+        data = ready()
+        name = '대회 공고.hwpx'
+        url = 'https://example.org/file?fileOrd='
+        data['attachments'] = [dict(fileName=name, fileExtension='hwpx', fileSize=512,
+                                    parseStatus='COMPLETED', downloadUrl=url + i) for i in ('2', '1')]
+        source = dict(origin='ATTACHMENT', attachmentName=name, excerpt='ㅇ (사전심사 제출물) 연구계획서')
+        data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[
+            dict(title='연구계획서', source=dict(source, attachmentUrl=url + '1', location='변환본 3쪽')),
+            dict(title='제안서', source=dict(source, excerpt='ㅇ (사전심사 제출물) 제안서'))])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        table = h.page.get_by_role('table', name='제출서류 안내')
+        for title in ('연구계획서', '제안서'):
+            await table.get_by_role('button', name=title + ' 원문 근거').click()
+        await expect(table.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', url + '1')
+        await expect(table.locator('.business-summary__evidence-location strong')).to_have_text('3쪽')
+        await expect(table.get_by_text('첨부파일 링크를 확인할 수 없어요.')).to_have_count(1)
+        await expect(table.locator('blockquote')).to_have_count(0)
+        await expect(table).not_to_contain_text('사전심사 제출물')
+    finally:
+        await h.close()
+
+
 async def evidence_file_colors(browser):
     colors = {
         'hwp': '#286bea', 'hwpx': '#286bea', 'pdf': '#cc3346',
@@ -736,6 +764,7 @@ async def main():
         try:
             await submission_source_card(browser)
             await submission_pdf(browser)
+            await same_name_submission_links(browser)
             await evidence_file_colors(browser)
             await resolved_category_table(browser)
             await resolved_category_table(browser, Path("backend/build/submission-actual/fixture-guide.json"))

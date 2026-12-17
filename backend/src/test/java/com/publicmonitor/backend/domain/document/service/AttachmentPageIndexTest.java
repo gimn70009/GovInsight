@@ -79,6 +79,43 @@ class AttachmentPageIndexTest {
     }
 
     @Test
+    void submissionUsesItsExactFileEvenWhenSeveralDownloadsShareTheName() {
+        String quote = "ㅇ (사전심사 제출물) 연구계획서";
+        var other = attachment("대회 공고.hwpx", """
+                {"converted":true,"pages":[["연구계획서"]]}
+                """);
+        var original = DocumentAttachment.create(null, "대회 공고.hwpx", "https://example.org/file?fileOrd=1",
+                "hwpx", null, 10L, "original", SECTION + "\n" + quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("""
+                        {"converted":true,"pages":[["표지"],["ㅇ ((사사전전심심사사제제출출물물))연연구구계계획획서서"]]}
+                        """);
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(other, original), null);
+        assertThat(guide.documents()).singleElement().satisfies(item -> {
+            assertThat(item.source().attachmentUrl()).isEqualTo(original.getDownloadUrl());
+            assertThat(item.source().location()).isEqualTo("변환본 2쪽");
+            assertThat(item.source().excerpt()).isEqualTo(quote);
+        });
+        var shared = new RequirementSource("ATTACHMENT", "대회 공고.hwpx", null, null, SECTION);
+        var ambiguous = new SubmissionDocument("신청서", "", "MANDATORY", null, null, shared);
+        assertThat(new AttachmentPageIndex(List.of(original, other)).locate(ambiguous)).isSameAs(ambiguous);
+    }
+
+    @Test
+    void repeatedGlyphLookupKeepsNumbersAndRejectsAmbiguousPages() {
+        String quote = "연구계획서 1부(원본)";
+        var source = new RequirementSource("ATTACHMENT", "공고.hwpx", null, null, quote);
+        var doc = new SubmissionDocument("연구계획서", "", "MANDATORY", null, null, source);
+        var file = attachment("공고.hwpx", """
+                {"converted":true,"pages":[["연연구구계계획획서서11부(원본)"],["연연구구계계획획서서1부(원본)"]]}
+                """);
+        assertThat(new AttachmentPageIndex(List.of(file)).locate(doc).source().location()).isEqualTo("변환본 2쪽");
+        var repeated = attachment("공고.hwpx", """
+                {"converted":true,"pages":[["연연구구계계획획서서1부(원본)"],["연연구구계계획획서서1부(원본)"]]}
+                """);
+        assertThat(new AttachmentPageIndex(List.of(repeated)).locate(doc).source().location()).isNull();
+    }
+
+    @Test
     void prefersAnEquivalentPdfAndLooksUpThePageInThatFileOnly() {
         var editable = export("공고.hwpx", "[PDF 4페이지 시각 판독]\n추가 판독\n[문서 전체 텍스트 추출]\n" + SECTION);
         var pdf = export("공고.PDF", SECTION.replace(" ", "")).recordPageTexts("""
