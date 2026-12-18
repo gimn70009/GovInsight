@@ -41,6 +41,7 @@ class DocumentDetailSnapshotIntegrationTest {
     @Autowired EntityManager em;
     @Autowired DocumentDetailSnapshotRepository snapshots;
     @Autowired DocumentVersionRepository versions;
+    @Autowired com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository analyses;
     @Autowired DocumentAttachmentRepository attachments;
     @Autowired ObjectMapper mapper;
     @Autowired ApplicationEventPublisher events;
@@ -61,6 +62,29 @@ class DocumentDetailSnapshotIntegrationTest {
                 new SubmissionGuide(List.of(), List.of(), "READY"),
                 new ParticipationGuide(List.of(), List.of(), List.of(), List.of(), "PARTIAL"), null);
     }
+    @Test void recoverOnlyUnresolvedBusinessTypeWithoutRegeneratingOtherFields() {
+        Long id = version();
+        var version = versions.findById(id).orElseThrow();
+        ReflectionTestUtils.setField(version, "contentText", "지원 규모\n구분 R&D\n지원규모 총 8억원");
+        var store = store();
+        store.enqueueMissing(id);
+        var previous = ready("진흥원");
+        var pending = new BusinessTypeSummary("REVIEW_REQUIRED", null, null, null, "확인 필요", List.of(), List.of());
+        assertThat(store.complete(store.claim(id), new DocumentDetailPayload(previous.responsibleOrganizations(),
+                previous.submissionGuide(), previous.participationGuide(), pending))).isTrue();
+        em.flush(); em.clear();
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).contains(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var current = reader().read(id);
+        assertThat(current.businessType().code()).isEqualTo("RND");
+        assertThat(current.submissionGuide()).isEqualTo(previous.submissionGuide());
+        assertThat(current.participationGuide()).isEqualTo(previous.participationGuide());
+        assertThat(current.responsibleOrganizations()).isEqualTo(previous.responsibleOrganizations());
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
+    }
+
     @Test void missingSnapshotReadsNeverEnqueueOrWrite() {
         Long id = version();
         assertThat(reader().read(id).participationGuide().rewriteStatus()).isEqualTo("PENDING");
@@ -103,9 +127,9 @@ class DocumentDetailSnapshotIntegrationTest {
         store.enqueueMissing(id);
         store.complete(store.claim(id), new DocumentDetailPayload(other.responsibleOrganizations(), other.submissionGuide(), guide, null));
         em.flush(); em.clear();
-        assertThat(snapshots.findPageCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).contains(id);
-        assertThat(snapshots.findPageCandidates(id, PageRequest.of(0, 2))).doesNotContain(id);
-        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).contains(id);
+        assertThat(snapshots.findSupplementCandidates(id, PageRequest.of(0, 2))).doesNotContain(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
         task.supplement(id);
         em.flush(); em.clear();
         var result = reader().read(id);
@@ -124,7 +148,7 @@ class DocumentDetailSnapshotIntegrationTest {
         assertThat(snapshots.findDue(now(), DocumentDetailSnapshotStore.POLICY, PageRequest.of(0, 10))).isEmpty();
         snapshots.invalidate(id, now());
         em.flush(); em.clear();
-        assertThat(snapshots.findPageCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
     }
     @Test void existingSubmissionGetsPdfLinkWithoutCopyingTheHwpPage() {
         Long id = version();
@@ -140,8 +164,8 @@ class DocumentDetailSnapshotIntegrationTest {
         store.enqueueMissing(id);
         store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
         em.flush(); em.clear();
-        assertThat(snapshots.findPageCandidates(Long.MAX_VALUE, PageRequest.of(0, 10))).contains(id);
-        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 10))).contains(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
         task.supplement(id);
         em.flush(); em.clear();
         var displayed = reader().read(id).submissionGuide().documents().getFirst().source();
@@ -161,7 +185,7 @@ class DocumentDetailSnapshotIntegrationTest {
         store.enqueueMissing(id);
         store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
         em.flush(); em.clear();
-        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
         task.supplement(id);
         em.flush(); em.clear();
         var result = reader().read(id);
@@ -185,7 +209,7 @@ class DocumentDetailSnapshotIntegrationTest {
         store.enqueueMissing(id);
         store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
         em.flush(); em.clear();
-        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
         task.supplement(id);
         em.flush(); em.clear();
         var result = reader().read(id);
@@ -209,7 +233,7 @@ class DocumentDetailSnapshotIntegrationTest {
         store.enqueueMissing(id);
         store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
         em.flush(); em.clear();
-        var task = new DocumentDetailPageBackfill(snapshots, attachments, mapper);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
         task.supplement(id);
         em.flush(); em.clear();
         var result = reader().read(id);

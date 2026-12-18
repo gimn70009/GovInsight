@@ -71,7 +71,7 @@ def test_final_result_keeps_validation_diagnostics_when_type_is_rejected():
     }))).draft.comparison_summary.model_dump(mode="json", by_alias=True)
     assert result["businessType"] is None
     assert result["businessTypeReview"] == {
-        "validatorVersion": "business-type-v9-notice-first", "candidateType": "ADOPTION",
+        "validatorVersion": "business-type-v10-primary-evidence", "candidateType": "ADOPTION",
         "reason": "NOTICE_RESULT", "sourceIndex": None, "noticeKind": "RESULT",
     }
     runner._analysis_model.ainvoke.assert_awaited_once()

@@ -4,12 +4,16 @@ import logging
 import re
 from dataclasses import dataclass
 
-from app.domains.analysis.schemas.business_type import BusinessTypeAssessment, BusinessTypeReview
+from app.domains.analysis.schemas.business_type import (
+    BusinessTypeAssessment,
+    BusinessTypeEvidence,
+    BusinessTypeReview,
+)
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 
 logger = logging.getLogger(__name__)
 
-VALIDATOR_VERSION = "business-type-v9-notice-first"
+VALIDATOR_VERSION = "business-type-v10-primary-evidence"
 
 BUSINESS_TYPE_INSTRUCTIONS = """
 comparison_summary.notice_kind에 먼저 이번 공고가 요청하는 행동을 기준으로 성격 하나를 선택합니다.
@@ -103,6 +107,8 @@ DATA=데이터·정보지원, INTERNATIONAL=국제협력·교류, NETWORKING=행
 - explanation은 '어떤 일을 지원하는 사업인지' 쉬운 말로 1~2문장 설명합니다.
   코드·유형명·일반적인 사전 정의만 반복하거나 장문의 원문을 복사하지 않습니다.
 - sources에는 그 설명을 뒷받침하는 현재 원문 발췌 1~4개를 그대로 넣습니다.
+  첫 인용만으로 대표 활동을 확인할 수 있어야 합니다. 표라면 구분과 지원 규모를 함께 인용하고,
+  목차·예시·서식은 제외합니다. 부가 근거가 불확실하면 첫 인용만 넣습니다.
   본문은 origin=NOTICE_BODY, attachment_name=null로 씁니다.
   첨부는 origin=ATTACHMENT와 정확한 파일명을 씁니다.
   서로 떨어진 문장을 하나의 발췌로 합치거나 요약·말바꾸기하지 않습니다.
@@ -152,20 +158,26 @@ def _without_later_designation_support(text: str) -> str:
 
 def _without_reference_sections(text: str) -> str:
     text = _without_later_designation_support(text)
-    contents = re.search(r"(?m)^[ \t【\[(]*목[ \t]*차[ \t】\])]*$", text)
+    contents = re.search(
+        r"(?m)^[ \t【\[(]*목[ \t]*차[ \t】\])]*\r?$|[<〈《][ \t]*목[ \t]*차[ \t]*[>〉》]", text,
+    )
     if contents:
-        body = re.search(
-            r"(?m)^[ \t]*(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[. \t]+|[1-9]\d?(?:\.[ \t]*|[ \t]+))"
-            r"(?:사업|과업|연구|지원)[ \t]*(?:개요|목적|내용|범위|목표|안내)[ \t]*$",
-            text[contents.end():],
-        )
-        if body and body.start() <= 10_000 and len(re.findall(
-            r"(?m)^.{1,120}\d+[ \t]*$", text[contents.end():contents.end() + body.start()],
-        )) >= 3:
-            text = (
-                text[:contents.start()] + "\n[참고 구간 제외]\n"
-                + text[contents.end() + body.start():]
-            )
+        outline = text[contents.end():contents.end() + 10_000]
+        first = None
+        for body in re.finditer(
+            r"(?<!\S)([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[1-9]\d?)(?:\.\s*|\s+)"
+            r"(사업|과업|연구|지원)[ \t]*(개요|목적|내용|범위|목표|안내)(?=\s|$)", outline,
+        ):
+            # Without printed page numbers, require the first chapter to repeat.
+            if body.groups() == first or (first is None and len(re.findall(
+                r"(?m)^.{1,120}\d+[ \t]*\r?$", outline[:body.start()],
+            )) >= 3):
+                text = (
+                    text[:contents.start()] + "\n[참고 구간 제외]\n"
+                    + text[contents.end() + body.start():]
+                )
+                break
+            first = first or body.groups()
     example = re.compile(
         r"(?m)^(?:[^\r\n]{0,80}[（(]예시[）)]"
         r"|[<〈《【\[][^\r\n]{0,80}예시[ \t]*[>〉》】\]])[ \t]*$",
@@ -194,6 +206,11 @@ def _notice_part(text: str) -> str:
             selected.append(member.group(0) + "\n" + _notice_part(text[member.end() : end]))
         return "\n".join(selected)
     text = _without_reference_sections(text)
+    text = re.sub(
+        r"(?m)^[^\r\n\t]{701,}\r?$",
+        lambda line: re.sub(r"(?<=\S) +(?=\[(?:붙임|별첨|별지|서식) *\d+\])", "\n", line[0]),
+        text,
+    )
     for marker in _FORM.finditer(text):
         line_end = text.find("\n", marker.start())
         line = text[marker.start() : line_end if line_end >= 0 else len(text)]
@@ -569,6 +586,37 @@ def _sources(document: AnalysisDocumentRequest) -> list[_Source]:
     return result
 
 
+def _quote_error(source: BusinessTypeEvidence, current: list[_Source]) -> str | None:
+    matches = [
+        item for item in current
+        if item.origin == source.origin and item.name == source.attachment_name
+    ]
+    excerpt = re.sub(r"\s+", "", source.excerpt)
+    if not matches:
+        return "SOURCE_NOT_FOUND"
+    if len(matches) > 1:
+        matches = [
+            item for item in matches if item.eligible
+            and excerpt in re.sub(r"\s+", "", item.text)
+        ]
+        if len(matches) != 1:
+            return "AMBIGUOUS_SOURCE"
+    item = matches[0]
+    if not item.eligible:
+        return "EXCLUDED_SOURCE"
+    if not item.raw.strip():
+        return "SOURCE_TEXT_UNAVAILABLE"
+    if len(excerpt) < 5:
+        return "QUOTE_TOO_SHORT"
+    if _UNSUPPORTED.search(source.excerpt):
+        return "UNSUPPORTED_EVIDENCE"
+    if excerpt not in re.sub(r"\s+", "", item.raw):
+        return "QUOTE_MISMATCH"
+    if excerpt not in re.sub(r"\s+", "", item.text):
+        return "EXCLUDED_SOURCE_SECTION"
+    return None
+
+
 def diagnose_business_type(
     assessment: BusinessTypeAssessment | None,
     document: AnalysisDocumentRequest,
@@ -584,41 +632,17 @@ def diagnose_business_type(
             else "NO_USABLE_SOURCE"
         )
         return BusinessTypeValidation(None, reason)
+    verified = []
+    dropped = None
     for index, source in enumerate(assessment.sources):
-        matches = [
-            item
-            for item in current
-            if item.origin == source.origin and item.name == source.attachment_name
-        ]
-        reason = None
-        excerpt = re.sub(r"\s+", "", source.excerpt)
-        if len(matches) > 1:
-            matches = [
-                item for item in matches if item.eligible
-                and excerpt in re.sub(r"\s+", "", item.text)
-            ]
-            if len(matches) != 1:
-                return BusinessTypeValidation(None, "AMBIGUOUS_SOURCE", index)
-        if not matches:
-            reason = "SOURCE_NOT_FOUND"
-        elif not matches[0].eligible:
-            reason = "EXCLUDED_SOURCE"
-        elif not matches[0].raw.strip():
-            reason = "SOURCE_TEXT_UNAVAILABLE"
-        elif len(excerpt) < 5:
-            reason = "QUOTE_TOO_SHORT"
-        elif _UNSUPPORTED.search(source.excerpt):
-            reason = "UNSUPPORTED_EVIDENCE"
-        elif excerpt not in re.sub(r"\s+", "", matches[0].text):
-            reason = (
-                "EXCLUDED_SOURCE_SECTION"
-                if excerpt in re.sub(r"\s+", "", matches[0].raw)
-                else "QUOTE_MISMATCH"
-            )
-        if not reason and excerpt not in re.sub(r"\s+", "", matches[0].raw):
-            reason = "QUOTE_MISMATCH"
+        reason = _quote_error(source, current)
         if reason:
-            return BusinessTypeValidation(None, reason, index)
+            if index == 0:
+                return BusinessTypeValidation(None, reason, index)
+            if dropped is None:
+                dropped = index
+        else:
+            verified.append(source)
     if nature:
         return BusinessTypeValidation(None, "NOTICE_" + nature, notice_kind=nature)
     if re.search(
@@ -628,6 +652,16 @@ def diagnose_business_type(
         return BusinessTypeValidation(None, "SPECULATIVE_CLASSIFICATION")
     if not _supports_activity(assessment.primary_type, assessment.sources[0].excerpt):
         return BusinessTypeValidation(None, "TYPE_ACTIVITY_MISMATCH")
+    if dropped is not None:
+        # Free-form details may refer to a discarded quotation.
+        primary = verified[0].excerpt
+        verified_only = assessment.model_copy(update={
+            "sources": verified, "details": [],
+            "explanation": (
+                primary if len(primary) <= 500 else "첫 근거에서 지원 활동을 확인했습니다."
+            ),
+        })
+        return BusinessTypeValidation(verified_only, "VALIDATED_PRIMARY", dropped)
     return BusinessTypeValidation(assessment, "VALIDATED")
 
 

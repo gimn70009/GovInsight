@@ -1,6 +1,8 @@
 package com.publicmonitor.backend.domain.document.service;
 
+import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
 import com.publicmonitor.backend.domain.document.entity.DocumentAttachment;
+import com.publicmonitor.backend.domain.document.entity.DocumentVersion;
 import com.publicmonitor.backend.domain.document.entity.DocumentDetailSnapshot.State;
 import com.publicmonitor.backend.domain.document.repository.DocumentAttachmentRepository;
 import com.publicmonitor.backend.domain.document.repository.DocumentDetailSnapshotRepository;
@@ -19,13 +21,14 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Supplement attachment references while preserving old display JSON and its analysis status. */
+/** Supplement unresolved business types and attachment references while preserving old display JSON and its analysis status. */
 @Service
 @Lazy
 @RequiredArgsConstructor
-public class DocumentDetailPageBackfill {
+public class DocumentDetailBackfill {
     private final DocumentDetailSnapshotRepository snapshots;
     private final DocumentAttachmentRepository attachments;
+    private final DocumentAnalysisRepository analyses;
     private final ObjectMapper mapper;
 
     @Transactional
@@ -48,10 +51,11 @@ public class DocumentDetailPageBackfill {
             var source = document.path("source");
             if ("ATTACHMENT".equals(source.path("origin").asString(""))) submissions.add(document);
         }
-        if (entries.isEmpty() && submissions.isEmpty()) return;
+        boolean review = "REVIEW_REQUIRED".equals(payload.path("businessType").path("status").asString(""));
+        if (entries.isEmpty() && submissions.isEmpty() && !review) return;
         var files = attachments.findAllByDocumentVersionId(id);
+        boolean changed = review && recoverType(snapshot.getVersion(), files, (ObjectNode) payload);
         var pages = new AttachmentPageIndex(files);
-        boolean changed = false;
         for (var document : submissions) {
             var item = mapper.treeToValue(document, SubmissionDocument.class);
             var located = pages.locate(item).source();
@@ -81,7 +85,19 @@ public class DocumentDetailPageBackfill {
             var sources = replacements.get(rule);
             if (sources != null && rule instanceof ObjectNode target) target.set("sources", sources);
         }
-        snapshot.supplementPageLocations(mapper.writeValueAsString(payload));
+        snapshot.supplementDisplay(mapper.writeValueAsString(payload));
+    }
+
+    private boolean recoverType(DocumentVersion version, List<DocumentAttachment> files, ObjectNode payload) {
+        var analysis = analyses.findByDocumentVersionId(version.getId()).orElse(null);
+        String proposal = analysis == null ? null : analysis.getProposalDirection();
+        String documentType = proposal != null && proposal.stripLeading().startsWith("{")
+                ? mapper.readTree(proposal).path("documentType").asString(null) : null;
+        var result = BusinessTypeResolver.resolve(version.getTitle(), version.getContentText(), files,
+                analysis == null ? null : analysis.getComparisonSummary(), documentType, mapper);
+        if (!"CLASSIFIED".equals(result.status())) return false;
+        payload.set("businessType", mapper.valueToTree(result));
+        return true;
     }
 
     private boolean reconcileReadings(ArrayNode documents, List<DocumentAttachment> files) {

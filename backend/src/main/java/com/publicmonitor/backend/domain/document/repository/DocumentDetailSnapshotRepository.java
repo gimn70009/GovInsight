@@ -14,14 +14,14 @@ public interface DocumentDetailSnapshotRepository extends JpaRepository<Document
     @Query("""
         select s.versionId from DocumentDetailSnapshot s
         where s.state = 'READY' and s.versionId < :before and s.payloadJson is not null
-        and exists (select a.id from DocumentAttachment a where a.documentVersion.id = s.versionId
+        and (s.payloadJson like '%"businessType":%"status":"REVIEW!_REQUIRED"%' escape '!' or exists (select a.id from DocumentAttachment a where a.documentVersion.id = s.versionId
                     and (a.pageTextsJson is not null or a.extractedText like '[PDF %'
                          or exists (select b.id from DocumentAttachment b where b.documentVersion.id = a.documentVersion.id
                                     and b.id <> a.id and (b.fileName = a.fileName
-                                         or (lower(a.fileExtension) = 'pdf' and lower(b.fileExtension) in ('hwp','hwpx','docx','xlsx'))))))
+                                         or (lower(a.fileExtension) = 'pdf' and lower(b.fileExtension) in ('hwp','hwpx','docx','xlsx')))))))
         order by s.versionId desc
         """)
-    List<Long> findPageCandidates(long before, Pageable page);
+    List<Long> findSupplementCandidates(long before, Pageable page);
     @Query("select s.versionId from DocumentDetailSnapshot s where (s.state <> 'BUILDING' and (s.policyVersion is null or s.policyVersion <> :policy)) or (s.state in ('QUEUED','BUILDING','READY') and s.availableAt <= :now) order by s.availableAt, s.versionId")
     List<Long> findDue(LocalDateTime now, String policy, Pageable page);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

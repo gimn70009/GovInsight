@@ -17,6 +17,7 @@ from app.domains.analysis.schemas.business_type import (
 )
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 from app.domains.analysis.workflow.business_type import (
+    _UNSUPPORTED,
     BUSINESS_TYPE_INSTRUCTIONS,
     _sources,
     _supports_activity,
@@ -39,6 +40,31 @@ class TypeSelection(BaseModel):
     explanation: str | None = Field(max_length=500)
 
 
+_FLAT_BREAK = re.compile(
+    r"(?<=\s)(?=[□■◦○●※]|ㅇ\s|\d{1,2}(?:-\d{1,2})?[.)]\s+[가-힣])|(?<=[다요]\.)\s+"
+)
+_FUNDING = re.compile(
+    r"(?m)(?:^[ \t]*|(?<!\S)(?:\d+(?:-\d+)?\.|[□■])[ \t]*)(?:사업비[ \t]*)?지원[ \t]*규모"
+    r"(?:[ \t]*및[ \t]*기간)?\s*(?:[:：]\s*)?(?:\*[^\r\n]{1,90}?\s+)?(?:\[표\]\s+)?"
+    r"구분\s+[^\r\n\t]{1,32}?\s+지원[ \t]*규모\s+(?:총\s*)?\d[\d,.]*\s*(?:억|천만|백만|만)?\s*원"
+    r"(?:[ \t]*(?:내외|이내|한도))?(?:[ \t]*\([^()\r\n]{1,60}\))?"
+)
+
+
+def _passage_lines(text: str) -> list[str]:
+    lines = []
+    for line in text.splitlines(keepends=True):
+        if len(line) <= 700:
+            lines.append(line)
+            continue
+        start = 0
+        for boundary in _FLAT_BREAK.finditer(line):
+            lines.append(line[start:boundary.end()])
+            start = boundary.end()
+        lines.append(line[start:])
+    return lines
+
+
 def _passages(document: AnalysisDocumentRequest, limit: int) -> list[BusinessTypeEvidence]:
     passages = []
     remaining = min(limit, 10_000)
@@ -49,14 +75,22 @@ def _passages(document: AnalysisDocumentRequest, limit: int) -> list[BusinessTyp
             continue
         if scan_budget <= 0 or remaining < 5:
             break
-        lines = source.text[:scan_budget].splitlines(keepends=True)
+        text = source.text[:scan_budget]
         scan_budget -= len(source.text)
+        # Keep short column names and amounts together, ahead of routine administrative text.
+        lines = []
+        for match in _FUNDING.finditer(text):
+            start = max(text.rfind("\n", 0, match.start()) + 1, match.start() - 30)
+            if not _UNSUPPORTED.search(text[start:match.start()]):
+                lines.append(match.group())
+        table_count = len(lines)
+        lines.extend(_passage_lines(text))
         for i, line in enumerate(lines):
             if len(line.strip()) < 2 or len(line) > 700:
                 continue
             excerpt = line.strip()
             if not any(_supports_activity(code, excerpt) for code in BusinessTypeCode):
-                if i + 1 >= len(lines) or not re.search(
+                if i < table_count or i + 1 >= len(lines) or not re.search(
                     r"지원내용|사업목적|과업|수행내용|사업개요|검증개요|시행목적",
                     re.sub(r"\s+", "", excerpt),
                 ):

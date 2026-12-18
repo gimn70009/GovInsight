@@ -16,11 +16,11 @@ class DocumentDetailSnapshotWorkerTest {
         var snapshots = mock(DocumentDetailSnapshotRepository.class);
         var store = mock(DocumentDetailSnapshotStore.class);
         var builder = mock(DocumentDetailSnapshotBuilder.class);
-        var pages = mock(DocumentDetailPageBackfill.class);
+        var pages = mock(DocumentDetailBackfill.class);
         var worker = new DocumentDetailSnapshotWorker(snapshots, store, builder, pages, Clock.systemUTC());
         when(snapshots.findDue(any(), eq(DocumentDetailSnapshotStore.POLICY), eq(PageRequest.of(0, 2))))
                 .thenReturn(List.of(20L));
-        when(snapshots.findPageCandidates(Long.MAX_VALUE, PageRequest.of(0, 1))).thenReturn(List.of(10L));
+        when(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 1))).thenReturn(List.of(10L));
         try {
             worker.refresh();
             verify(store, timeout(3000)).claim(20L);

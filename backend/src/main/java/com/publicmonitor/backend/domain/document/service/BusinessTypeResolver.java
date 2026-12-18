@@ -167,6 +167,9 @@ final class BusinessTypeResolver {
             return String.join("\n", selected);
         }
         text = withoutReferenceSections(text);
+        // Bracketed appendices in flattened HTML still terminate the notice.
+        text = FLAT_LINE.matcher(text).replaceAll(line -> java.util.regex.Matcher.quoteReplacement(
+                line.group().replaceAll("(?<=\\S) +(?=\\[(?:붙임|별첨|별지|서식) *\\d+\\])", "\n")));
         var marker = Pattern.compile("(?m)^[\\h\\[<(【]*(?:붙임|별첨|별지|서식)\\h*(?:제\\h*)?\\d|^[\\h\\[<(【]*작성\\h*예시").matcher(text);
         while (marker.find()) {
             int end = text.indexOf('\n', marker.start());
@@ -177,8 +180,12 @@ final class BusinessTypeResolver {
     }
 
 
-    private static final Pattern CONTENTS_TITLE = Pattern.compile("(?m)^[\\h【\\[(]*목\\h*차[\\h】\\])]*$");
-    private static final Pattern BODY_START = Pattern.compile("(?m)^\\h*(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[.\\h]+|[1-9]\\d?(?:\\.\\h*|\\h+))(?:사업|과업|연구|지원)\\h*(?:개요|목적|내용|범위|목표|안내)\\h*$");
+    private static final Pattern FLAT_LINE = Pattern.compile("(?m)^[^\\r\\n\\t]{701,}$");
+    private static final Pattern CONTENTS_TITLE = Pattern.compile(
+            "(?m)^[\\h【\\[(]*목\\h*차[\\h】\\])]*$|[<〈《]\\h*목\\h*차\\h*[>〉》]");
+    private static final Pattern BODY_START = Pattern.compile(
+            "(?<!\\S)([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[1-9]\\d?)(?:\\.\\s*|\\s+)"
+                    + "(사업|과업|연구|지원)\\h*(개요|목적|내용|범위|목표|안내)(?=\\s|$)");
     private static final Pattern PAGE_ENTRY = Pattern.compile("(?m)^.{1,120}\\d+\\h*$");
     private static final Pattern EXAMPLE_TITLE = Pattern.compile("(?m)^(?:[^\\r\\n]{0,80}[（(]예시[）)]|[<〈《【\\[][^\\r\\n]{0,80}예시\\h*[>〉》】\\]])\\h*$");
     private static final Pattern EXAMPLE_END = Pattern.compile("(?m)^\\h*(?:[□■]|[0-9]+[.)]\\h*|\\[파일:)");
@@ -208,11 +215,17 @@ final class BusinessTypeResolver {
         text = withoutLaterDesignationSupport(text);
         var contents = CONTENTS_TITLE.matcher(text);
         if (contents.find()) {
-            var body = BODY_START.matcher(text);
-            if (body.find(contents.end()) && body.start() - contents.end() <= 10_000
-                    && PAGE_ENTRY.matcher(text.substring(contents.end(), body.start())).results().count() >= 3) {
-                // A paginated contents list can mention forms before the actual notice starts.
-                text = text.substring(0, contents.start()) + "\n[참고 구간 제외]\n" + text.substring(body.start());
+            var body = BODY_START.matcher(text).region(contents.end(), Math.min(text.length(), contents.end() + 10_000));
+            String first = null;
+            while (body.find()) {
+                // HWP may omit page numbers and put the repeated chapter number on its own line.
+                String chapter = body.group(1) + body.group(2) + body.group(3);
+                if (chapter.equals(first) || (first == null && PAGE_ENTRY.matcher(
+                        text.substring(contents.end(), body.start())).results().limit(3).count() == 3)) {
+                    text = text.substring(0, contents.start()) + "\n[참고 구간 제외]\n" + text.substring(body.start());
+                    break;
+                }
+                if (first == null) first = chapter;
             }
         }
         var example = EXAMPLE_TITLE.matcher(text);
@@ -251,31 +264,12 @@ final class BusinessTypeResolver {
             var evidence = new ArrayList<RequirementSource>();
             var quotes = value.path("sources");
             if (!quotes.isArray() || quotes.isEmpty() || quotes.size() > 4) return rejected("INVALID_EVIDENCE", null);
-            int index = 0;
-            for (var quote : quotes) {
-                String origin = quote.path("origin").asString("");
-                String name = quote.path("attachmentName").isString() ? quote.path("attachmentName").asString() : null;
-                String excerpt = quote.path("excerpt").asString("");
-                if (compact(excerpt).length() < 5 || excerpt.length() > 1000) return rejected("INVALID_EVIDENCE", index);
-                var matches = available.stream().filter(source -> source.origin().equals(origin)
-                        && java.util.Objects.equals(source.name(), name)).toList();
-                if (matches.isEmpty()) return rejected("SOURCE_NOT_FOUND", index);
-                if (matches.size() > 1) {
-                    matches = matches.stream().filter(item -> item.available()
-                            && compact(item.text()).contains(compact(excerpt))).toList();
-                    if (matches.size() != 1) return rejected("AMBIGUOUS_SOURCE", index);
-                }
-                var source = matches.getFirst();
-                if (source.unavailableReason() != null) return rejected(source.unavailableReason(), index);
-                if (source.raw().isBlank()) return rejected("SOURCE_TEXT_UNAVAILABLE", index);
-                if (UNSUPPORTED.matcher(excerpt).find()) return rejected("UNSUPPORTED_EVIDENCE", index);
-                if (!compact(source.text()).contains(compact(excerpt))) {
-                    return rejected(compact(source.raw()).contains(compact(excerpt))
-                            ? "EXCLUDED_SOURCE_SECTION" : "QUOTE_MISMATCH", index);
-                }
-                if (!compact(source.raw()).contains(compact(excerpt))) return rejected("QUOTE_MISMATCH", index);
-                evidence.add(source.quote(excerpt, null));
-                index++;
+            Integer dropped = null;
+            for (int index = 0; index < quotes.size(); index++) {
+                var checked = checkQuote(quotes.get(index), available);
+                if (checked.reason() == null) evidence.add(checked.source());
+                else if (index == 0) return rejected(checked.reason(), index);
+                else if (dropped == null) dropped = index;
             }
             var details = new ArrayList<String>();
             var clauses = value.path("details");
@@ -289,12 +283,46 @@ final class BusinessTypeResolver {
             }
             var currentType = resolveEvidenceType(type, evidence);
             if (currentType == null) return rejected("TYPE_ACTIVITY_MISMATCH", null);
+            if (dropped != null) {
+                // Generated details may depend on the discarded quotation.
+                var verified = new BusinessTypeSummary("CLASSIFIED", currentType.name(), currentType.label(),
+                        currentType.description(), supportDescription(evidence.getFirst(), currentType.description()),
+                        List.of(), List.copyOf(evidence));
+                return new Stored(verified, "VALIDATED_PRIMARY", dropped);
+            }
             var summary = new BusinessTypeSummary("CLASSIFIED", currentType.name(), currentType.label(), currentType.description(),
                     explanation.asString(), List.copyOf(details), List.copyOf(evidence));
             return new Stored(summary, "VALIDATED", null);
         } catch (RuntimeException exception) {
             return rejected("INVALID_SAVED_PAYLOAD", null);
         }
+    }
+
+    private record QuoteCheck(RequirementSource source, String reason) {}
+
+    private static QuoteCheck checkQuote(tools.jackson.databind.JsonNode quote, List<Source> available) {
+        String origin = quote.path("origin").asString("");
+        String name = quote.path("attachmentName").isString() ? quote.path("attachmentName").asString() : null;
+        String excerpt = quote.path("excerpt").asString("");
+        if (compact(excerpt).length() < 5 || excerpt.length() > 1000) return new QuoteCheck(null, "INVALID_EVIDENCE");
+        var matches = available.stream().filter(source -> source.origin().equals(origin)
+                && java.util.Objects.equals(source.name(), name)).toList();
+        if (matches.isEmpty()) return new QuoteCheck(null, "SOURCE_NOT_FOUND");
+        if (matches.size() > 1) {
+            matches = matches.stream().filter(item -> item.available()
+                    && compact(item.text()).contains(compact(excerpt))).toList();
+            if (matches.size() != 1) return new QuoteCheck(null, "AMBIGUOUS_SOURCE");
+        }
+        var source = matches.getFirst();
+        if (source.unavailableReason() != null) return new QuoteCheck(null, source.unavailableReason());
+        if (source.raw().isBlank()) return new QuoteCheck(null, "SOURCE_TEXT_UNAVAILABLE");
+        if (UNSUPPORTED.matcher(excerpt).find()) return new QuoteCheck(null, "UNSUPPORTED_EVIDENCE");
+        if (!compact(source.text()).contains(compact(excerpt))) {
+            return new QuoteCheck(null, compact(source.raw()).contains(compact(excerpt))
+                    ? "EXCLUDED_SOURCE_SECTION" : "QUOTE_MISMATCH");
+        }
+        if (!compact(source.raw()).contains(compact(excerpt))) return new QuoteCheck(null, "QUOTE_MISMATCH");
+        return new QuoteCheck(source.quote(excerpt, null), null);
     }
 
     private static BusinessType resolveEvidenceType(BusinessType saved, List<RequirementSource> evidence) {
@@ -375,7 +403,26 @@ final class BusinessTypeResolver {
         return Role.NORMAL;
     }
 
+    // Preserve the activity column together with the amount, including in flattened HTML tables.
+    private static final Pattern FUNDING_TABLE = Pattern.compile(
+            "(?m)(?:^\\h*|(?<!\\S)(?:\\d+(?:-\\d+)?\\.|[□■])\\h*)(?:사업비\\h*)?지원\\h*규모"
+                    + "(?:\\h*및\\h*기간)?\\s*(?:[:：]\\s*)?(?:\\*[^\\r\\n]{1,90}?\\s+)?(?:\\[표\\]\\s+)?"
+                    + "구분\\s+([^\\r\\n\\t]{1,32}?)\\s+지원\\h*규모\\s+(?:총\\s*)?\\d[\\d,.]*\\s*(?:억|천만|백만|만)?\\s*원"
+                    + "(?:\\h*(?:내외|이내|한도))?(?:\\h*\\([^()\\r\\n]{1,60}\\))?");
+
     private static void collect(Source source, String title, List<Candidate> result) {
+        var table = FUNDING_TABLE.matcher(source.text());
+        while (table.find()) {
+            String evidence = table.group();
+            int start = source.text().lastIndexOf('\n', table.start() - 1) + 1;
+            if (UNSUPPORTED.matcher(source.text().substring(Math.max(start, table.start() - 30), table.start())).find()) continue;
+            var types = java.util.Arrays.stream(BusinessType.values())
+                    .filter(type -> type.matches(table.group(1)) && supportsActivity(type, evidence)).toList();
+            if (types.size() != 1) continue;
+            var type = types.getFirst();
+            result.add(new Candidate(type, activityRole(type, evidence), 200 + (type.matches(title) ? 20 : 0),
+                    table.start(), source.quote(evidence, "지원규모")));
+        }
         var sourceLines = new ParticipationSourceLines(source.text());
         String[] lines = sourceLines.lines();
         String heading = null;
