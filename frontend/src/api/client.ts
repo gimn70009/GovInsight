@@ -9,7 +9,7 @@ import type {
   ProposalDraftState,
   CreateMonitoringRunResponse,
   DocumentDetail,
-  DocumentDetection,
+  DocumentPageResponse,
   LoginResponse,
   MonitoringRun,
   MonitoringRunActivity,
@@ -140,7 +140,7 @@ export const api = {
     params.set('sort', sort)
     if (query.trim()) params.set('query', query.trim())
     if (priority) params.set('priority', priority)
-    return request<PageResponse<DocumentDetection>>(`${savedOnly ? "/api/bookmarks/documents" : "/api/document-detections"}?${params}`, { signal })
+    return request<DocumentPageResponse>(`${savedOnly ? "/api/bookmarks/documents" : "/api/document-detections"}?${params}`, { signal })
   },
   getBookmarkIds: () => request<number[]>('/api/bookmarks/versions'),
   setBookmark: (versionId: number, saved: boolean) =>

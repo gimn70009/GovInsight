@@ -5,8 +5,8 @@ import com.publicmonitor.backend.domain.document.exception.DocumentDetectionExce
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionResponseCode;
 import com.publicmonitor.backend.domain.document.repository.DocumentDetectionRepository;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryRow;
-import com.publicmonitor.backend.global.response.PageResponse;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -23,14 +23,14 @@ public class DocumentDetectionQueryService {
     private final DocumentDetectionRepository detectionRepository;
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             int page, int size, LocalDateTime fromDateTime, LocalDateTime toDateTime
     ) {
         return findAll(page, size, fromDateTime, toDateTime, null, DocumentDetectionSort.LATEST);
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             int page,
             int size,
             LocalDateTime fromDateTime,
@@ -41,7 +41,7 @@ public class DocumentDetectionQueryService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             int page,
             int size,
             LocalDateTime fromDateTime,
@@ -53,7 +53,7 @@ public class DocumentDetectionQueryService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             int page, int size, LocalDateTime fromDateTime, LocalDateTime toDateTime,
             Long runId, DocumentDetectionSort sort, String query, OpportunityPriority priority
     ) {
@@ -62,9 +62,11 @@ public class DocumentDetectionQueryService {
         }
         PageRequest pageRequest = PageRequest.of(page, size);
         String pattern = searchPattern(query);
-        return PageResponse.from(detectionRepository.findFilteredSummaries(
+        var rows = detectionRepository.findFilteredSummaries(
                 runId, fromDateTime, toDateTime, pattern, priority,
-                sort == DocumentDetectionSort.OPPORTUNITY_SCORE, pageRequest).map(this::toResponse));
+                sort == DocumentDetectionSort.OPPORTUNITY_SCORE, pageRequest);
+        var counts = detectionRepository.countPriorities(runId, fromDateTime, toDateTime, pattern);
+        return DocumentPageResponse.from(rows.stream().map(this::toResponse).toList(), pageRequest, priority, counts);
     }
 
     static String searchPattern(String query) {

@@ -2,6 +2,13 @@ import { useSearchParams } from 'react-router-dom'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ArrowDownWideNarrow,
+  ChartNoAxesColumnIncreasing,
+  type LucideIcon,
+  Landmark,
+  Layers,
+  Check,
+  Clock3,
   Bookmark,
   CalendarDays,
   CircleHelp,
@@ -23,7 +30,7 @@ import { api, ApiError } from '../api/client'
 import { ProposalWriter } from '../components/ProposalWriter'
 import { BusinessSummary } from '../components/BusinessSummary'
 import { visibleMeetingAgenda } from '../utils/meetingAgenda'
-import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
+import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, DocumentPageResponse, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
 import { Badge, EmptyState, InlineError, Loading, Pagination } from '../components/ui'
 
 import { isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
@@ -114,6 +121,126 @@ const formatProposalDraftBody = (body: string) =>
     (_, item: string) => `${item.trim()}에 관한 내용은 회사 내부 검토 후 확정이 필요합니다.`,
   )
   .replace(/\.\s*\./gu, '.')
+type RunFilter = 'ALL' | number
+
+function RunPicker({ runs, value, onChange }: {
+  runs: MonitoringRun[]
+  value: RunFilter | null
+  onChange: (value: RunFilter) => void
+}) {
+  const latest = runs[0]
+  const choices: { id: RunFilter, title: string, run?: MonitoringRun }[] = [
+    { id: 'ALL', title: '전체 실행 결과' },
+  ]
+  if (typeof value === 'number' && value !== latest?.runId) {
+    choices.push({ id: value, title: `선택한 실행 #${value}`, run: runs.find(run => run.runId === value) })
+  }
+  if (latest) choices.push({ id: latest.runId, title: '최근 실행 결과', run: latest })
+  return (
+    <DocumentPicker
+      name="run"
+      label="표시할 실행"
+      value={value}
+      onChange={onChange}
+      choices={choices.map(({ id, title, run }) => ({
+        id, title, icon: id === 'ALL' ? Layers : Clock3,
+        description: id === 'ALL' ? '모든 실행에서 감지된 게시글'
+          : run ? `${formatDateTime(run.requestedAt)} · 소스 ${run.totalSourceCount}개 · ${run.detectedDocumentCount}건`
+            : '선택한 실행에서 감지된 게시글',
+      }))}
+    />
+  )
+}
+
+type DocumentSort = 'LATEST' | 'OPPORTUNITY_SCORE'
+
+function DocumentPicker<T extends string | number>({ name, label, value, choices, onChange }: {
+  name: 'run' | 'sort'
+  label: string
+  value: T | null
+  choices: { id: T, title: string, icon: LucideIcon, description?: string }[]
+  onChange: (value: T) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const selected = choices.find(choice => choice.id === value)
+  const SelectedIcon = name === 'sort' ? ArrowDownWideNarrow : selected?.icon ?? Clock3
+  const optionsId = `document-${name}-options`
+
+  useEffect(() => {
+    if (!open) return
+    if (trigger.current?.matches(':focus-visible')) {
+      root.current?.querySelector<HTMLButtonElement>('.document-picker__option[aria-pressed=true]')?.focus()
+    }
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <div
+      className={`document-picker ${name}-picker`}
+      ref={root}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault()
+          close()
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        if (!open) {
+          setOpen(true)
+          return
+        }
+        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.document-picker__option'))
+        const index = options.indexOf(event.target as HTMLButtonElement)
+        const next = event.key === 'ArrowDown' ? index + 1 : index < 1 ? options.length - 1 : index - 1
+        options[next % options.length]?.focus()
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className={`document-picker__trigger ${name}-select${value === 'OPPORTUNITY_SCORE' ? ' active' : ''}`}
+        aria-expanded={open}
+        aria-controls={optionsId}
+        disabled={value === null}
+        onClick={() => setOpen(!open)}
+      >
+        <SelectedIcon size={16} aria-hidden="true" />
+        {selected?.title ?? '실행 불러오는 중'}
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      <div id={optionsId} className="document-picker__options" role="group" aria-label={label} hidden={!open}>
+        {choices.map(({ id, title, icon: Icon, description }) => (
+          <button
+            key={id}
+            type="button"
+            className="document-picker__option"
+            aria-pressed={value === id}
+            onClick={() => { close(); onChange(id) }}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span>{title}{description && <small>{description}</small>}</span>
+            {value === id && <Check size={16} strokeWidth={2.5} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DocumentsPage() {
   const [searchParams] = useSearchParams()
   const linkedRunId = Number(searchParams.get('runId'))
@@ -126,7 +253,7 @@ export default function DocumentsPage() {
   const loadAbort = useRef<AbortController | null>(null)
   const [documents, setDocuments] = useState<DocumentDetection[]>([])
   const [runs, setRuns] = useState<MonitoringRun[]>([])
-  const [selectedRunId, setSelectedRunId] = useState<number | 'ALL' | null>(() => Number.isSafeInteger(linkedRunId) && linkedRunId > 0 ? linkedRunId : null)
+  const [selectedRunId, setSelectedRunId] = useState<RunFilter | null>(() => Number.isSafeInteger(linkedRunId) && linkedRunId > 0 ? linkedRunId : null)
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(0)
   const [total, setTotal] = useState(0)
@@ -135,7 +262,8 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState('')
   const [appliedQuery, setAppliedQuery] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | OpportunityPriority>('ALL')
-  const [orderByOpportunityScore, setOrderByOpportunityScore] = useState(false)
+  const [priorityCounts, setPriorityCounts] = useState<DocumentPageResponse['priorityCounts']>()
+  const [sort, setSort] = useState<DocumentSort>('LATEST')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [appliedFrom, setAppliedFrom] = useState('')
@@ -171,7 +299,7 @@ export default function DocumentsPage() {
         appliedFrom || undefined,
         appliedTo || undefined,
         savedOnly || selectedRunId === 'ALL' ? undefined : selectedRunId,
-        orderByOpportunityScore ? 'OPPORTUNITY_SCORE' : 'LATEST',
+        sort,
         savedOnly,
         appliedQuery,
         priorityFilter === 'ALL' ? undefined : priorityFilter,
@@ -181,12 +309,13 @@ export default function DocumentsPage() {
       setDocuments(data.content)
       setPages(data.totalPages)
       setTotal(data.totalElements)
+      setPriorityCounts(data.priorityCounts)
     } catch (cause) {
       if (sequence === loadSequence.current) setError(cause instanceof Error ? cause.message : '감지 문서를 불러오지 못했습니다.')
     } finally {
       if (sequence === loadSequence.current) setLoading(false)
     }
-  }, [page, appliedFrom, appliedTo, selectedRunId, orderByOpportunityScore, savedOnly, appliedQuery, priorityFilter])
+  }, [page, appliedFrom, appliedTo, selectedRunId, sort, savedOnly, appliedQuery, priorityFilter])
 
   const currentLoad = useRef(load)
   useEffect(() => { currentLoad.current = load }, [load])
@@ -280,91 +409,69 @@ export default function DocumentsPage() {
     setShowDateFilter(false)
   }
 
-  const selectedRun = selectedRunId === 'ALL' ? null : runs.find((run) => run.runId === selectedRunId)
   const dateFilterLabel = appliedFrom || appliedTo
     ? `${appliedFrom ? appliedFrom.slice(5).replace('T', ' ') : '처음'} – ${appliedTo ? appliedTo.slice(5).replace('T', ' ') : '현재'}`
     : '기간 설정'
 
   return (
     <div className="page">
-      <header className="page-header">
+      <header className="page-header documents-heading">
         <div>
           <span className="eyebrow">DOCUMENTS</span>
-          <h1>감지된 게시글</h1>
-          <p>새로 올라오거나 달라진 공고를 확인하고, 우리 회사에 필요한 내용을 살펴보세요.</p>
+          <div className="documents-heading__title">
+            <h1>감지된 게시글</h1>
+            <div className="header-stat" aria-live="polite">
+              <strong>{total.toLocaleString()}건</strong>
+            </div>
+          </div>
+          <p>{savedOnly ? '저장한 모든 버전을 보여드려요. 변경 없이 다시 수집된 글은 한 번만 표시됩니다.'
+            : '새로 올라오거나 달라진 공고를 확인하고, 우리 회사에 필요한 내용을 살펴보세요.'}</p>
         </div>
-        <div className="header-stat">
-          <small>{savedOnly ? '저장한 게시글' : '확인된 문서'}</small>
-          <strong>{total.toLocaleString()}<em>건</em></strong>
-        </div>
+        {!savedOnly && (
+          <RunPicker
+            runs={runs}
+            value={selectedRunId}
+            onChange={id => { setPage(0); setSelectedRunId(id) }}
+          />
+        )}
       </header>
 
       {error && <InlineError message={error} />}
 
       <section className="panel documents-panel">
-        <div className="run-filter-bar">
-          <div className="run-filter-bar__copy">
-            <span>{savedOnly ? '내 북마크' : '표시할 실행'}</span>
-            <strong>{savedOnly ? '저장한 게시글' : selectedRunId === 'ALL' ? '전체 실행 결과' : '최근 실행 결과'}</strong>
-            <small>
-              {savedOnly ? '저장한 모든 버전을 보여드려요. 변경 없이 다시 수집된 글은 한 번만 표시됩니다.' : selectedRun
-                ? `${formatDateTime(selectedRun.requestedAt)} · ${selectedRun.totalSourceCount}개 소스 · ${selectedRun.detectedDocumentCount}건`
-                : '모든 실행에서 감지한 게시글을 함께 보여드려요.'}
-            </small>
-          </div>
-          {!savedOnly && <label className="run-select">
-            <select
-              value={selectedRunId ?? ''}
-              onChange={(event) => {
-                setPage(0)
-                setSelectedRunId(event.target.value === 'ALL' ? 'ALL' : Number(event.target.value))
-              }}
-              disabled={selectedRunId === null}
-            >
-              <option value="ALL">전체 실행 결과</option>
-              {typeof selectedRunId === 'number' && selectedRunId !== runs[0]?.runId && (
-                <option value={selectedRunId}>선택한 실행 #{selectedRunId}</option>
-              )}
-              {runs[0] && (
-                <option value={runs[0].runId}>
-                  최근 실행 결과 · {formatDateTime(runs[0].requestedAt)} · {runs[0].detectedDocumentCount}건
-                </option>
-              )}
-            </select>
-            <ChevronDown size={15} />
-          </label>}
-        </div>
-        <div className="panel-header document-filter-header">
+        <div className="document-filter-header">
           <div className="document-filter-header__filters">
+            <div className="filter-tabs" role="group" aria-label="대응 우선순위">
+              {([['ALL', 'all'], ['HIGH', 'high'], ['NORMAL', 'normal'], ['LOW', 'low']] as const).map(([value, key]) => {
+                const [label, tone] = value === 'ALL' ? ['전체', 'info'] : opportunityPriority[value]
+                const count = priorityCounts?.[key]
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`badge badge--${tone}`}
+                    aria-label={label}
+                    aria-description={count != null ? `${count.toLocaleString()}건` : undefined}
+                    aria-pressed={priorityFilter === value}
+                    onClick={() => { setPage(0); setPriorityFilter(value) }}
+                  >
+                    {label}
+                    {count != null && <span className="filter-tabs__count">{count.toLocaleString()}</span>}
+                  </button>
+                )
+              })}
+            </div>
             <button className={`saved-filter${savedOnly ? ' active' : ''}`} aria-pressed={savedOnly}
               onClick={() => { setSavedOnly(!savedOnly); setPage(0); setQuery(''); setAppliedQuery(''); setPriorityFilter('ALL'); resetDateRange() }}>
               <Bookmark size={15} fill={savedOnly ? 'currentColor' : 'none'} />저장한 게시글
               {bookmarkReady && <span>{bookmarkIds.length}</span>}
             </button>
-            <div className="filter-tabs">
-              {(['ALL', 'HIGH', 'NORMAL', 'LOW'] as const).map((value) => (
-                <button
-                  key={value}
-                  className={priorityFilter === value ? 'active' : ''}
-                  onClick={() => { setPage(0); setPriorityFilter(value) }}
-                >
-                  {value === 'ALL' ? '전체' : opportunityPriority[value][0]}
-                </button>
-              ))}
-            </div>
-            <label className="score-sort-option">
-              <input
-                type="checkbox"
-                checked={orderByOpportunityScore}
-                onChange={(event) => {
-                  setPage(0)
-                  setOrderByOpportunityScore(event.target.checked)
-                }}
-              />
-              <span>기회 점수 높은 순</span>
-            </label>
           </div>
-          <div className="panel-actions">
+          <div className="document-filter-header__tools">
+            <label className="search-box">
+              <Search size={17} />
+              <input aria-label="기관, 게시판, 제목 검색" maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="기관, 게시판, 제목 검색" />
+            </label>
             <div className="date-filter-menu">
               <button
                 className={`date-filter-trigger${appliedFrom || appliedTo ? ' active' : ''}`}
@@ -398,11 +505,17 @@ export default function DocumentsPage() {
                 </div>
               )}
             </div>
-            <label className="search-box">
-              <Search size={17} />
-              <input maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="기관, 게시판, 제목 검색" />
-            </label>
-            <button className="icon-button" onClick={() => void load()} title="새로고침">
+            <DocumentPicker<DocumentSort>
+              name="sort"
+              label="정렬 기준"
+              value={sort}
+              choices={[
+                { id: 'LATEST', title: '최신순', icon: Clock3 },
+                { id: 'OPPORTUNITY_SCORE', title: '기회 점수 높은 순', icon: ChartNoAxesColumnIncreasing },
+              ]}
+              onChange={next => { setPage(0); setSort(next) }}
+            />
+            <button className="icon-button" onClick={() => void load()} aria-label="새로고침" title="새로고침">
               <RefreshCw size={17} />
             </button>
           </div>
@@ -422,7 +535,9 @@ export default function DocumentsPage() {
               <div className="document-row-shell" key={item.detectionId}>
               <button className="document-row" onClick={() => { setSelectedId(item.detectionId); setSelectedVersionId(item.versionId); setBookmarkError('') }}>
                 <div className="document-row__org">
-                  <span className="source-logo">{item.organizationName.slice(0, 1)}</span>
+                  <span className="document-row__org-icon" aria-hidden="true">
+                    <Landmark size={21} strokeWidth={1.75} />
+                  </span>
                   <span><strong>{item.organizationName}</strong><small>{item.boardName}</small></span>
                 </div>
                 <div className="document-row__title">

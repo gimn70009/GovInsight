@@ -92,6 +92,10 @@ export type MonitoringSchedulePayload = Omit<MonitoringSchedule, 'pendingSchedul
 
 export type Importance = 'HIGH' | 'NORMAL' | 'LOW'
 export type OpportunityPriority = 'HIGH' | 'NORMAL' | 'LOW'
+
+export interface DocumentPageResponse extends PageResponse<DocumentDetection> {
+  priorityCounts: Record<'all' | Lowercase<OpportunityPriority>, number>
+}
 export type ChangeType = 'NEW_DOCUMENT' | 'UPDATED_DOCUMENT' | 'UNCHANGED_DOCUMENT'
 
 export type DocumentAnalysisStatus = 'PENDING' | 'COMPLETED' | 'FAILED'

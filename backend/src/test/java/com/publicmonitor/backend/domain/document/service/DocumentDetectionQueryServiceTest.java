@@ -12,16 +12,14 @@ import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionException;
 import com.publicmonitor.backend.domain.document.repository.DocumentDetectionRepository;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryRow;
-import com.publicmonitor.backend.global.response.PageResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,10 +37,12 @@ class DocumentDetectionQueryServiceTest {
                 OpportunityPriority.NORMAL, checkedAt, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null
         );
         given(detectionRepository.findFilteredSummaries(3L, null, null, null, null, false, PageRequest.of(0, 20)))
-                .willReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
+                .willReturn(List.of(item));
+        given(detectionRepository.countPriorities(3L, null, null, null))
+                .willReturn(new DocumentPriorityCounts(1, 0, 1, 0));
 
         DocumentDetectionQueryService service = service();
-        PageResponse<DocumentDetectionSummaryResponse> response = service.findAll(0, 20, null, null, 3L);
+        var response = service.findAll(0, 20, null, null, 3L);
 
         assertThat(response.content()).singleElement().satisfies(summary -> {
             assertThat(summary.runId()).isEqualTo(3L);
@@ -69,9 +69,11 @@ class DocumentDetectionQueryServiceTest {
     void 기회_점수순을_선택하면_점수순_조회_쿼리를_사용한다() {
         PageRequest pageRequest = PageRequest.of(0, 20);
         given(detectionRepository.findFilteredSummaries(null, null, null, null, null, true, pageRequest))
-                .willReturn(new PageImpl<>(List.of(), pageRequest, 0));
+                .willReturn(List.of());
+        given(detectionRepository.countPriorities(null, null, null, null))
+                .willReturn(new DocumentPriorityCounts(0, 0, 0, 0));
 
-        PageResponse<DocumentDetectionSummaryResponse> response = service().findAll(
+        var response = service().findAll(
                 0, 20, null, null, null, DocumentDetectionSort.OPPORTUNITY_SCORE
         );
 
@@ -88,7 +90,9 @@ class DocumentDetectionQueryServiceTest {
                 0, DocumentImportance.NORMAL, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null);
         given(detectionRepository.findFilteredSummaries(3L, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, pageRequest))
-                .willReturn(new PageImpl<>(List.of(item, item), pageRequest, 17));
+                .willReturn(List.of(item, item));
+        given(detectionRepository.countPriorities(3L, from, to, "%50!%!_ai!!%"))
+                .willReturn(new DocumentPriorityCounts(27, 17, 5, 4));
 
         var response = service().findAll(3, 2, from, to, 3L,
                 DocumentDetectionSort.OPPORTUNITY_SCORE, "  50%_AI!  ", OpportunityPriority.HIGH);
@@ -99,6 +103,7 @@ class DocumentDetectionQueryServiceTest {
         assertThat(response.totalPages()).isEqualTo(9);
         verify(detectionRepository).findFilteredSummaries(3L, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, pageRequest);
+        verify(detectionRepository).countPriorities(3L, from, to, "%50!%!_ai!!%");
         verifyNoMoreInteractions(detectionRepository);
     }
 
@@ -109,7 +114,9 @@ class DocumentDetectionQueryServiceTest {
                 "기관", "게시판", "미분석", DocumentChangeType.NEW_DOCUMENT,
                 0, null, null, null, LocalDateTime.of(2026, 10, 1, 0, 0), com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COLLECTED, null);
         given(detectionRepository.findFilteredSummaries(null, null, null, null, null, false, pageRequest))
-                .willReturn(new PageImpl<>(List.of(item), pageRequest, 1));
+                .willReturn(List.of(item));
+        given(detectionRepository.countPriorities(null, null, null, null))
+                .willReturn(new DocumentPriorityCounts(1, 0, 0, 0));
 
         assertThat(service().findAll(0, 20, null, null).content()).singleElement().satisfies(row -> {
             assertThat(row.opportunityScore()).isNull();
