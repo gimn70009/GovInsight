@@ -14,6 +14,13 @@ public record DocumentDetailPayload(List<ResponsibleOrganization> responsibleOrg
         return new DocumentDetailPayload(List.of(), new SubmissionGuide(List.of(), List.of(), status),
                 new ParticipationGuide(List.of(), List.of(), List.of(), List.of(), status), null);
     }
+    DocumentDetailPayload withoutPersonnelNames() {
+        if (responsibleOrganizations == null || responsibleOrganizations.isEmpty()) return this;
+        var institutions = responsibleOrganizations.stream()
+                .filter(item -> !ResponsibleOrganizationNames.describesPerson(item.name())).toList();
+        return institutions.size() == responsibleOrganizations.size() ? this
+                : new DocumentDetailPayload(institutions, submissionGuide, participationGuide, businessType);
+    }
     DocumentDetailPayload refreshing() {
         return new DocumentDetailPayload(responsibleOrganizations,
                 new SubmissionGuide(submissionGuide.documents(), submissionGuide.notes(), "PENDING"),

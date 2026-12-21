@@ -85,6 +85,21 @@ class DocumentDetailSnapshotIntegrationTest {
         assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
     }
 
+    @Test void oldSignatureInstructionDisappearsOnReadWithoutRebuildingTheSnapshot() {
+        Long id = version();
+        var store = store();
+        store.enqueueMissing(id);
+        var previous = ready("한국전자통신연구원");
+        var instruction = new ResponsibleOrganization("대표자는 참여연구원", "주관기관", "ATTACHMENT",
+                "사업공고.hwpx", "* 주관기관 대표자는 참여연구원이 아닌 경우에도 반드시 작성");
+        var saved = new DocumentDetailPayload(List.of(instruction, previous.responsibleOrganizations().getFirst()),
+                previous.submissionGuide(), previous.participationGuide(), previous.businessType());
+        assertThat(store.complete(store.claim(id), saved)).isTrue();
+        em.flush(); em.clear();
+        assertThat(reader().read(id)).isEqualTo(previous);
+        assertThat(snapshots.findById(id).orElseThrow().getPayloadJson()).isEqualTo(mapper.writeValueAsString(saved));
+    }
+
     @Test void missingSnapshotReadsNeverEnqueueOrWrite() {
         Long id = version();
         assertThat(reader().read(id).participationGuide().rewriteStatus()).isEqualTo("PENDING");
