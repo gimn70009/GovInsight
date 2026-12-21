@@ -14,6 +14,52 @@ import tools.jackson.databind.ObjectMapper;
 
 class SubmissionDocumentResolverTest {
     @Test
+    void pdf_쪽을_넘어가는_제출방법_표는_비고와_서류명을_구분한다() {
+        String header = "제출 서류\t제출방법\t양식\t비고\n";
+        for (String continuation : List.of(header, "", "※ 별도 안내를 확인합니다.\n")) {
+            String original = "아. 신청서식 및 제출서류\n◦ 제출서류\n" + header
+                    + "1. 연구계획서\t전자서식,\t붙임2\t(공통) PDF 제출\n일반서식\n"
+                    + "2. 장비 예산 심의\t요청서\t일반서식\t붙임3\t(해당) 장비 1억 원\n이상 과제\n"
+                    + "(공통) 주관/공동기관\n3. 신청자격 적정성\t확인서 및\t- ‘적정성 확인서’\n"
+                    + "증빙서류\t전자서식\t-\t입력 시 첨부\n※ 필수 증빙자료: 납세증명서,\n회계감사보고서 또는 재무제표\n"
+                    + "(해당) 주관기관\n4. 가점 확인서 및 증빙서류\t전자서식\t-\t- 증빙서류는 ‘가점 확인서’\n입력 시 첨부\n"
+                    + "5. 개인정보 및 과세정보\n제공 동의서,\t일반서식\t붙임4\t(공통) 참여자\n보안서약서\n"
+                    + "- 25 -\n\n" + continuation
+                    + "6. 사업자등록증 사본\t-\t-\t(해당) 영리기관\n"
+                    + "7. 중견기업 확인서\t-\t-\t(해당) 중견기업\n"
+                    + "2. 평가 및 선정 절차\n1. 평가서\t일반서식\t붙임5\t(공통) 평가위원";
+            var rows = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.pdf", original)), null).documents();
+            assertThat(rows).extracting(SubmissionDocument::title).containsExactly("연구계획서", "장비 예산 심의 요청서",
+                    "신청자격 적정성 확인서 및 증빙서류", "가점 확인서 및 증빙서류",
+                    "개인정보 및 과세정보 제공 동의서, 보안서약서", "사업자등록증 사본", "중견기업 확인서");
+            assertThat(rows).allSatisfy(row -> {
+                assertThat(original).contains(row.source().excerpt());
+                assertThat(row.stage()).isEqualTo("APPLICATION");
+            });
+            assertThat(rows.get(0).conditions()).contains("전자서식, 일반서식", "붙임2");
+            assertThat(rows.get(1).conditions()).contains("(해당) 장비 1억 원 이상 과제");
+            assertThat(rows.get(2).conditions()).contains("(공통) 주관/공동기관")
+                    .anySatisfy(value -> assertThat(value).contains("납세증명서", "회계감사보고서 또는 재무제표"));
+            assertThat(rows.get(3).requirementLevel()).isEqualTo("CONDITIONAL");
+            assertThat(rows.get(3).conditions()).contains("(해당) 주관기관");
+            assertThat(rows.get(5).source().excerpt()).startsWith("6.");
+        }
+    }
+
+    @Test
+    void 비교표의_같은_제출서류를_두번_붙이거나_전체_필수로_만들지_않는다() {
+        String text = "<채용 비교표>\n구 분\t의무채용\t추가채용\n"
+                + "제출서류\t가입증명서\t가입증명서\n채용확인서\t채용확인서\n"
+                + "□ 신청서류\n제출 서류\t제출방법\t양식\t비고\n"
+                + "1. 사업계획서\t일반서식\t붙임2\t(공통) 신청자\n※ 채용확인서는 협약시 제출";
+        var rows = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.pdf", text)), null).documents();
+        assertThat(rows).extracting(SubmissionDocument::title).containsExactly("사업계획서", "가입증명서", "채용확인서");
+        assertThat(rows.get(1).appliesTo()).contains("의무채용", "추가채용");
+        assertThat(rows.get(1).requirementLevel()).isEqualTo("CONDITIONAL");
+        assertThat(rows.get(2).stage()).isEqualTo("AGREEMENT");
+    }
+
+    @Test
     void 요약의_증빙서류_묶음과_저장된_분류명은_상세표의_두_실제서류로_대체한다() throws IOException {
         String original = fixture("category-reference");
         Preparation preparation = new ObjectMapper().readValue("""

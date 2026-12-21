@@ -177,12 +177,15 @@ final class SubmissionDocumentResolver {
             if (note.appliesTo() != null) identity += ":" + note.source();
             notes.putIfAbsent(identity, note);
         }
-        for (var item : structured.documents()) {
+        var flat = FlatSubmissionTable.read(StructuredSubmissionTable.withoutTables(bounded), fileName);
+        var rows = new ArrayList<>(structured.documents());
+        rows.addAll(flat.documents());
+        for (var item : rows) {
             String identity = titleKey(item.title()) + ":" + item.stage() + ":" + item.requirementLevel() + ":" + key(item.appliesTo());
             if ("제출서류 표 내 목록".equals(item.source().sectionTitle())) identity += ":" + key(GroupedSubmissionTable.comparisonQuote(item.source().excerpt()));
             documents.putIfAbsent(identity + readings.identifier(item), item);
         }
-        bounded = StructuredSubmissionTable.withoutTables(bounded);
+        bounded = flat.remainder();
         // Board bodies can be flattened into one line with parenthesized field labels.
         if (fileName == null) bounded = bounded.replaceAll("\\h+(?=[ㅇ○◦]\\h*[(（](?:제출|신청|접수|구비)\\h*(?:서류|자료|방법|기간)[)）])", "\n");
         String[] lines = bounded.replace('\u00a0', ' ').replaceAll("(?m)^\\h*-\\h*(?=[①-⑳])", "").replaceAll("([①-⑳])", "\n$1").split("\\R");
