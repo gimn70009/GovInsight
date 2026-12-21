@@ -289,6 +289,44 @@ def test_endpoint_uses_camel_case_contract_and_rejects_empty_input():
         assert client.post("/internal/monitoring/proposal-write", json={}).status_code == 422
 
 
+def test_table_fields_keep_row_evidence_without_merged_cells_or_column_labels():
+    from app.domains.analysis.proposals.outline import heading_candidates
+
+    guidance = "○ ⏎ - ⏎ ※ 연구장비의 활용 계획 및 방법을 작성합니다."
+    text = (
+        "[표]\n구 분\t내 용\t내 용\n"
+        "총괄연구개발명\t총괄연구개발명\t최종 목표\t최종 목표\n"
+        "연구장비의 ⏎ 활용성\t" + "\t".join([guidance] * 40) + "\n"
+        "장비운영의 계획성\t\t\n장비운영의 계획성\t" + guidance + "\n[/표]"
+    )
+    candidates = heading_candidates(text)
+    assert [item["line"] for item in candidates] == [3, 4, 6]
+    assert candidates[1]["context"].count("활용 계획") == 1
+    output = {"is_writing_template": True, "sections": [
+        {"heading_line_ids": [item["line"]], "selection_reason": "서술형 작성란입니다."}
+        for item in candidates
+    ]}
+    result = selected_outline(output, text)
+    assert [s.title for s in result] == ["총괄연구개발명 최종 목표", "연구장비의 활용성", "장비운영의 계획성"]
+    assert all(s.source_quote in text and len(s.source_quote) <= 1000 for s in result)
+    assert verify_outline({"is_writing_template": True, "sections": result}, text) == result
+    changed = result[1].model_copy(update={"title": "연구장비의 경제성"})
+    with pytest.raises(ValueError):
+        verify_outline({"is_writing_template": True, "sections": [changed]}, text)
+
+
+def test_long_merged_row_evidence_stops_at_a_complete_cell():
+    cell = "연구개발 ⏎ 최종 목표 및 주요 성과"
+    text = "연구단계\t" + "\t".join([cell] * 70)
+    output = {"is_writing_template": True, "sections": [
+        {"heading_line_ids": [1], "selection_reason": "단계별 목표를 작성합니다."}
+    ]}
+    section = selected_outline(output, text)[0]
+    assert section.title == "연구단계 연구개발 최종 목표 및 주요 성과"
+    assert section.source_quote.endswith(cell)
+    assert section.source_quote in text
+
+
 def test_line_selection_keeps_original_typo_and_multiline_title_without_model_rewriting():
     text = (
         "다. 실증의 위한 구역, 기간, 규모\n기간과 구역을 기술합니다.\n"

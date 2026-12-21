@@ -314,6 +314,8 @@ Python에서 모델에 제공한 문맥과 실제 원문을 대조하고 Spring 
 
 상단에는 작성 가능한 파일 수만 표시한다. 각 파일의 항목은 처음에 모두 선택하며, 사용자가 선택한 항목만 원문 순서로 작성한다. 작성란을 찾지 못한 파일은 아래 접이식 목록에서 다시 분석할 수 있다. 성공하면 위 목록으로 옮겨 펼치고 개수를 갱신한다.
 
+표 행에서는 반복된 병합 셀과 셀 내부 줄바꿈 기호를 정리하고 열 머리글을 제외한다. 같은 행의 작성 지침은 별도 문맥으로 전달하고 항목명에만 180자 제한을 적용한다. 모델은 원문 줄 번호를 선택한다. 정리된 제목은 원문 인용에서 같은 규칙으로 재현할 수 있어야 한다. 탭이 있는 양식은 별도 판독 버전으로 저장해 이전 표 판독 결과를 재사용하지 않는다.
+
 [ProposalInspectionService](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalInspectionService.java)는 동일 입력의 동시 요청을 합치고 `WRITABLE`·`NOT_WRITABLE` 판독 결과를 [proposal_template_snapshots](../backend/schema/proposal-template-snapshots.sql)에 저장한다. 이 테이블에는 사용자 회사 설정과 초안 본문을 넣지 않는다. `forceRefresh`는 작성란을 찾지 못한 결과를 건너뛰며 실패는 저장하지 않는다. 서버는 `selectedTitles`를 검증된 제목과 대조하고, 원문 인용과 작성 언어를 다시 확인한다.
 
 [추가 OCR](../ai/app/domains/monitoring/parsers/proposal_ocr.py)은 수집 프로세스에 원본이 남아 있고 VLM을 사용할 수 있을 때 필요한 HWP·HWPX·PDF를 대상으로 한다. 원본은 메모리에 최대 1시간, 파일당 20MiB, 전체 128개·64MiB 이내로 보관한다. ZIP 내부 파일, 원본 만료, 서버 재시작 또는 판독 실패 시에는 저장된 추출문을 사용한다. 외부 파일을 다시 다운로드하지 않는다.

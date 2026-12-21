@@ -42,7 +42,7 @@ from app.domains.analysis.proposals.language import (
     template_writing_language,
     verify_english_body,
 )
-from app.domains.analysis.proposals.outline import heading_candidates
+from app.domains.analysis.proposals.outline import heading_candidates, heading_parts
 from app.domains.analysis.workflow.retry_policy import is_timeout_error
 from app.domains.monitoring.parsers.proposal_ocr import supplement_for_form
 
@@ -124,8 +124,10 @@ def selected_outline(output, text):
         start, end = ids[0], ids[-1]
         if not (1 <= start <= end <= len(lines)) or ids != list(range(start, end + 1)):
             raise ValueError("제공된 원문 줄 번호로 제목을 선택해야 합니다.")
-        title = "\n".join(lines[start - 1 : end]).strip()
-        if any(len(line.strip()) > 180 for line in lines[start - 1 : end]):
+        selected = lines[start - 1 : end]
+        labels = [heading_parts(line)[0] for line in selected]
+        title = "\n".join(labels)
+        if not all(labels) or len(title) > 180:
             raise ValueError("표 전체 대신 개별 작성 항목을 선택해야 합니다.")
         next_start = (
             ordered[index + 1].heading_line_ids[0] if index + 1 < len(ordered) else len(lines) + 1
@@ -134,7 +136,12 @@ def selected_outline(output, text):
             raise ValueError("같은 제목 줄을 중복 선택할 수 없습니다.")
         quote = "\n".join(lines[start - 1 : min(next_start - 1, end + 8)]).strip()
         if len(quote) > 1000:
-            quote = title
+            quote = "\n".join(selected).strip()
+            if len(quote) > 1000:
+                # Do not split a repeated merged cell into a spurious extra label.
+                prefix = quote[:1000].rpartition("\t")[0]
+                labels_in_prefix = [heading_parts(row)[0] for row in prefix.splitlines()]
+                quote = prefix if labels_in_prefix == labels else quote[:1000]
         sections.append(
             TemplateSection(title=title, source_quote=quote, selection_reason=item.selection_reason)
         )
@@ -268,12 +275,25 @@ def verify_outline(output, text):
         return []
     source = _compact(text)
     seen = set()
+    positions = {}
     for section in output.sections:
         title, quote = _compact(section.title), _compact(section.source_quote)
-        if title in seen or title not in quote or quote not in source:
+        # A merged cell can occur repeatedly in the verbatim quote. Only accept
+        # the deterministic label projection of its actual source row.
+        if title in seen or quote not in source:
+            raise ValueError("항목명과 인용은 실제 양식의 원문과 일치해야 합니다.")
+        if title in quote:
+            positions[title] = source.index(title)
+        elif "\t" in section.source_quote and section.source_quote in text:
+            rows = section.source_quote.splitlines()[:3]
+            labels = [heading_parts(line)[0] for line in rows]
+            if not any(title == _compact("".join(labels[:n])) for n in range(1, len(rows) + 1)):
+                raise ValueError("표 제목이 원문 셀과 일치해야 합니다.")
+            positions[title] = source.index(quote)
+        else:
             raise ValueError("항목명과 인용은 실제 양식의 원문과 일치해야 합니다.")
         seen.add(title)
-    return sorted(output.sections, key=lambda item: source.index(_compact(item.title)))
+    return sorted(output.sections, key=lambda item: positions[_compact(item.title)])
 
 
 def normalize_draft_body(text):
@@ -381,6 +401,8 @@ is_writing_template=false, sections=[]입니다. 파일명에 양식·신청이 
 예/아니오, 해당 여부, 날짜·서명·날인, 사업명 단순 입력칸에 서술형 본문을 만들지 않습니다.
 여러 문서가 섞였으면 실제 사업계획서·신청서 작성란만 선택하고 공고·확인서 부분은 제외합니다.
 heading_candidates는 구조상 제목 후보일 뿐, 작성 가능한 항목으로 확정된 목록이 아닙니다.
+표에서는 같은 행의 작성 지침을 context에 담았습니다. 구분·내용 같은 열 제목은 제외하고
+각 행에서 독립적으로 서술을 요구하는 항목을 빠짐없이 선택합니다. 병합 셀의 반복은 한 번만 선택합니다.
 문서 끝의 별지와 표 안의 지침을 포함해 독립적인 서술형 작성 항목을 모두 원문순으로 선택합니다.
 최대 32개입니다. 목차, 작성 예시, 제출서류명만 있는 줄, 기관이 미리 설명한 문단은 제외합니다.
 신청자가 직접 답할 질문, 비어 있는 작성 공간, 구체적인 작성 지침 중 어느 것이 있는지 확인합니다.

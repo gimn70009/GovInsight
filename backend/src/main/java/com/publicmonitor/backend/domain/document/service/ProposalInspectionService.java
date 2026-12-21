@@ -32,7 +32,8 @@ public class ProposalInspectionService {
 
     // No company data, feedback or draft prose in the shared inspection cache.
     private String key(PythonProposalWriteRequest input) {
-        var data = List.of("proposal-fields-v1", input.fileHash(), input.fileName(), input.templateText());
+        var policy = input.templateText().contains("\t") ? "proposal-fields-table-v2" : "proposal-fields-v1";
+        var data = List.of(policy, input.fileHash(), input.fileName(), input.templateText());
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(mapper.writeValueAsString(data)
