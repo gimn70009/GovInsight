@@ -99,16 +99,21 @@ final class ParticipationRewriteProjection {
                 ? new HashSet<>(result.irrelevantSourceIds()) : Set.<String>of();
         var displayedRules = new ArrayList<ParticipationRule>();
         var grounded = new ArrayList<Statement>();
+        boolean rejected = false;
         if (("READY".equals(result.status()) || "PARTIAL".equals(result.status())) && result.statements() != null) for (var item : result.statements()) {
             if (valid(item, input.evidence()) && ParticipationEvidenceQuality.rejection(item.text(),
                     String.join("\n", item.supportingQuotes()), item.kind(), item.sourceIds().stream()
                     .flatMap(id -> input.evidence().get(id).stream()).map(source -> Objects.toString(source.sectionTitle(), ""))
                     .collect(java.util.stream.Collectors.joining("\n")), false) == null) {
                 var details = item.details().stream().filter(detail -> validDetail(detail, input.evidence())).limit(16).toList();
+                rejected |= details.size() < item.details().size();
                 grounded.add(new Statement(item.sourceIds(), item.criterion(), item.text(), item.groupLabel(),
                         item.supportingQuotes(), item.kind(), item.scope(), item.audience(), details, item.reviewRequired()));
             }
-            else if (item != null && item.sourceIds() != null) unresolved.addAll(item.sourceIds());
+            else if (item != null && item.sourceIds() != null) {
+                rejected = true;
+                unresolved.addAll(item.sourceIds());
+            }
         }
         var displayItems = ParticipationDisplayStatements.prepare(input, grounded, result.programScopesResolved());
         var knownPrograms = displayItems.stream().map(item -> displayScope(item.scope(), null))
@@ -197,6 +202,7 @@ final class ParticipationRewriteProjection {
         // Old READY caches may contain only rejected/unresolved evidence. Do not report absence.
         String displayStatus = ("READY".equals(status) || "PARTIAL".equals(status)) && displayedRules.isEmpty() && !unresolved.isEmpty()
                 ? "UNAVAILABLE" : status;
+        if (rejected && "READY".equals(displayStatus)) displayStatus = "PARTIAL";
         if ("UNAVAILABLE".equals(displayStatus) && displayedRules.size() > beforeRecovery)
             displayStatus = "PARTIAL";
         return new ParticipationGuide(List.of(), displayedRules, raw.variants(),

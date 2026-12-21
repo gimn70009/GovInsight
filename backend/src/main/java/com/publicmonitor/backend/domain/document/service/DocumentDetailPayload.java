@@ -1,6 +1,7 @@
 package com.publicmonitor.backend.domain.document.service;
 
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionDetailResponse.*;
+import java.util.HashSet;
 import java.util.List;
 
 /** Only version-specific derived sections are stored; live run/analysis state stays a DB read. */
@@ -20,6 +21,33 @@ public record DocumentDetailPayload(List<ResponsibleOrganization> responsibleOrg
                 .filter(item -> !ResponsibleOrganizationNames.describesPerson(item.name())).toList();
         return institutions.size() == responsibleOrganizations.size() ? this
                 : new DocumentDetailPayload(institutions, submissionGuide, participationGuide, businessType);
+    }
+    // Previously saved snapshots bypass the rewrite projection. Check only the saved display
+    // fields so a detail read never needs the original attachments or a new model call.
+    DocumentDetailPayload withoutUnconfirmedConditions() {
+        var guide = participationGuide;
+        if (guide.categories() == null || guide.categories().isEmpty()) return this;
+        var rejected = new HashSet<ParticipationRule>();
+        for (var category : guide.categories()) for (var row : category.rows()) for (var entry : row.entries()) {
+            if (!"VERIFIED".equals(entry.displayStatus())) continue;
+            var quotes = entry.supportingQuotes();
+            if (ParticipationEvidenceQuality.missingCondition(entry.rule().text(),
+                    quotes == null ? "" : String.join("\n", quotes)) != null) rejected.add(entry.rule());
+        }
+        if (rejected.isEmpty()) return this;
+        var categories = guide.categories().stream().map(category -> new ParticipationCategory(
+                category.code(), category.label(), category.rows().stream().map(row -> {
+                    var entries = row.entries().stream().filter(e -> !rejected.contains(e.rule())).toList();
+                    if (entries.size() == row.entries().size()) return row;
+                    boolean verified = entries.stream().anyMatch(e -> "VERIFIED".equals(e.displayStatus()));
+                    return new ParticipationCriterionRow(row.code(), row.label(), verified ? "STATED" : "REVIEW_REQUIRED", entries);
+                }).toList())).toList();
+        boolean verified = categories.stream().flatMap(c -> c.rows().stream()).flatMap(r -> r.entries().stream())
+                .anyMatch(e -> "VERIFIED".equals(e.displayStatus()));
+        var rules = guide.rules().stream().filter(rule -> !rejected.contains(rule)).toList();
+        String status = "PENDING".equals(guide.rewriteStatus()) ? "PENDING" : verified ? "PARTIAL" : "UNAVAILABLE";
+        return new DocumentDetailPayload(responsibleOrganizations, submissionGuide,
+                new ParticipationGuide(guide.conditions(), rules, guide.variants(), categories, status), businessType);
     }
     DocumentDetailPayload refreshing() {
         return new DocumentDetailPayload(responsibleOrganizations,

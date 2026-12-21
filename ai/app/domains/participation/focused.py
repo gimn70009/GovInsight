@@ -101,6 +101,8 @@ PROMPT = KOREAN_PROSE_POLICY + (
     ' id, quote는 L2, L2-L4, L2:C3(셀), L2:C3:P1(구절) 등 표시된 번호다. '
     '동일 주체·사업·조건별 600자 이내 직접 인용. 각주·별표 반영.\n'
     '미해결·불완전 출처는 unresolved_source_ids, 무관 출처 제외. '
+    '목차·제목만 인용하지 말고 본문에서 요건을 찾아라. '
+    '확인 불가 안내는 items와 details에 쓰지 마라. '
     '미기재를 부적격·조건 없음으로 단정 금지. '
     'recruitment는 recruitments의 0부터 센 번호, program·parent는 힌트다. '
     'scope에 모집·구역·서식명 금지.\n'
@@ -624,6 +626,8 @@ async def extract(request: RewriteRequest, model=None, on_progress=None):
     if not selected:
         if selection.candidates(request, source_fields):
             return failure("INPUT_BUDGET_EXCEEDED")
+        if any(grounding.title_only(source.excerpt) for source in request.sources):
+            return failure("HEADING_ONLY")
         return RewriteResponse(
             statements=[], evidence_only_ids=[s.id for s in request.sources], status="READY"
         )

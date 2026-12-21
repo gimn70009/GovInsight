@@ -185,7 +185,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
     <div className="business-summary__section-body">
       {pending && <SectionStatus state="loading" compact={visibleCount > 0}
         title="신청 자격을 확인하고 있습니다" description="확인이 끝나면 자동으로 반영됩니다." />}
-      {status === 'PARTIAL' && <PartialEligibilityNotice />}
+      {status === 'PARTIAL' && visibleCount > 0 && <PartialEligibilityNotice />}
       {visibleCount > 0 ? <>
         {canFilter && <div className="participation-guide__filter">
           <label htmlFor={filterId}>해당 사업</label>

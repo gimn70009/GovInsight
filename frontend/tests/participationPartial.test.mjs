@@ -49,6 +49,17 @@ test('partial eligibility keeps valid conditions visible alongside the incomplet
   assert.ok(!html.includes('신청 자격을 확인하고 있습니다'))
 })
 
+test('no verified conditions shows only the section notice without counts or expanders', () => {
+  for (const status of ['UNAVAILABLE', 'PARTIAL']) {
+    const data = detail(status)
+    data.participationGuide.categories[0].rows[0].entries[0].displayStatus = 'EVIDENCE_ONLY'
+    const html = renderToStaticMarkup(createElement(ParticipationConditions, { detail: data }))
+    assert.equal(html.match(/class="section-status /g)?.length, 1)
+    assert.doesNotMatch(html, /일부 신청 조건|조건 1개|펼치기|data-criterion|신청 요건<|항목 바로가기/)
+    if (status === 'UNAVAILABLE') assert.match(html, /신청 자격 확인을 완료하지 못했습니다/)
+  }
+})
+
 test('complete eligibility does not show the partial-result notice', () => {
   const html = render('READY')
   assert.ok(html.includes(text))
