@@ -8,6 +8,7 @@ import SettingsUrgency from '../components/SettingsUrgency'
 import SettingsProjects from '../components/SettingsProjects'
 import SettingsCertifications from '../components/SettingsCertifications'
 import SettingsFeasibilityOptions from '../components/SettingsFeasibilityOptions'
+import AnalysisSettingsPanel from '../components/AnalysisSettingsPanel'
 import { InlineError, Loading, Toast } from '../components/ui'
 import { useToast } from '../hooks/useToast'
 import { parsePreparationDays, parseUrgencyDays, settingsPresets, validateEvaluationSettings } from '../utils/evaluationSettings'
@@ -79,7 +80,7 @@ export default function SettingsPage() {
   const [draft, setDraft] = useState<EvaluationSettingsData | null>(null)
   const [preparationDaysText, setPreparationDaysText] = useState('')
   const [urgencyDaysText, setUrgencyDaysText] = useState('')
-  const [tab, setTab] = useState<'company' | 'criteria'>('company')
+  const [tab, setTab] = useState<'company' | 'criteria' | 'analysis'>('company')
   const [open, setOpen] = useState<Criterion | null>('fit')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -179,10 +180,20 @@ export default function SettingsPage() {
 
   return <div className="page settings-page">
     <header className="page-header settings-page__header"><div><span className="eyebrow">WORKSPACE SETTINGS</span><h1>우리 회사에 맞는 기회의 기준<span className="settings-heading-dot">.</span></h1><p>회사 정보를 등록하고, 원하는 사업 기회의 기준을 설정하세요.</p></div></header>
-    <div className="settings-topline"><div className="settings-tabs" role="group" aria-label="설정 화면"><button type="button" aria-pressed={tab === 'company'} onClick={() => setTab('company')}><Building2 size={20} />우리 회사 정보</button><button type="button" aria-pressed={tab === 'criteria'} onClick={() => setTab('criteria')}><Compass size={20} />기회점수 기준</button></div><div className="settings-save">{dirty && <span className="has-changes">{edited ? '저장하지 않은 변경사항' : '기본 설정 적용 중'}</span>}<button type="button" className="button button--primary" disabled={saving || loading || !dirty || conflict} onClick={() => void save()}><Save size={16} />{saving ? '저장 중…' : '변경사항 저장'}</button></div></div>
+    <div className="settings-topline">
+      <div className="settings-tabs" role="group" aria-label="설정 화면">
+        <button type="button" aria-pressed={tab === 'company'} onClick={() => setTab('company')}><Building2 size={20} />우리 회사 정보</button>
+        <button type="button" aria-pressed={tab === 'criteria'} onClick={() => setTab('criteria')}><Compass size={20} />기회점수 기준</button>
+        <button type="button" aria-pressed={tab === 'analysis'} onClick={() => setTab('analysis')}><Sparkles size={20} />분석 설정</button>
+      </div>
+      {tab !== 'analysis' && <div className="settings-save">
+        {dirty && <span className="has-changes">{edited ? '저장하지 않은 변경사항' : '기본 설정 적용 중'}</span>}
+        <button type="button" className="button button--primary" disabled={saving || loading || !dirty || conflict} onClick={() => void save()}><Save size={16} />{saving ? '저장 중…' : '변경사항 저장'}</button>
+      </div>}
+    </div>
     {error && <div className="settings-error"><InlineError message={error} />{conflict && <button type="button" className="button button--secondary" disabled={loading} onClick={() => { if (window.confirm('편집한 내용을 버리고 최신 설정을 불러올까요?')) setLoadSequence(value => value + 1) }}>최신 설정으로 다시 시작</button>}</div>}
     <fieldset className="settings-editor" disabled={saving || loading}>
-      {tab === 'company' ? <div className="settings-company">
+      {tab === 'analysis' ? <AnalysisSettingsPanel /> : tab === 'company' ? <div className="settings-company">
         <section className="settings-surface"><div className="settings-section-heading"><span className="settings-section-icon"><Building2 size={19} /></span><div><h2>우리 회사 소개</h2><p>공고의 신청 조건과 회사 역량을 비교할 때 사용합니다.</p></div></div><div className="settings-form-grid">
           <label>회사명 <span className="settings-required">*</span><input value={c.name} maxLength={100} onChange={e => companyChange('name', e.target.value)} placeholder="회사명을 입력해 주세요" /></label>
           <label>기업 유형<select value={c.type} onChange={e => companyChange('type', e.target.value as CompanyType)}>{companyTypes.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>

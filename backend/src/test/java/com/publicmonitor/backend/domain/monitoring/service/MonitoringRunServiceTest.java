@@ -67,6 +67,9 @@ class MonitoringRunServiceTest {
     @Mock
     private MonitoringScheduleRepository schedules;
 
+    @Mock
+    private com.publicmonitor.backend.domain.settings.repository.AnalysisSettingsRepository analysisSettings;
+
     private MonitoringRunService monitoringRunService;
 
     @BeforeEach
@@ -77,12 +80,15 @@ class MonitoringRunServiceTest {
                 monitoringRunRepository,
                 monitoringRunSourceRepository,
                 pythonMonitoringClient,
-                clock, schedules, true
+                clock, schedules, analysisSettings, true
         );
     }
 
     @Test
     void 활성_소스를_대상으로_수동_실행을_생성한다() {
+        var preference = com.publicmonitor.backend.domain.settings.entity.AnalysisSettings.defaults();
+        preference.configureReanalysis(true);
+        given(analysisSettings.findById(1L)).willReturn(java.util.Optional.of(preference));
         List<MonitoringSource> sources = List.of(createSource("서울시"), createSource("환경부"));
         given(monitoringSourceRepository.findAllForRunCreation()).willReturn(sources);
         given(monitoringRunRepository.save(any(MonitoringRun.class))).willAnswer(invocation -> {
@@ -104,6 +110,8 @@ class MonitoringRunServiceTest {
 
         ArgumentCaptor<MonitoringRun> runCaptor = ArgumentCaptor.forClass(MonitoringRun.class);
         verify(monitoringRunRepository).save(runCaptor.capture());
+        preference.configureReanalysis(false);
+        assertThat(runCaptor.getValue().isReanalysisEnabled()).isTrue();
         assertThat(runCaptor.getValue().getPythonJobId()).isEqualTo(jobId.toString());
         assertThat(runCaptor.getValue().getAcceptedAt()).isEqualTo(LocalDateTime.of(2026, 8, 12, 10, 0));
 
@@ -191,7 +199,7 @@ class MonitoringRunServiceTest {
     @Test
     void 예약_기능이_서버에서_꺼져_있으면_수동_대기_검사를_하지_않는다() {
         monitoringRunService = new MonitoringRunService(monitoringSourceRepository, monitoringRunRepository,
-                monitoringRunSourceRepository, pythonMonitoringClient, Clock.systemUTC(), schedules, false);
+                monitoringRunSourceRepository, pythonMonitoringClient, Clock.systemUTC(), schedules, analysisSettings, false);
         given(monitoringSourceRepository.findAllForRunCreation()).willReturn(List.of());
 
         assertThatThrownBy(() -> monitoringRunService.create(MonitoringTriggerType.MANUAL))

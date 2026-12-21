@@ -143,6 +143,7 @@ class AnalysisJobRequestServiceTest {
                 )).toList()
         )));
         assertThat(service.prepare(10L)).isEmpty();
+        assertThat(unchanged.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REUSED);
 
         if (revision > 0) {
             given(analysis.getEligibility()).willReturn(AnalysisEligibility.REVIEW_REQUIRED);
@@ -377,6 +378,24 @@ class AnalysisJobRequestServiceTest {
         );
         ReflectionTestUtils.setField(version, "id", id);
         return version;
+    }
+
+    @Test
+    void reanalysisUsesOneFullJobWithoutChangingDocumentKindOrVersion() {
+        var version = version(1, 200L, "기존 공고", "변경 없는 공고 본문입니다.");
+        ReflectionTestUtils.setField(runSource.getMonitoringRun(), "reanalysisEnabled", true);
+        var detection = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
+        given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
+                .willReturn(List.of(detection, detection));
+        given(analysisRepository.findByDocumentVersionId(200L))
+                .willReturn(Optional.of(mock(DocumentAnalysis.class)));
+
+        assertThat(service.prepare(10L).orElseThrow().documents()).singleElement().satisfies(item -> {
+            assertThat(item.changeType()).isEqualTo(DocumentChangeType.UNCHANGED_DOCUMENT);
+            assertThat(item.analysisScope()).isEqualTo("FULL");
+            assertThat(item.versionId()).isEqualTo(200L);
+        });
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYZING);
     }
 
     private DocumentDetection detection(

@@ -480,6 +480,40 @@ async def legacy_company_wording(browser, width):
         await h.close()
 
 
+async def reanalysis_with_existing_result(browser, width, success):
+    h = Harness(browser)
+    h.list_rows[0].update(changeType="UNCHANGED_DOCUMENT", analysisStatus="COMPLETED", analysisAction="CHECKING")
+    h.list_rows[1].update(changeType="UNCHANGED_DOCUMENT", analysisStatus="COMPLETED", analysisAction="REUSED")
+    h.states[1] = dict(detail(pending=False, result=analysis("READY")), changeType="UNCHANGED_DOCUMENT",
+                       analysisStatus="COMPLETED", analysisAction="REANALYZING")
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 1000})
+        rows = h.page.locator(".document-row")
+        await expect(rows.first).to_contain_text("변경 없음")
+        await expect(rows.first).to_contain_text("분석 대상 확인 중")
+        h.list_rows[0]["analysisAction"] = "REANALYZING"
+        await h.page.clock.run_for(5001)
+        await expect(rows.first).to_contain_text("재분석 중")
+        await expect(rows.last).to_contain_text("기존 분석 활용")
+        await h.open()
+        meta = h.page.locator(".document-meta")
+        await expect(meta).to_contain_text("재분석 중")
+        await expect(meta).to_contain_text("변경 없음")
+        await expect(h.page.get_by_text(SUMMARY, exact=True)).to_be_visible()
+        h.states[1]["analysisAction"] = "REANALYZED" if success else "REANALYSIS_FAILED"
+        if success:
+            h.states[1]["analysis"] = analysis("READY", "새 분석 결과입니다.")
+        await h.tick()
+        await expect(meta).to_contain_text("재분석 완료" if success else "재분석 실패")
+        await expect(h.page.get_by_text("새 분석 결과입니다." if success else SUMMARY, exact=True)).to_be_visible()
+        if not success:
+            await expect(h.page.get_by_text("재분석에 실패해 이전 분석 결과를 표시합니다.")).to_be_visible()
+        await h.stopped()
+    finally:
+        await h.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL", "msedge"))
@@ -487,6 +521,8 @@ async def main():
             await list_refreshes_until_analysis_finishes(browser)
             await legacy_company_wording(browser, 1440)
             await legacy_company_wording(browser, 390)
+            await reanalysis_with_existing_result(browser, 1440, True)
+            await reanalysis_with_existing_result(browser, 390, False)
             await failure_labels_and_readable_reason(browser, 1440)
             await failure_labels_and_readable_reason(browser, 390)
             await waiting_to_ready(browser)

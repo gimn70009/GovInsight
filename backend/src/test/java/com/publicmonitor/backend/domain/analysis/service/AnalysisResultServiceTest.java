@@ -192,6 +192,22 @@ class AnalysisResultServiceTest {
     }
 
     @Test
+    void forcedRefreshReplacesSamePolicyExactlyOnce() {
+        var existing = DocumentAnalysis.create(detection.getDocumentVersion(), "기존 분석", "[]",
+                DocumentImportance.LOW, "기존 근거", AnalysisEligibility.REVIEW_REQUIRED,
+                AnalysisFavorability.NEUTRAL, "{}", 30, OpportunityPriority.LOW,
+                "{}", "[]", "old-model", LocalDateTime.now());
+        ReflectionTestUtils.setField(run, "reanalysisEnabled", true);
+        detection.planExistingAnalysis(true);
+        given(analysisRepository.findByDocumentVersionIdForUpdate(40L)).willReturn(Optional.of(existing));
+        assertThat(service.receive(request()).storedAnalysisCount()).isEqualTo(1);
+        assertThat(existing.getSummary()).contains("지원사업");
+        assertThat(existing.getOpportunityScore()).isEqualTo(75);
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYZED);
+        assertThat(service.receive(request()).duplicateAnalysisCount()).isEqualTo(1);
+    }
+
+    @Test
     void 같은_문서_버전의_분석_결과는_중복_저장하지_않는다() {
         DocumentAnalysis existing = DocumentAnalysis.create(detection.getDocumentVersion(), "기존 분석", "[]",
                 DocumentImportance.LOW, "기존 근거", AnalysisEligibility.REVIEW_REQUIRED,
@@ -256,6 +272,7 @@ class AnalysisResultServiceTest {
 
     @Test
     void 분석이_전부_실패하면_보고서_생성_이벤트를_발행하지_않는다() {
+        detection.planExistingAnalysis(true);
         AnalysisResultRequest failedRequest = new AnalysisResultRequest(
                 10L,
                 UUID.fromString("3ed1132b-8d61-45d9-bfab-06c1ed96f202"),
@@ -272,6 +289,8 @@ class AnalysisResultServiceTest {
 
         assertThat(response.storedAnalysisCount()).isZero();
         assertThat(response.failedAnalysisCount()).isEqualTo(1);
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYSIS_FAILED);
+        org.mockito.Mockito.verifyNoInteractions(analysisRepository);
         verify(eventPublisher, never()).publishEvent(any(ProposalCompletedEvent.class));
     }
 

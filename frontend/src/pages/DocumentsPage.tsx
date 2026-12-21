@@ -55,6 +55,24 @@ const opportunityPriority = {
   LOW: ['참고', 'neutral'],
 } as const
 
+const analysisActions = {
+  CHECKING: ['분석 대상 확인 중', 'neutral'],
+  ANALYZED: ['분석 완료', 'success'],
+  REANALYZING: ['재분석 중', 'info'],
+  REANALYZED: ['재분석 완료', 'success'],
+  REUSED: ['기존 분석 활용', 'neutral'],
+  REANALYSIS_FAILED: ['재분석 실패', 'warning'],
+}
+
+function awaitingAnalysisAction(action: DocumentDetection['analysisAction']) {
+  return action === 'REANALYZING' || action === 'CHECKING'
+}
+
+function AnalysisActionBadge({ action }: { action: DocumentDetection['analysisAction'] }) {
+  const presentation = action && analysisActions[action]
+  return presentation ? <Badge tone={presentation[1]}>{presentation[0]}</Badge> : null
+}
+
 const changeLabel: Record<ChangeType, string> = {
   NEW_DOCUMENT: '신규',
   UPDATED_DOCUMENT: '수정',
@@ -335,7 +353,7 @@ export default function DocumentsPage() {
   }, [load, cancelLoad])
 
   useEffect(() => {
-    if (loading || selectedId || !documents.some(item => item.analysisStatus === 'PENDING')) return
+    if (loading || selectedId || !documents.some(item => item.analysisStatus === 'PENDING' || awaitingAnalysisAction(item.analysisAction))) return
     let active = true
     let timer: number
     async function refresh() {
@@ -546,6 +564,7 @@ export default function DocumentsPage() {
                     <Badge tone={item.changeType === 'UPDATED_DOCUMENT' ? 'warning' : item.changeType === 'NEW_DOCUMENT' ? 'info' : 'neutral'}>
                       {changeLabel[item.changeType]}
                     </Badge>
+                    <AnalysisActionBadge action={item.analysisAction} />
                     <small><Paperclip size={13} />{item.attachmentCount}개</small>
                   </span>
                 </div>
@@ -623,6 +642,7 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
         setError('')
         refreshAllowed = value.participationGuide?.rewriteStatus === 'PENDING'
           || value.submissionGuide?.notesStatus === 'PENDING'
+          || awaitingAnalysisAction(value.analysisAction)
           || (value.analysisPending && (!value.analysis || value.analysis.proposal.draftStatus === 'GENERATING'))
       } catch (cause) {
         if (!active) return
@@ -806,8 +826,11 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         <div className="document-meta">
           <span><CalendarDays size={15} />{formatDate(detail.publishedAt)}</span>
           <Badge tone={detail.changeType === 'UPDATED_DOCUMENT' ? 'warning' : detail.changeType === 'NEW_DOCUMENT' ? 'info' : 'neutral'}>{changeLabel[detail.changeType]}</Badge>
+          <AnalysisActionBadge action={detail.analysisAction} />
           <span>마지막 확인 {formatDateTime(detail.lastCheckedAt)}</span>
         </div>
+        {detail.analysisAction === 'REANALYZING' && <p role="status">재분석이 끝날 때까지 이전 분석 결과를 표시합니다.</p>}
+        {detail.analysisAction === 'REANALYSIS_FAILED' && <p role="status">재분석에 실패해 이전 분석 결과를 표시합니다.</p>}
       </header>
 
       <nav className="detail-tabs detail-tabs--summary" aria-label="문서 상세 보기">

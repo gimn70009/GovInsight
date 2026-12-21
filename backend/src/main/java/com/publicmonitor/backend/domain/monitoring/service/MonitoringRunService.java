@@ -18,6 +18,8 @@ import com.publicmonitor.backend.domain.monitoring.web.dto.CreateMonitoringRunRe
 import com.publicmonitor.backend.domain.monitoring.web.dto.MonitoringRunActivityResponse;
 import com.publicmonitor.backend.domain.monitoring.web.dto.MonitoringRunSummaryResponse;
 import com.publicmonitor.backend.global.response.PageResponse;
+import com.publicmonitor.backend.domain.settings.entity.AnalysisSettings;
+import com.publicmonitor.backend.domain.settings.repository.AnalysisSettingsRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -43,6 +45,7 @@ public class MonitoringRunService {
     private final Clock clock;
     private final MonitoringScheduleRepository schedules;
     private final boolean scheduleEnabled;
+    private final AnalysisSettingsRepository analysisSettings;
 
     public MonitoringRunService(
             MonitoringSourceRepository monitoringSourceRepository,
@@ -51,6 +54,7 @@ public class MonitoringRunService {
             PythonMonitoringClient pythonMonitoringClient,
             Clock clock,
             MonitoringScheduleRepository schedules,
+            AnalysisSettingsRepository analysisSettings,
             @Value("${app.monitoring.schedule.enabled:true}") boolean scheduleEnabled
     ) {
         this.monitoringSourceRepository = monitoringSourceRepository;
@@ -59,6 +63,7 @@ public class MonitoringRunService {
         this.pythonMonitoringClient = pythonMonitoringClient;
         this.clock = clock;
         this.schedules = schedules;
+        this.analysisSettings = analysisSettings;
         this.scheduleEnabled = scheduleEnabled;
     }
 
@@ -88,7 +93,9 @@ public class MonitoringRunService {
         MonitoringRun run = MonitoringRun.create(
                 triggerType,
                 activeSources.size(),
-                LocalDateTime.now(clock.withZone(SERVICE_ZONE))
+                LocalDateTime.now(clock.withZone(SERVICE_ZONE)),
+                analysisSettings.findById(AnalysisSettings.ID)
+                        .map(AnalysisSettings::isReanalysisEnabled).orElse(false)
         );
         MonitoringRun savedRun = monitoringRunRepository.save(run);
 

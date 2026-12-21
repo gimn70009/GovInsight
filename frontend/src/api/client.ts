@@ -24,7 +24,7 @@ import type {
   OpportunityPriority,
 } from './types'
 
-import type { EvaluationSettings, EvaluationSettingsPayload } from './evaluationSettings'
+import type { AnalysisSettings, EvaluationSettings, EvaluationSettingsPayload } from './evaluationSettings'
 
 const TOKEN_KEY = 'govinsight.accessToken'
 
@@ -59,6 +59,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAnalysisSettings: (signal?: AbortSignal) => request<AnalysisSettings>('/api/evaluation-settings/analysis', { signal }),
+  updateAnalysisSettings: (payload: AnalysisSettings) => request<AnalysisSettings>('/api/evaluation-settings/analysis', { method: 'PUT', body: JSON.stringify(payload) }),
   getEvaluationSettings: (signal?: AbortSignal) => request<EvaluationSettings>('/api/evaluation-settings', { signal }),
   updateEvaluationSettings: (payload: EvaluationSettingsPayload) => request<EvaluationSettings>('/api/evaluation-settings', { method: 'PUT', body: JSON.stringify(payload) }),
   getEmailSettings: () => request<EmailSettings>('/api/email/settings'),

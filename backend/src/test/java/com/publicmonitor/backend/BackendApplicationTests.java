@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @MockitoBean(types = {
+        com.publicmonitor.backend.domain.settings.repository.AnalysisSettingsRepository.class,
         com.publicmonitor.backend.domain.settings.repository.EvaluationSettingsRepository.class,
         com.publicmonitor.backend.domain.settings.repository.EvaluationSettingsRevisionRepository.class,
         com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository.class,

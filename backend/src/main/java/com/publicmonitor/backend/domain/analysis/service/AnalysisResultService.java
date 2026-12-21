@@ -13,6 +13,7 @@ import com.publicmonitor.backend.domain.analysis.web.dto.AnalysisResultResponse;
 import com.publicmonitor.backend.domain.analysis.web.dto.ProposalResultRequest;
 import com.publicmonitor.backend.domain.analysis.web.dto.ProposalResultResponse;
 import com.publicmonitor.backend.domain.document.entity.DocumentDetection;
+import com.publicmonitor.backend.domain.document.entity.AnalysisAction;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRun;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus;
 import com.publicmonitor.backend.domain.monitoring.repository.MonitoringRunRepository;
@@ -72,6 +73,11 @@ public class AnalysisResultService {
             DocumentDetection detection = validatedDetection(
                     request.runId(), result.detectionId(), result.documentId(), result.versionId()
             );
+            if (detection.getAnalysisAction() == AnalysisAction.REANALYZED
+                    || detection.getAnalysisAction() == AnalysisAction.ANALYZED) {
+                duplicateCount++;
+                continue;
+            }
             Map<OpportunityDimensionType, Integer> opportunityScores = result.opportunity().dimensions().stream()
                     .collect(Collectors.toMap(
                             AnalysisResultRequest.OpportunityDimension::type,
@@ -95,12 +101,15 @@ public class AnalysisResultService {
                 int previousPolicy = OpportunitySettingsMetadata.scoringPolicyVersion(existing.getOpportunityAssessment(), objectMapper);
                 if (previousRevision > settingsRevision
                         || (previousRevision == settingsRevision && previousPolicy > scoringPolicyVersion)) {
+                    detection.recordReanalysisFailure();
                     duplicateCount++;
                     continue;
                 }
+                boolean refresh = run.isReanalysisEnabled()
+                        && detection.getAnalysisAction() == AnalysisAction.REANALYZING;
                 updateComparisonSummary(existing, result);
                 updateSimilarity(existing, result);
-                if (!existing.requiresProposalSchemaUpgrade() && previousRevision == settingsRevision
+                if (!refresh && !existing.requiresProposalSchemaUpgrade() && previousRevision == settingsRevision
                         && previousPolicy == scoringPolicyVersion) {
                     duplicateCount++;
                     continue;
@@ -120,6 +129,7 @@ public class AnalysisResultService {
                         result.modelName().strip(),
                         analyzedAt
                 );
+                detection.recordAnalysis(true);
                 storedCount++;
                 continue;
             }
@@ -142,6 +152,7 @@ public class AnalysisResultService {
             updateComparisonSummary(analysis, result);
             updateSimilarity(analysis, result);
             analysisRepository.save(analysis);
+            detection.recordAnalysis(false);
             storedCount++;
         }
 
@@ -156,7 +167,7 @@ public class AnalysisResultService {
         for (AnalysisResultRequest.AnalysisFailure failure : request.failures()) {
             validatedDetection(
                     request.runId(), failure.detectionId(), failure.documentId(), failure.versionId()
-            );
+            ).recordReanalysisFailure();
         }
 
         log.info(
@@ -198,9 +209,11 @@ public class AnalysisResultService {
         LocalDateTime updatedAt = LocalDateTime.now(clock.withZone(SERVICE_ZONE));
         int updatedCount = 0;
         for (ProposalResultRequest.ProposalUpdate result : request.results()) {
-            validatedDetection(
+            DocumentDetection detection = validatedDetection(
                     request.runId(), result.detectionId(), result.documentId(), result.versionId()
             );
+            if (detection.getAnalysisAction() == AnalysisAction.REANALYSIS_FAILED
+                    || detection.getAnalysisAction() == AnalysisAction.REUSED) continue;
             DocumentAnalysis analysis = analysisRepository.findByDocumentVersionId(result.versionId())
                     .orElseThrow(() -> new AnalysisResultException(
                             AnalysisResultResponseCode.ANALYSIS_NOT_FOUND

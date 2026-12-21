@@ -42,3 +42,5 @@ export interface EvaluationSettings {
 }
 
 export interface EvaluationSettingsPayload { revision: number; data: EvaluationSettingsData }
+
+export interface AnalysisSettings { revision: number; reanalysisEnabled: boolean }

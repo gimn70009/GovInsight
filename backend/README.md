@@ -74,6 +74,14 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 `create`는 기존 테이블과 데이터를 초기화합니다. 생성 후 데이터를 유지하며 다시 실행할 때는 `none` 또는 `validate`로 전환합니다. 실제 Oracle 초기화는 이번 코드 작업에서 수행하지 않았습니다.
 
+## 모니터링 시 AI 재분석
+
+기존 Oracle DB에서 스키마 자동 갱신을 사용하지 않는 경우 시작 전에 [analysis-reanalysis.sql](schema/analysis-reanalysis.sql)을 한 번 적용합니다. `analysis_settings`에 공통 설정을 보관하고 `monitoring_runs.reanalysis_enabled`에 수동·예약 실행 생성 시점의 값을 저장합니다. 과거 실행은 꺼짐으로 처리하고 과거 감지 기록의 `document_detections.analysis_action`은 비워 둡니다.
+
+- 관리자용 `GET /api/evaluation-settings/analysis`의 초기 응답 데이터는 `{"revision":0,"reanalysisEnabled":false}`입니다. 같은 경로에 `PUT`으로 조회한 revision과 원하는 값을 전달합니다. 다른 관리자가 먼저 변경했으면 409로 응답하므로 다시 조회합니다.
+- 설정은 회사 정보 및 점수 기준의 revision과 독립적입니다. 켜면 매 실행에서 분석 가능한 변경 없는 문서도 전체 분석합니다. 끄면 기존 재사용 및 필요한 갱신 규칙을 따릅니다. 저장만으로 모니터링을 시작하지 않습니다.
+- 감지 목록·상세 응답의 `changeType`은 수집 결과, `analysisStatus`는 저장 결과의 이용 가능 상태, `analysisAction`은 해당 감지의 작업을 나타냅니다. 기존 결과가 있으면 대상 확인 중은 `CHECKING`, 기존 분석 활용은 `REUSED`, 재분석 중은 `REANALYZING`, 재분석 성공은 `REANALYZED`, 실패는 `REANALYSIS_FAILED`입니다. 최초 저장 성공은 `ANALYZED`입니다. 작업 정보가 없으면 null입니다. 이전 성공 결과가 있으면 재분석에 실패해도 `analysisStatus`는 `COMPLETED`입니다.
+
 ## 수집 결과 대기 시간과 복구
 
 수집 결과가 유실되거나 AI 프로세스가 중단되어도 다음 자동 실행을 막지 않도록, 수집 단계가 기본 1시간을 넘기면 실행·소스를 실패로 정리합니다. 시작 10초 후부터 1분마다 최대 100건을 확인하며 예약 실행 직전에도 정리합니다. 기존 데이터베이스 스키마를 그대로 사용합니다.

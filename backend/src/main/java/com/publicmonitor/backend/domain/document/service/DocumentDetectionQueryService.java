@@ -91,7 +91,9 @@ public class DocumentDetectionQueryService {
                 row.opportunityPriority(),
                 row.lastCheckedAt(),
                 DocumentAnalysisStatusResolver.resolve(row.importance() != null,
-                        row.analysisRunStatus(), row.analysisTaskState())
+                        row.analysisRunStatus(), row.analysisTaskState()),
+                DocumentAnalysisStatusResolver.action(row.analysisAction(), row.importance() != null,
+                        row.runId(), row.latestRunId(), row.analysisRunStatus(), row.analysisTaskState())
         );
     }
 }

@@ -35,7 +35,7 @@ public class AnalysisJobRequestService {
     private final com.publicmonitor.backend.domain.settings.service.EvaluationSettingsService evaluationSettings;
     private final tools.jackson.databind.ObjectMapper objectMapper;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Optional<PythonAnalysisJobRequest> prepare(Long runId) {
         var snapshot = evaluationSettings.currentSnapshot();
         long revision = snapshot == null ? 0 : snapshot.revision();
@@ -46,11 +46,15 @@ public class AnalysisJobRequestService {
             if (!versions.add(versionId)) continue;
             var existing = analysisRepository.findByDocumentVersionId(versionId).orElse(null);
             boolean full = existing == null || detection.getChangeType() != DocumentChangeType.UNCHANGED_DOCUMENT
+                    || detection.getMonitoringRunSource().getMonitoringRun().isReanalysisEnabled()
                     || requiresFullAnalysis(existing, revision);
+            if (existing != null) detection.planExistingAnalysis(full);
             if (!full && !requiresLegalReview(existing.getComparisonSummary())) continue;
             var request = toRequest(detection, full ? null : existing);
             if (hasAnalyzableText(request)) {
                 documents.add(request);
+            } else {
+                detection.recordReanalysisFailure();
             }
         }
 
@@ -60,7 +64,7 @@ public class AnalysisJobRequestService {
     }
 
     // Isolate preparation failures so the caller can commit its retry counter.
-    @Transactional(readOnly = true, propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public Optional<PythonAnalysisJobRequest> prepareForRecovery(Long runId) {
         return prepare(runId);
     }

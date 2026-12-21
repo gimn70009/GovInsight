@@ -27,6 +27,8 @@ public record DocumentDetectionDetailResponse(
         boolean analysisPending,
         @Schema(description = "분석 상태: PENDING/COMPLETED/FAILED. 제안 준비 여부와 별개")
         com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus analysisStatus,
+        @Schema(description = "이번 감지에서 수행한 분석 작업. 과거 기록은 null")
+        com.publicmonitor.backend.domain.document.entity.AnalysisAction analysisAction,
         @Schema(description = "분석 실패 시 원문 확인 안내. 내부 오류 정보는 노출하지 않음", nullable = true)
         String analysisFailureReason,
         List<Attachment> attachments,

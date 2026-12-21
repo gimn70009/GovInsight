@@ -8,6 +8,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.publicmonitor.backend.domain.analysis.entity.DocumentImportance;
+import com.publicmonitor.backend.domain.analysis.entity.AnalysisTask;
+import com.publicmonitor.backend.domain.document.entity.AnalysisAction;
+import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionException;
@@ -29,12 +32,28 @@ class DocumentDetectionQueryServiceTest {
     private DocumentDetectionRepository detectionRepository;
 
     @Test
+    void 재분석_표시는_현재와_이전_실행을_구분한다() {
+        var status = MonitoringRunStatus.COLLECTED;
+        var running = AnalysisTask.State.RUNNING;
+        assertThat(DocumentAnalysisStatusResolver.action(null, true, 2L, 2L, status, running))
+                .isEqualTo(AnalysisAction.CHECKING);
+        assertThat(DocumentAnalysisStatusResolver.action(null, true, 1L, 2L, status, running)).isNull();
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 2L, 2L, status, running))
+                .isEqualTo(AnalysisAction.REANALYZING);
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 1L, 2L, status, running))
+                .isEqualTo(AnalysisAction.REANALYSIS_FAILED);
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 2L, 2L, status, AnalysisTask.State.FAILED))
+                .isEqualTo(AnalysisAction.REANALYSIS_FAILED);
+    }
+
+    @Test
     void 감지_문서를_회사_대응_우선순위와_함께_조회한다() {
         LocalDateTime checkedAt = LocalDateTime.of(2026, 8, 21, 13, 31, 55);
         DocumentDetectionSummaryRow item = new DocumentDetectionSummaryRow(
                 3L, 15L, 8L, 10L, "기후에너지환경부", "공지/공고", "기업 지원사업 모집 공고",
                 DocumentChangeType.NEW_DOCUMENT, 2, DocumentImportance.HIGH, 60,
-                OpportunityPriority.NORMAL, checkedAt, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null
+                OpportunityPriority.NORMAL, checkedAt, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null,
+                AnalysisAction.ANALYZED, 3L
         );
         given(detectionRepository.findFilteredSummaries(3L, null, null, null, null, false, PageRequest.of(0, 20)))
                 .willReturn(List.of(item));
@@ -46,6 +65,7 @@ class DocumentDetectionQueryServiceTest {
 
         assertThat(response.content()).singleElement().satisfies(summary -> {
             assertThat(summary.runId()).isEqualTo(3L);
+            assertThat(summary.analysisAction()).isEqualTo(AnalysisAction.ANALYZED);
             assertThat(summary.importance()).isEqualTo(DocumentImportance.HIGH);
             assertThat(summary.opportunityScore()).isEqualTo(60);
             assertThat(summary.opportunityPriority()).isEqualTo(OpportunityPriority.NORMAL);
@@ -87,7 +107,7 @@ class DocumentDetectionQueryServiceTest {
         PageRequest pageRequest = PageRequest.of(3, 2);
         var item = new DocumentDetectionSummaryRow(3L, 15L, 8L, 10L,
                 "기관", "게시판", "할인 50%_AI!", DocumentChangeType.NEW_DOCUMENT,
-                0, DocumentImportance.NORMAL, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null);
+                0, DocumentImportance.NORMAL, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null, null, 3L);
         given(detectionRepository.findFilteredSummaries(3L, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, pageRequest))
                 .willReturn(List.of(item, item));
@@ -112,7 +132,7 @@ class DocumentDetectionQueryServiceTest {
         PageRequest pageRequest = PageRequest.of(0, 20);
         var item = new DocumentDetectionSummaryRow(3L, 15L, 8L, 10L,
                 "기관", "게시판", "미분석", DocumentChangeType.NEW_DOCUMENT,
-                0, null, null, null, LocalDateTime.of(2026, 10, 1, 0, 0), com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COLLECTED, null);
+                0, null, null, null, LocalDateTime.of(2026, 10, 1, 0, 0), com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COLLECTED, null, null, 3L);
         given(detectionRepository.findFilteredSummaries(null, null, null, null, null, false, pageRequest))
                 .willReturn(List.of(item));
         given(detectionRepository.countPriorities(null, null, null, null))

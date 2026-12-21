@@ -78,6 +78,9 @@ public class DocumentDetectionDetailService {
                 analysisResponse,
                 analysisPending,
                 analysisStatus,
+                DocumentAnalysisStatusResolver.action(detection.getAnalysisAction(), analysis != null,
+                        detection.getMonitoringRunSource().getMonitoringRun().getId(), processing.runId(),
+                        processing.runStatus(), processing.taskState()),
                 analysisStatus == DocumentAnalysisStatus.FAILED ? failureReason(version) : null,
                 attachments,
                 saved.responsibleOrganizations(),
@@ -93,13 +96,13 @@ public class DocumentDetectionDetailService {
                 .orElse(detection);
         MonitoringRun run = latestDetection.getMonitoringRunSource().getMonitoringRun();
         if (!MonitoringRunStatus.inProgress().contains(run.getStatus())) {
-            return new ProcessingState(run.getStatus(), null);
+            return new ProcessingState(run.getId(), run.getStatus(), null);
         }
-        return new ProcessingState(run.getStatus(), analysisTaskRepository.findByRunId(run.getId())
+        return new ProcessingState(run.getId(), run.getStatus(), analysisTaskRepository.findByRunId(run.getId())
                 .map(AnalysisTask::getState).orElse(null));
     }
 
-    private record ProcessingState(MonitoringRunStatus runStatus, AnalysisTask.State taskState) {}
+    private record ProcessingState(Long runId, MonitoringRunStatus runStatus, AnalysisTask.State taskState) {}
 
     private String failureReason(DocumentVersion version) {
         boolean hasText = version.getContentText() != null && !version.getContentText().isBlank();

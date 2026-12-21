@@ -21,7 +21,8 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
                 source.organizationName, source.boardName, version.title,
                 detection.changeType, version.attachmentCount, analysis.importance,
                 analysis.opportunityScore, analysis.opportunityPriority, detection.detectedAt,
-                latestDetection.monitoringRunSource.monitoringRun.status, analysisTask.state
+                latestDetection.monitoringRunSource.monitoringRun.status, analysisTask.state,
+                detection.analysisAction, latestDetection.monitoringRunSource.monitoringRun.id
             )
             from DocumentDetection detection
             join detection.document document

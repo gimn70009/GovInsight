@@ -99,9 +99,11 @@ export interface DocumentPageResponse extends PageResponse<DocumentDetection> {
 export type ChangeType = 'NEW_DOCUMENT' | 'UPDATED_DOCUMENT' | 'UNCHANGED_DOCUMENT'
 
 export type DocumentAnalysisStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+export type AnalysisAction = 'CHECKING' | 'ANALYZED' | 'REANALYZING' | 'REANALYZED' | 'REUSED' | 'REANALYSIS_FAILED'
 
 export interface DocumentDetection {
   analysisStatus: DocumentAnalysisStatus
+  analysisAction?: AnalysisAction | null
   runId: number
   detectionId: number
   documentId: number
@@ -339,6 +341,7 @@ export interface BusinessTypeSummary {
 
 export interface DocumentDetail {
   analysisStatus: DocumentAnalysisStatus
+  analysisAction?: AnalysisAction | null
   analysisFailureReason: string | null
   detectionId: number
   analysisPending: boolean
