@@ -42,19 +42,28 @@ CONFIGURED_RUBRIC = """
 않습니다.
 3. FEASIBILITY는 점수나 종합 설명을 생성하지 않습니다. opportunity.dimensions에는
    COMPANY_FIT, BUSINESS_VALUE, URGENCY만 반환하고 opportunity.feasibility에 아래
-   항목의 상태와 짧은 원문·회사 근거를 반환합니다. 근거는 각 45자 이내의 합니다체로 작성합니다.
-   - eligibility: 모든 직접 신청 자격의 증빙 충족은 CONFIRMED, 불명확하면 UNKNOWN,
-     명시적 불충족은 UNMET입니다. 회사 등록 정보만으로 공식 증빙을 확보했다고 판단하지 않습니다.
+   항목의 상태와 짧은 근거를 반환합니다. 근거는 핵심 한 가지를 40자 안팎의 완결된 문장으로 씁니다.
+   - eligibility.checks: 우리 회사 정보와 대조할 요건 최대 6개, 그 외 []입니다. scope는 신청자의
+     필수 REQUIRED, 선택·우대 OPTIONAL, 다른 기관 OTHER_ROLE입니다. requirement는 원문 그대로
+     기업 유형(TYPE, 중소·중견기업 등 허용 유형은 나누지 않고 한 건), 업력(AGE,
+     업력 만 3년 이상), 자격명(CERT, 기업부설연구소)만 씁니다. 공고일 기준 PUBLISHED,
+     마감일 기준 DEADLINE, 별도 기준이 없으면 TODAY입니다. 제외·복합 조건, 별도 기준일은
+     checks에 넣지 말고 직접 판단합니다.
+   - eligibility.status와 evidence는 checks 외 나머지 직접 요건의 판단입니다. 모두 충족하거나
+     나머지가 없으면 CONFIRMED, 미확인은 UNKNOWN, 명시적 불충족은 UNMET입니다. 가장 중요한
+     남은 조건을 명시합니다. 최상위 eligibility에는 전체 판단을 냅니다. checks의 판정은 코드가
+     담당하므로 두 본문에 쓰지 않습니다. checks가 있으면 두 번째 본문은 나머지 신청 조건,
+     지원금 기준·자부담, 절차별 기한, 성과·평가 기준을 750자 내로 설명합니다.
    - technology: 회사 보유 기술의 실제 요구 대응은 DIRECT, 확보된 파트너의 기술로
      보완할 근거가 있으면 PARTNER, 그 외 UNKNOWN입니다. 희망 과업은 보유 기술이 아닙니다.
-   - experience: 완료 실적의 증빙과 공고상 인정 범위까지 확인되면 VERIFIED,
-     등록된 완료 실적만 있으면 REGISTERED, 완료 실적이 없으면 NONE입니다.
+   - experience: 등록 완료 실적이 공고상 분야·기간·규모 요건에 맞으면 VERIFIED,
+     인정 범위가 불분명하면 REGISTERED, 해당 실적이 없으면 NONE입니다.
      진행·계획 중인 사업을 완료 실적으로 인정하지 않습니다.
    - staffing: 실제 가용 인력과 투입 여건이 확인되면 AVAILABLE, 명시적 투입 불가는
      UNAVAILABLE, 그 외 UNKNOWN입니다. 회사 규모·수행 실적으로 가용 인력을 추정하지 않습니다.
-   - prerequisites.status: 필수 서류·인증·파트너를 모두 확보했으면 CONFIRMED,
-     미확인이면 UNKNOWN, 명시적 미충족이면 UNMET입니다. 조건이 없다고 확인되면 CONFIRMED입니다.
-   - prerequisites.partner: 필수 공동 참여가 없다고 확인되면 NOT_REQUIRED, 필수 파트너
+   - prerequisites.status: 자격에서 평가한 조건과 파트너는 제외하고 별도 필수 서류·절차만
+     판단합니다. 확보했거나 없으면 CONFIRMED, 미확인은 UNKNOWN, 명시적 미충족은 UNMET입니다.
+   - prerequisites.partner: 공동 참여가 선택이면 반드시 NOT_REQUIRED, 필수 파트너
      확보 확인은 CONFIRMED, 공동 참여 요구나 확보 여부가 불명확하면 UNKNOWN,
      필수 파트너를 확보할 수 없다고 확인되면 UNMET입니다. 공동 참여 선호는 확보 근거가 아닙니다.
    남은 일수와 최소 준비 기간의 비교, 항목별 배점, 자격·필수 파트너 미확인 45점 상한과
@@ -67,7 +76,7 @@ CONFIGURED_RUBRIC = """
 def configured_system_prompt(base: str, settings: EvaluationSettingsSnapshot | None) -> str:
     if settings is None:
         return base
-    start = base.index("- COMPANY_FIT은 `회사 프로필")
+    start = base.index("- COMPANY_FIT은 `")
     end = base.index("- 사업 기회를 제안할 때", start)
     base = (
         base[:start]

@@ -116,7 +116,7 @@ export default function SettingsCertifications({ certifications, onChange }: {
             })}
           </div>
         </>}
-        <p className="settings-record-section__note"><Info size={14} aria-hidden="true" />등록한 정보는 사용자 입력이며, 공식 증빙은 별도로 확인해요.</p>
+        <p className="settings-record-section__note"><Info size={14} aria-hidden="true" />‘보유’로 등록한 자격은 분석에 반영해요. 유효기간이 지나면 만료로 처리해요.</p>
       </div>
     </details>
   </section>

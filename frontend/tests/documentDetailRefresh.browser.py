@@ -441,11 +441,52 @@ async def list_refreshes_until_analysis_finishes(browser):
         await h.close()
 
 
+async def legacy_company_wording(browser, width):
+    h = Harness(browser)
+    result = analysis("READY", "회사 프로필에는 지원 이력이 없습니다.")
+    connections = [
+        "이번 공고의 반도체 분야는 우리 회사의 제조 데이터 분석 경험과 연결됩니다.",
+        "OEE 시스템에서 로그 분석을 자동화했습니다. 이 경험은 설비 가동 분석 역량을 보여줍니다.",
+        "진행 중인 예지보전 과제의 성능은 아직 검증되지 않았습니다.",
+        "사업화 평가에서 현장 구축 경험은 강점입니다. 반복 판매 실적은 별도 근거가 필요합니다.",
+    ]
+    result["proposal"]["sections"][0]["body"] = "\n\n".join(connections)
+    result["proposal"]["sections"][1]["body"] = (
+        "회사 프로필에는 해당 1단계 지원 이력이 없어 현재 회사 정보에서 확인되지 않습니다.\n\n"
+        "사업자등록 정보와 기업부설연구소 인정서를 확인합니다."
+    )
+    h.states[1] = detail(pending=False, result=result)
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 1000})
+        await h.open()
+        await expect(h.page.locator(".summary-text")).to_have_text("우리 회사 정보에는 지원 이력이 없습니다.")
+        company_card = h.page.locator(".notice-insights .proposal-step").first
+        await expect(company_card.locator("h4")).to_have_text("우리 회사와 연결되는 부분")
+        await expect(company_card.locator("p")).to_have_text(connections)
+        gaps = await company_card.locator("p").evaluate_all(
+            "ps => ps.slice(1).map((p, i) => p.getBoundingClientRect().top - ps[i].getBoundingClientRect().bottom)"
+        )
+        assert gaps == [4] * (len(connections) - 1)
+        assert await company_card.evaluate("el => el.scrollWidth <= el.clientWidth")
+        paragraphs = h.page.locator(".notice-insights .proposal-step").nth(1).locator("p")
+        await expect(paragraphs).to_have_text([
+            "우리 회사 정보에서 해당 1단계 지원 이력이 확인되지 않습니다.",
+            "사업자등록 정보와 기업부설연구소 인정서를 확인합니다.",
+        ])
+        await expect(h.page.locator(".insight-grid")).to_contain_text("우리 회사 정보와 공고의 신청 조건")
+        await h.stopped()
+    finally:
+        await h.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL", "msedge"))
         try:
             await list_refreshes_until_analysis_finishes(browser)
+            await legacy_company_wording(browser, 1440)
+            await legacy_company_wording(browser, 390)
             await failure_labels_and_readable_reason(browser, 1440)
             await failure_labels_and_readable_reason(browser, 390)
             await waiting_to_ready(browser)

@@ -7,7 +7,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
@@ -221,13 +221,8 @@ class ProposalWriteResponse(CamelCaseModel):
 
 
 def draft_profile(settings: EvaluationSettingsSnapshot | None, today: str) -> dict:
-    if settings is not None:
-        # The registration may still say HELD after the certificate has expired.
-        settings = settings.model_copy(deep=True)
-        for cert in settings.data.company.certifications:
-            if cert.expires_on and cert.expires_on.isoformat() < today:
-                cert.status = "EXPIRED"
-    return json.loads(serialize_company_profile(profile_for_settings(settings)))
+    profile = profile_for_settings(settings, date.fromisoformat(today))
+    return json.loads(serialize_company_profile(profile))
 
 
 def company_evidence(profile: dict) -> list[str]:
@@ -402,7 +397,8 @@ is_writing_template=false, sections=[]입니다. 파일명에 양식·신청이 
 여러 문서가 섞였으면 실제 사업계획서·신청서 작성란만 선택하고 공고·확인서 부분은 제외합니다.
 heading_candidates는 구조상 제목 후보일 뿐, 작성 가능한 항목으로 확정된 목록이 아닙니다.
 표에서는 같은 행의 작성 지침을 context에 담았습니다. 구분·내용 같은 열 제목은 제외하고
-각 행에서 독립적으로 서술을 요구하는 항목을 빠짐없이 선택합니다. 병합 셀의 반복은 한 번만 선택합니다.
+각 행에서 독립적으로 서술을 요구하는 항목을 빠짐없이 선택합니다.
+병합 셀의 반복은 한 번만 선택합니다.
 문서 끝의 별지와 표 안의 지침을 포함해 독립적인 서술형 작성 항목을 모두 원문순으로 선택합니다.
 최대 32개입니다. 목차, 작성 예시, 제출서류명만 있는 줄, 기관이 미리 설명한 문단은 제외합니다.
 신청자가 직접 답할 질문, 비어 있는 작성 공간, 구체적인 작성 지침 중 어느 것이 있는지 확인합니다.

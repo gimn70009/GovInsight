@@ -28,6 +28,9 @@ from app.domains.analysis.tasks import _analyze_documents
 from app.domains.analysis.workflow.agent import (
     SYSTEM_PROMPT,
     AgentAnalysis,
+    BaseAnalysisDraft,
+    ConfiguredBaseAnalysisDraft,
+    InsightDraft,
     LangChainAnalysisRunner,
     _normalize_base_proposal,
     _strategy_instruction,
@@ -442,6 +445,35 @@ def test_change_type_strategy_defines_readable_proposal_sections(
     instruction = _strategy_instruction(change_type)
 
     assert all(title in instruction for title in section_titles)
+    assert "주제가 바뀔 때만" in instruction
+    assert "실제 수행한 작업" in instruction
+    assert "진행 중·계획 단계" in instruction
+    assert "공고에 없는 기술 수요" in instruction
+    assert "입증된 범위와 추가 검증" in instruction
+
+
+@pytest.mark.parametrize("schema", [BaseAnalysisDraft, ConfiguredBaseAnalysisDraft])
+def test_only_the_internal_model_requests_paragraph_arrays(schema) -> None:
+    from openai import pydantic_function_tool
+
+    definition = pydantic_function_tool(schema)["function"]["parameters"]
+    body = definition["$defs"]["InsightDraft"]["properties"]["body"]
+    assert body["type"] == "array" and body["items"]["type"] == "string"
+    assert body["minItems"] == 1 and "maxItems" not in body
+    assert ProposalSection.model_json_schema()["properties"]["body"]["type"] == "string"
+
+
+def test_insight_body_preserves_paragraphs_and_checks_combined_length() -> None:
+    title = "우리 회사와 연결되는 부분"
+    text = "공고에 제시된 과업과 연결할 근거가 부족합니다."
+    for value in (text, [text], ["  ", text + "  "]):
+        assert InsightDraft.model_validate({"title": title, "body": value}).body == text
+    parts = ["가" * 499, "나" * 499]
+    result = InsightDraft.model_validate({"title": title, "body": parts})
+    assert result.model_dump()["body"] == "\n\n".join(parts)
+    for invalid in ([], ["  "], [text, 1], [parts[0], parts[1] + "다"]):
+        with pytest.raises(ValueError):
+            InsightDraft.model_validate({"title": title, "body": invalid})
 
 
 def test_system_prompt_uses_consistent_polite_tone() -> None:
@@ -469,7 +501,7 @@ def test_graph_normalizes_high_importance_without_company_relevance() -> None:
 
 def test_system_prompt_calibrates_importance_and_opportunity_scores() -> None:
     assert "마감일이 임박했다는 사실만으로 HIGH" in SYSTEM_PROMPT
-    assert "핵심 산업: 회사 프로필의 targetIndustries와 직접 일치 40점" in SYSTEM_PROMPT
+    assert "핵심 산업: 우리 회사 정보의 targetIndustries와 직접 일치 40점" in SYSTEM_PROMPT
     assert "단순 모니터링·관제·데이터 수집·시각화·플랫폼 통합·시스템 운영 0점" in SYSTEM_PROMPT
     assert "직접 경제가치: 계약·지원 금액과 회사 수혜가 명시됨 35점" in SYSTEM_PROMPT
     assert "신청·입찰 자격: 회사가 직접 충족함이 확인됨 30점" in SYSTEM_PROMPT
@@ -632,6 +664,34 @@ def test_graph_normalizes_urgency_to_zero_when_company_has_no_action(
     assert result.opportunity.dimensions[3].score == 0
 
 
+def test_settings_name_is_consistent_in_analysis_without_changing_evidence() -> None:
+    candidate = analysis(Favorability.NOT_APPLICABLE, proposal_body=(
+        "회사 프로필에는 1단계 지원 이력이 없어 현재 회사 정보에서 확인되지 않습니다. "
+        "현재 회사 정보에서 투자 금액을 확인할 수 없습니다."
+    ))
+    draft = candidate.draft
+    draft.summary = "회사 프로필은 신청 조건을 확인하는 데 사용했습니다."
+    draft.reason = "우리 회사 프로필이 공고의 신청 요건과 일치합니다."
+    draft.key_points = ["회사 프로필과 공고를 비교합니다.", "사업자등록 정보와 기관소개 자료(기업 프로필)",
+                        "등록 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요."]
+    draft.opportunity.dimensions[0].reason = "회사 프로필을 참고해 사용자 등록 정보로 확인했습니다."
+    draft.comparison_summary.purpose = "회사 프로필을 제출하는 사업입니다."
+    runner = SequencedRunner([candidate])
+    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=1).analyze(document()))
+    assert runner.call_count == 1
+    assert result.summary.startswith("우리 회사 정보는 ")
+    assert result.reason.startswith("우리 회사 정보가 ")
+    assert result.key_points == [
+        "우리 회사 정보와 공고를 비교합니다.", "사업자등록 정보와 기관소개 자료(기업 프로필)",
+        "우리 회사 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요.",
+    ]
+    assert result.opportunity.dimensions[0].reason == "우리 회사 정보를 참고해 우리 회사 정보로 확인했습니다."
+    assert result.proposal.sections[1].body == (
+        "우리 회사 정보에서 1단계 지원 이력이 확인되지 않습니다. 우리 회사 정보에서 투자 금액을 확인할 수 없습니다."
+    )
+    assert result.comparison_summary.purpose == "회사 프로필을 제출하는 사업입니다."
+
+
 def test_graph_normalizes_internal_company_profile_field_without_retry() -> None:
     runner = SequencedRunner(
         [
@@ -655,7 +715,7 @@ def test_graph_normalizes_internal_company_profile_field_without_retry() -> None
     assert "targetIndustries" not in reason
     assert "unknownFields" not in reason
     assert "회사의 대상 산업" in reason
-    assert "추가 확인이 필요한 회사 정보" in reason
+    assert "추가 확인이 필요한 우리 회사 정보" in reason
     assert result.opportunity.dimensions[3].score == 90
 
 
@@ -788,7 +848,13 @@ def test_notice_insights_do_not_relabel_legacy_strategy() -> None:
 
 def test_notice_insights_preserve_detailed_explanations_without_summary() -> None:
     candidate = analysis(Favorability.NOT_APPLICABLE)
-    detailed = "회사에서 확인된 제조 데이터 분석 역량은 공고의 현장 데이터 처리 요구와 관련됩니다. " * 9
+    detailed = (
+        "회사에서 확인된 제조 데이터 분석 역량은 공고의 현장 데이터 처리 요구와 관련됩니다. "
+        "반도체 설비 로그 분석 경험은 설비별 이벤트를 수집하고 결측 구간을 찾는 데 활용할 수 있습니다. "
+        "웨이퍼 공정 이력 관리 경험은 장비별 생산성과 품질 지표를 함께 비교하는 과업과 연결됩니다. "
+        "기존 대시보드 개발 실적은 분석 결과를 작업자에게 전달하는 화면 구성에 도움이 됩니다. "
+        "신규 장비의 통신 규격에 맞춰 데이터를 변환하는 기능과 장애 발생 시 복구 절차는 추가로 필요합니다."
+    )
     detailed += "\n\n다만 현장 적용 경험과 신청 자격은 별도로 확인해야 합니다."
     candidate.draft.proposal.sections[0].body = detailed
     candidate.draft.proposal.sections.append(ProposalSection(title="공고 해석", body="과거 형식의 상단 요약 문장입니다."))
@@ -799,8 +865,27 @@ def test_notice_insights_preserve_detailed_explanations_without_summary() -> Non
     assert [section.title for section in result.proposal.sections] == ["우리 회사와 연결되는 부분", "이 공고에서 중요하게 볼 점"]
 
 
+def test_notice_insights_deduplicate_complete_sentences_only_without_retry() -> None:
+    candidate = analysis(Favorability.NOT_APPLICABLE)
+    shared = "회사는 제조 장비의 이상 징후를 분석한 실적이 있습니다."
+    lead = "이 사업은 1단계 참여기업의 후속 연구개발만 지원합니다."
+    contract = "2025. 4. 1. 이후 체결한 3.5억 원의 투자계약만 인정합니다."
+    exception = "공동기관의 투자금은 합산하지 않습니다."
+    deadlines = "과제 접수는 1월 11일 16시까지입니다. 투자심사 접수는 1월 18일 15시까지입니다."
+    first, second = candidate.draft.proposal.sections
+    first.body = f"{shared} {shared}"
+    second.body = f"{lead} {shared}\n\n{contract} {exception}\n\n{contract}\n\n{deadlines}"
+    runner = SequencedRunner([candidate])
+    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    assert runner.call_count == 1
+    assert result.proposal.sections[0].body == shared
+    assert result.proposal.sections[1].body == f"{lead}\n\n{contract} {exception}\n\n{deadlines}"
+
+
 @pytest.mark.parametrize("bad_body", [
     "중요한 조건을 확인했습니다. 세부 산출 근거나 추",
+    "우리 회사의 공정 관리 경험은\n\n현장 실증 성과는 아직 확인되지 않습니다.",
+    "산업적 연관성: 반도체 제조 현장에 적용할 수 있습니다.",
     "핵심 판단: 회사 기술과 연결됩니다. 공고 근거: 실증이 필요합니다.",
 ])
 def test_notice_insights_retry_incomplete_or_labeled_text(bad_body: str) -> None:
@@ -1207,7 +1292,7 @@ def test_updated_attachment_evidence_and_change_focus_reach_model_and_saved_insi
     assert "+필수 서류는 신청서와 납세증명서입니다." in prompt
     assert "attachmentComparison" in prompt
     assert runner._analysis_model.ainvoke.await_count == 1
-    assert generated.proposal.sections[1].body == insight
+    assert generated.proposal.sections[1].body == insight.replace("현재 회사 정보", "우리 회사 정보")
 
 
 @pytest.mark.parametrize("source_limit", [40_000, 16_000])

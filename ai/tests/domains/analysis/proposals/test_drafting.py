@@ -334,7 +334,7 @@ def test_skip_reason_lists_missing_attachment_and_eligibility_confirmation() -> 
     assert proposal_runner.call_count == 0
     assert "회사 적합도는 55점" in generated.proposal.draft_reason
     assert "내용 분석이 완료된 첨부 양식이 없어" in generated.proposal.draft_reason
-    assert "신청 자격은 회사의 공식 증빙으로 추가 확인해야 합니다." in (
+    assert "신청 자격 중 아직 확인되지 않은 조건이 있습니다." in (
         generated.proposal.draft_reason
     )
     assert generated.proposal.draft_reason.endswith(
@@ -555,6 +555,63 @@ def test_supplements_submission_forms_omitted_by_model() -> None:
         if item.title == "참여확인서"
     )
     assert supplemented.source.location == "붙임2. 제출서류 양식.zip"
+
+
+def test_supplemented_requirements_respect_saved_certificates_and_age() -> None:
+    from tests.domains.analysis.proposals.test_attachment_fields import configured
+
+    request = document(with_attachment=False)
+    request.evaluation_settings = configured()
+    cert = request.evaluation_settings.data.company.certifications[0]
+    cert.name = "기업부설연구소 인정서"
+    cert.expires_on = None
+    request.content_text = (
+        "신청기관은 기업부설연구소 인정서를 보유해야 합니다. "
+        "국내기업은 창업 1년 이상 경과하여야 합니다. "
+        "공동기관은 별도 인증서를 보유해야 합니다."
+    )
+    proposal = asyncio.run(ProposalRunner().generate(request, result()))
+    _retain_verified_source_references(proposal, request)
+    items = proposal.preparation.eligibility_checklist
+    confirmed = [
+        i for i in items if i.company_evidence_level == CompanyEvidenceLevel.USER_CONFIRMED
+    ]
+    assert len(confirmed) == 2
+    assert all(i.condition_score == 100 for i in confirmed)
+    assert any("기업부설연구소 인정서" in i.detail for i in confirmed)
+    assert any("2021-07-27" in i.detail for i in confirmed)
+    _build_preparation_highlights(proposal.preparation)
+    gaps = proposal.preparation.strategy.critical_gaps
+    assert all("운영 기간" not in gap.gap for gap in gaps)
+
+
+def test_proposal_uses_project_date_and_does_not_flag_optional_joint_role() -> None:
+    request = document(with_attachment=False)
+    quote = "공동연구개발기관은 선택 사항입니다."
+    request.content_text = quote
+    base = result()
+    from app.domains.analysis.schemas.result import Favorability
+    from tests.domains.analysis.workflow.test_graph import analysis
+
+    summary = analysis(Favorability.NOT_APPLICABLE).draft.comparison_summary
+    summary.application_deadline = (
+        "과제 신청은 2027년 1월 11일까지, 투자심사는 2027년 1월 18일까지입니다."
+    )
+    summary.required_partner = quote
+    base.comparison_summary = summary
+    proposal = asyncio.run(ProposalRunner().generate(request, base))
+    proposal.preparation.application_deadline = "2027-01-18"
+    item = proposal.preparation.eligibility_checklist[0]
+    item.title = "공동연구개발기관 참여"
+    item.source = RequirementSource(
+        origin=EvidenceOrigin.NOTICE_BODY, section_title="신청자격", excerpt=quote,
+    )
+    _retain_verified_source_references(proposal, request, base)
+    assert proposal.preparation.application_deadline == "2027-01-11"
+    level = proposal.preparation.eligibility_checklist[0].requirement_level
+    assert level == RequirementLevel.OPTIONAL
+    _build_preparation_highlights(proposal.preparation)
+    assert all("공동연구" not in g.gap for g in proposal.preparation.strategy.critical_gaps)
 
 
 def test_supplements_high_confidence_eligibility_requirements_from_source() -> None:

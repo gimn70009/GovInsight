@@ -2,7 +2,19 @@ from datetime import date
 
 import pytest
 
-from app.domains.analysis.workflow.deadlines import application_deadline
+from app.domains.analysis.workflow.deadlines import (
+    application_deadline,
+    resolve_application_deadline,
+)
+
+
+def test_investment_review_does_not_replace_project_deadline_or_resolve_conflicts():
+    text = "과제 신청 마감일은 2027년 1월 11일, 투자심사 신청 마감일은 2027년 1월 18일입니다."
+    assert resolve_application_deadline(text, "") == date(2027, 1, 11)
+    conflict = text + " 과제 신청은 2027년 1월 14일까지입니다."
+    assert resolve_application_deadline(conflict, "") is None
+    ambiguous = "과제 신청 마감일은 2027년 1월 11일 또는 투자심사일인 2027년 1월 18일입니다."
+    assert resolve_application_deadline(ambiguous, "") is None
 
 
 @pytest.mark.parametrize("text", [

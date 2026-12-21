@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isApplicationExpired, parseApplicationDeadline, normalizeLegalNarrative } from '../src/utils/noticePresentation.ts'
+import { companyWording, isApplicationExpired, parseApplicationDeadline, normalizeLegalNarrative } from '../src/utils/noticePresentation.ts'
+
+test('기존 공고 분석에도 설정 메뉴 이름과 올바른 조사를 표시한다', () => {
+  const saved = '회사 프로필에는 지원 이력이 없습니다.\n\n현재 회사 정보에서 확인되지 않습니다.'
+  const expected = '우리 회사 정보에는 지원 이력이 없습니다.\n\n우리 회사 정보에서 확인되지 않습니다.'
+  assert.equal(companyWording(saved), expected)
+  assert.equal(companyWording(expected), expected)
+  assert.equal(companyWording('회사 프로필은 회사 프로필과 회사 프로필을 회사 프로필이 회사 프로필으로'),
+    '우리 회사 정보는 우리 회사 정보와 우리 회사 정보를 우리 회사 정보가 우리 회사 정보로')
+  assert.equal(companyWording('회사 등록 정보와 사용자 등록 정보'), '우리 회사 정보와 우리 회사 정보')
+  assert.equal(companyWording('등록 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요.'),
+    '우리 회사 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요.')
+  assert.equal(companyWording(null), '')
+  const unrelated = '사업자등록 정보, 사업자 등록 정보, 협력회사 정보, 기관소개 자료(기업 프로필)'
+  assert.equal(companyWording(unrelated), unrelated)
+})
 
 const analysis = (deadline, reason = '', summary = '') => ({
   applicationDeadline: deadline, summary, proposal: { preparation: null },

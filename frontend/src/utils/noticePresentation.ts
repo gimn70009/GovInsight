@@ -1,5 +1,19 @@
 import type { DocumentAnalysis } from '../api/types'
 
+// Older analyses can use several names for the same settings tab. Only apply to generated prose.
+const companyReference = /(?<![\p{L}\p{N}_])(?:현재[ \t]+)?(?:(?:우리[ \t]*)?회사(?:의)?[ \t]*(?:등록[ \t]*)?(?:정보|프로필(으로|은|을|과|이(?=\s|$|[.,]))?)|사용자[ \t]*등록[ \t]*정보)/gu
+const registrationReference = /(?:^|(?<=[.!?]\s))(?:현재[ \t]+)?등록 정보(?=에는|에서|만으로)/gmu
+const companyParticles: Record<string, string> = { 으로: '로', 은: '는', 을: '를', 과: '와', 이: '가' }
+
+export function companyWording(text: string | null | undefined): string {
+  if (!text) return ''
+  return text
+    .replace(companyReference, (_, particle: string) => '우리 회사 정보' + (companyParticles[particle] ?? ''))
+    .replace(registrationReference, '우리 회사 정보')
+    .replace(/우리 회사 정보에는 ([^.!?。,\n]{1,80}[이가]) 없어 우리 회사 정보에서 확인되지 않습니다/gu,
+      '우리 회사 정보에서 $1 확인되지 않습니다')
+}
+
 // The date field is authoritative. Free-form summaries never determine closure.
 export function isApplicationExpired(analysis: DocumentAnalysis | null, now = Date.now()): boolean {
   if (!analysis) return false
@@ -27,7 +41,7 @@ export function parseApplicationDeadline(text: string): number | null {
 }
 
 export function normalizeLegalNarrative(text: string): string {
-  let value = text.trim()
+  let value = companyWording(text.trim())
   const endings: Array<[string, string]> = [
     ['아니다', '아닙니다'], ['있다', '있습니다'], ['없다', '없습니다'],
     ['한다', '합니다'], ['된다', '됩니다'], ['하다', '합니다'], ['이다', '입니다'],

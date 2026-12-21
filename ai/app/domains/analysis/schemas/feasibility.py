@@ -7,30 +7,38 @@ from pydantic import BaseModel, Field, model_validator
 from app.domains.analysis.schemas.result import OpportunityDimension, OpportunityDimensionType
 
 
+class ProfileCheck(BaseModel):
+    kind: Literal["TYPE", "AGE", "CERT"]
+    requirement: str = Field(min_length=2, max_length=45)
+    basis: Literal["TODAY", "DEADLINE", "PUBLISHED"]
+    scope: Literal["REQUIRED", "OPTIONAL", "OTHER_ROLE"] = "REQUIRED"
+
+
 class EligibilityEvidence(BaseModel):
     status: Literal["CONFIRMED", "UNKNOWN", "UNMET"]
-    evidence: str = Field(min_length=5, max_length=45)
+    evidence: str = Field(min_length=5, max_length=90)
+    checks: list[ProfileCheck] = Field(default_factory=list, max_length=6)
 
 
 class TechnologyEvidence(BaseModel):
     status: Literal["DIRECT", "PARTNER", "UNKNOWN"]
-    evidence: str = Field(min_length=5, max_length=45)
+    evidence: str = Field(min_length=5, max_length=90)
 
 
 class ExperienceEvidence(BaseModel):
     status: Literal["VERIFIED", "REGISTERED", "NONE"]
-    evidence: str = Field(min_length=5, max_length=45)
+    evidence: str = Field(min_length=5, max_length=90)
 
 
 class StaffingEvidence(BaseModel):
     status: Literal["AVAILABLE", "UNKNOWN", "UNAVAILABLE"]
-    evidence: str = Field(min_length=5, max_length=45)
+    evidence: str = Field(min_length=5, max_length=90)
 
 
 class PrerequisiteEvidence(BaseModel):
     status: Literal["CONFIRMED", "UNKNOWN", "UNMET"]
     partner: Literal["NOT_REQUIRED", "CONFIRMED", "UNKNOWN", "UNMET"]
-    evidence: str = Field(min_length=5, max_length=45)
+    evidence: str = Field(min_length=5, max_length=90)
 
 
 class FeasibilityEvidence(BaseModel):

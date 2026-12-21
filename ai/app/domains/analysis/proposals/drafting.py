@@ -28,6 +28,7 @@ from app.domains.analysis.proposals.submission_context import PREFERENCE_CONDITI
 from app.domains.analysis.proposals.submission_requirements import reconcile_submission_documents
 from app.domains.analysis.proposals.submission_review import separate_submission_reviews
 from app.domains.analysis.proposals.submission_validation import validate_submission_documents
+from app.domains.analysis.schemas.feasibility import ProfileCheck
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 from app.domains.analysis.schemas.result import (
     PREPARATION_SCHEMA_VERSION,
@@ -47,6 +48,12 @@ from app.domains.analysis.schemas.result import (
     StrategyDecision,
     StrategyGap,
     StrategyStopCriterion,
+)
+from app.domains.analysis.workflow.deadlines import resolve_application_deadline
+from app.domains.analysis.workflow.profile_checks import (
+    allowed_sizes,
+    optional_participation,
+    resolve_profile_check,
 )
 from app.observability.model_calls import ModelCallTrace
 
@@ -111,6 +118,8 @@ DRAFT_PROMPT = """
 - appliesTo에는 영리기관, 주관기관, 모든 참여기관처럼 실제 적용 대상을 적습니다.
 - 회사 상태의 근거 수준은 공식 증빙 OFFICIAL_DOCUMENT, 사용자 확인 USER_CONFIRMED,
   공식 홈페이지 OFFICIAL_WEBSITE, 공개정보 PUBLIC_INFORMATION, 미확인 UNKNOWN으로 구분합니다.
+- 사용자 등록으로 충족된 조건은 USER_CONFIRMED로 표시하고 등록명·기준일 등 근거를 적습니다.
+  다시 보유 여부를 묻지 말고 미확인 하위 조건과 원문이 요구한 서류 제출만 따로 다룹니다.
 - 공개 홈페이지나 공개 기업정보만으로 인증, 기업 규모, 설립기간 같은
   공식 자격을 VERIFIED로 확정하지 않습니다.
 - 제출서류 표가 있으면 표의 행을 기준으로 누락 없이 추출하고,
@@ -237,7 +246,9 @@ DRAFT_PROMPT = """
 - eligibilityChecklist의 detail에는 해당 공고의 자격 조건을 읽기 쉽게 정리하고,
   회사의 충족 여부를 추측하지 않습니다. submissionDocuments의 detail은 준비 조건과
   확인된 현재 상태를, nextAction은 담당자가 바로 수행할 행동을 씁니다.
-- 공고의 최종 신청 마감일을 확인할 수 있으면 applicationDeadline에 YYYY-MM-DD로 기록합니다.
+- applicationDeadline에는 과제 신청 기한을 YYYY-MM-DD로 씁니다. 별도 투자심사 기한과 구분합니다.
+- 공고 분석에서 확인한 기업 유형·인증·업력과 필수 파트너 판정을 유지합니다. 선택 참여기관을
+  자격 미달이나 준비 부족으로 처리하지 않습니다. 참여 시 제출서류는 조건부로 보존합니다.
 - workType은 내부 확인 INTERNAL_CONFIRMATION, 외부 확인 EXTERNAL_CONFIRMATION,
   문서 발급 DOCUMENT_ISSUANCE, 인증 취득 CERTIFICATION, 서명·직인 SIGNATURE_SEAL,
   예산 검토 BUDGET_REVIEW, 제안서 작성 PROPOSAL_WRITING, 기술기획 TECHNICAL_PLANNING,
@@ -268,8 +279,9 @@ DRAFT_PROMPT = """
   현실적인 대안 역할을 씁니다.
 - 공고가 신청기업 명의의 승인, 허가, 인증 또는 지정과 사업 개시를 필수 자격으로 요구하면
   파트너 확보나 외주용역으로 그 자격을 대신 충족할 수 있다고 제안하지 않습니다.
-- 공고가 기존 승인 제품이나 서비스의 사업화만 지원하고 회사의 해당 승인 품목이 공식 증빙으로
-  확인되지 않았다면 decision은 HOLD로 둡니다. recommendedProject에는 승인 제품 또는 서비스 확인 후
+- 공고가 기존 승인 제품이나 서비스의 사업화만 지원하고 회사의 해당 승인 품목이
+  사용자 등록이나 공식 증빙으로 확인되지 않았다면 decision은 HOLD로 둡니다.
+  recommendedProject에는 승인 제품 또는 서비스 확인 후
   과제를 확정한다고 쓰며 회사의 일반 기술 역량만으로 구체적인 과제명을 만들지 않습니다.
 - 직접 신청 자격이 확인되지 않은 회사의 외주 수행 가능성은 이번 공고 신청의 대안 역할로 표현하지
   않고 승인기업을 대상으로 한 별도 영업 기회라고 명확히 구분합니다.
@@ -295,7 +307,7 @@ DRAFT_PROMPT = """
 - MoU, LOI, GO처럼 실무자가 뜻을 바로 알기 어려운 약어보다 참여확인서, 협력의향서,
   지원 권장처럼 의미가 드러나는 한국어를 우선 사용합니다.
 - 전략 전체는 AI 판단이며, 확인되지 않은 파트너 역량이나 수치를 확정적으로 표현하지 않습니다.
-- 공고와 회사 프로필에서 확인된 사실만 사용합니다.
+- 공고와 우리 회사 정보에서 확인된 사실만 사용합니다.
 - 확인되지 않은 수치·실적·인력·예산·인증은 추측하지 않습니다.
 - 모든 사용자용 문장은 간결하고 일관된 정중한 합니다체로 작성합니다.
 - 사용자에게 보이는 문장에서 가운데점으로 정보를 나열하지 않고
@@ -408,7 +420,7 @@ class LangChainProposalGenerationRunner:
                 f"분석 기준일: {datetime.now(timezone(timedelta(hours=9))).date().isoformat()}\n\n"
                 f"공고 제목:\n{document.title}\n\n"
                 f"공고 분석:\n{_compact_analysis_context(analysis)}\n\n"
-                f"회사 프로필:\n{read_company_profile(context)}\n\n"
+                f"우리 회사 정보:\n{read_company_profile(context)}\n\n"
                 "회사 역량·사례 선택 목록:\n"
                 f"{json.dumps(capability_catalog, ensure_ascii=False)}\n\n"
                 f"공고와 첨부파일의 관련 원문:\n{source_context}"
@@ -440,7 +452,7 @@ class LangChainProposalGenerationRunner:
                 usage.get("total_tokens"),
             )
             trace.stage("final_validation")
-            _retain_verified_source_references(draft, document)
+            _retain_verified_source_references(draft, document, analysis)
             _normalize_preparation_structure(draft)
             draft.preparation.submission_documents, review_notes = validate_submission_documents(
                 draft.preparation.submission_documents, document,
@@ -659,7 +671,7 @@ def apply_proposal_generation_reason(
     if not blockers:
         return
     if result.eligibility == Eligibility.REVIEW_REQUIRED:
-        blockers.append("신청 자격은 회사의 공식 증빙으로 추가 확인해야 합니다.")
+        blockers.append("신청 자격 중 아직 확인되지 않은 조건이 있습니다.")
     blockers.append("따라서 현재 확인된 조건으로는 사업 제안 준비안을 생성할 수 없습니다.")
     result.proposal.draft_reason = " ".join(blockers)
     # A completed exclusion must not look like an obsolete preparation on the next run.
@@ -674,6 +686,7 @@ def apply_proposal_generation_reason(
 def _retain_verified_source_references(
     draft: ProposalDraftOutput,
     document: AnalysisDocumentRequest,
+    analysis: DocumentAnalysisResult | None = None,
 ) -> None:
     attachment_texts = {
         attachment.file_name: attachment.extracted_text or ""
@@ -700,9 +713,59 @@ def _retain_verified_source_references(
         for item in draft.preparation.submission_documents
     ]
     _supplement_missing_eligibility_requirements(draft, document)
+    if analysis and analysis.comparison_summary:
+        summary = analysis.comparison_summary
+        deadline = resolve_application_deadline(summary.application_deadline, "")
+        if deadline:
+            draft.preparation.application_deadline = deadline.isoformat()
+        for item in draft.preparation.eligibility_checklist:
+            if item.source and optional_participation(
+                summary.required_partner, [re.sub(r"\s+", "", item.source.excerpt)]
+            ) and re.search(r"공동.*기관|컨소시엄|공동\s*참여", item.title):
+                item.requirement_level = RequirementLevel.OPTIONAL
+                item.detail = "공동기관 참여는 선택 사항으로 신청 자격을 제한하지 않습니다."
+                item.next_action = "공동 참여를 선택할 경우에만 해당 기관의 요건을 검토합니다."
+    _apply_registered_requirements(draft.preparation.eligibility_checklist, document)
     _supplement_missing_submission_files(draft, document)
     if not draft.preparation.submission_documents:
         draft.preparation.submission_documents = reconcile_submission_documents([], document)
+
+
+def _apply_registered_requirements(
+    items: list[PreparationChecklistItem], document: AnalysisDocumentRequest,
+) -> None:
+    """Resolve only standalone applicant clauses, never a partner or compound requirement."""
+    settings = document.evaluation_settings
+    if not settings or not settings.revision:
+        return
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    for item in items:
+        if not item.source or item.company_evidence_level == CompanyEvidenceLevel.OFFICIAL_DOCUMENT:
+            continue
+        clause = re.sub(r"\s+", "", item.source.excerpt).rstrip(".")
+        clause = re.sub(r"^(?:신청기관|신청기업|국내기업|신청자)(?:은|는|이|가)", "", clause)
+        if (re.search(r"공동|협력기관|참여기관", item.applies_to)
+                and "신청기관" not in item.applies_to):
+            continue
+        cert = re.fullmatch(r"(.{2,45}?)(?:을|를)?보유(?:(?:해야|하여야)합니다)?", clause)
+        age = re.fullmatch(
+            r"((?:업력|설립|창업)(?:후)?만?\d{1,3}년이상)(?:경과)?(?:(?:해야|하여야)합니다)?",
+            clause,
+        )
+        if cert:
+            check = ProfileCheck(kind="CERT", requirement=cert[1], basis="TODAY")
+        elif age:
+            check = ProfileCheck(kind="AGE", requirement=age[1], basis="TODAY")
+        elif allowed_sizes(clause):
+            check = ProfileCheck(kind="TYPE", requirement=clause, basis="TODAY")
+        else:
+            continue
+        finding = resolve_profile_check(settings.data.company, check, today)
+        if finding.status == "CONFIRMED":
+            item.company_evidence_level = CompanyEvidenceLevel.USER_CONFIRMED
+            item.condition_score = 100
+            item.detail = finding.detail
+            item.next_action = "우리 회사 정보를 신청서에 반영합니다."
 
 
 _SUBMISSION_DOCUMENT_TERMS = (
@@ -1076,7 +1139,11 @@ def _build_preparation_highlights(preparation: ProposalPreparation) -> None:
     documents = [item for item in preparation.submission_documents
                  if PREFERENCE_CONDITION not in item.applies_to
                  and not item.next_action.startswith(PREFERENCE_CONDITION)]
-    groups = [sorted(preparation.eligibility_checklist, key=rank), sorted(documents, key=rank)]
+    pending = [
+        item for item in preparation.eligibility_checklist
+        if item.condition_score != 100 and item.requirement_level != RequirementLevel.OPTIONAL
+    ]
+    groups = [sorted(pending, key=rank), sorted(documents, key=rank)]
     selected = [group[0] for group in groups if group]
     gaps = [StrategyGap(gap=item.title, next_action=item.next_action,
                         owner="담당자 지정 필요", target_timing="신청 일정에 맞춰 확인합니다.",

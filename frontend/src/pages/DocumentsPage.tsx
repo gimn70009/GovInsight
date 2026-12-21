@@ -33,7 +33,7 @@ import { visibleMeetingAgenda } from '../utils/meetingAgenda'
 import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, DocumentPageResponse, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
 import { Badge, EmptyState, InlineError, Loading, Pagination } from '../components/ui'
 
-import { isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
+import { companyWording, isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
 import { companyCapabilities } from '../utils/companyCapabilities'
 import { analysisStatusPresentation, missingAnalysisNotice } from '../utils/analysisStatus'
 
@@ -719,7 +719,7 @@ function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAn
         <div>
           <small>AI OPPORTUNITY SCORE</small>
           <h3>우리 회사의 기회 분석</h3>
-          <p>공고 내용과 분석에 사용한 회사 정보를 기준으로 평가했어요.{opportunity.settingsRevision ? ` (설정 버전 ${opportunity.settingsRevision})` : ''}</p>
+          <p>공고 내용과 분석 당시의 우리 회사 정보를 기준으로 평가했어요.{opportunity.settingsRevision ? ` (설정 버전 ${opportunity.settingsRevision})` : ''}</p>
         </div>
         <div className="opportunity-total">
           <strong>{opportunity.totalScore}</strong><span>/100</span>
@@ -756,7 +756,7 @@ function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAn
               <span>{dimension.score}</span>
             </div>
             <div className="opportunity-track"><i style={{ width: `${dimension.score}%` }} /></div>
-            <p>{dimension.reason}</p>
+            <p>{companyWording(dimension.reason)}</p>
           </div>
         ))}
       </div>
@@ -787,7 +787,7 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
   const proposalSummary = proposalDraft?.draftSections.find((section) => isProposalSummary(section.title))
   const proposalWritingSections = proposalDraft?.draftSections.filter((section) => !isProposalSummary(section.title)) ?? []
   const proposalUnavailableReason = analysis && proposalDraft
-    ? getProposalUnavailableReason(detail, analysis)
+    ? companyWording(getProposalUnavailableReason(detail, analysis))
     : ''
   const meetingAgenda = visibleMeetingAgenda(proposalDraft?.preparation?.meetingAgenda)
   const preparation = proposalDraft?.preparation
@@ -827,7 +827,7 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
               <div><small>AI ANALYSIS</small><h3>이 문서, 이렇게 이해하면 돼요</h3></div>
             </div>
             <div className="summary-text">
-              {analysis.summary.split(/(?:\r?\n[ \t]*){2,}/u)
+              {companyWording(analysis.summary).split(/(?:\r?\n[ \t]*){2,}/u)
                 .map(paragraph => paragraph.trim()).filter(Boolean)
                 .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
             </div>
@@ -835,7 +835,7 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
           <section className="detail-section">
             <h3>핵심 내용</h3>
             <ul className="key-points">
-              {analysis.keyPoints.map((point, index) => <li key={`${point}-${index}`}><span>{index + 1}</span><p>{point}</p></li>)}
+              {analysis.keyPoints.map((point, index) => <li key={`${point}-${index}`}><span>{index + 1}</span><p>{companyWording(point)}</p></li>)}
             </ul>
           </section>
           {analysis.opportunity && <OpportunityScore opportunity={analysis.opportunity} />}
@@ -843,7 +843,7 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
             <section className="insight-card">
               <small>지원 가능성</small>
               <div><Badge tone={eligible![1]}>{eligible![0]}</Badge></div>
-              <p>공개된 회사 정보와 공고 조건을 기준으로 판단했어요.</p>
+              <p>우리 회사 정보와 공고의 신청 조건을 비교했어요.</p>
             </section>
             <section className="insight-card">
               <small>변경 영향</small>
@@ -862,7 +862,7 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
                     <span>{index + 1}</span>
                     <div>
                       <h4>{section.title}</h4>
-                      {section.body.split(/(?:\r?\n[ \t]*){2,}/u)
+                      {companyWording(section.body).split(/(?:\r?\n[ \t]*){2,}/u)
                         .map(paragraph => paragraph.trim()).filter(Boolean)
                         .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
                     </div>
@@ -884,12 +884,12 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
                     </ol>
                   </details>
                   <section className="preparation-block strategy-one-page" id="proposal-strategy">
-                    <div className="preparation-block__header"><span>01</span><div><h4>제안 전략 한 장 <em className="ai-recommendation-label">AI 제안</em></h4><p>공고 근거와 회사 정보를 바탕으로 제안한 방향이며 담당자 확정이 필요합니다.</p></div></div>
+                    <div className="preparation-block__header"><span>01</span><div><h4>제안 전략 한 장 <em className="ai-recommendation-label">AI 제안</em></h4><p>공고 근거와 우리 회사 정보를 바탕으로 제안한 방향이며 담당자 확정이 필요합니다.</p></div></div>
                     {proposalDraft.preparation.strategy.decision ? (
                       <>
                         <div className="strategy-decision">
                           <Badge tone={strategyDecision[proposalDraft.preparation.strategy.decision][1]}>{strategyDecision[proposalDraft.preparation.strategy.decision][0]}</Badge>
-                          <p>{proposalDraft.preparation.strategy.decisionReason}</p>
+                          <p>{companyWording(proposalDraft.preparation.strategy.decisionReason)}</p>
                         </div>
                         <div className="strategy-project">
                           <small>{strategyProjectHeading[proposalDraft.preparation.strategy.decision]}</small>
@@ -1241,7 +1241,7 @@ function getProposalUnavailableReason(detail: DocumentDetail, analysis: Document
   }
   if (blockers.length === 0) return proposal.draftReason
   if (analysis.eligibility === 'REVIEW_REQUIRED') {
-    blockers.push('신청 자격은 회사의 공식 증빙으로 추가 확인해야 합니다.')
+    blockers.push('신청 자격 중 아직 확인되지 않은 조건이 있습니다.')
   }
   blockers.push('따라서 현재 확인된 조건으로는 사업 제안 준비안을 생성할 수 없습니다.')
   return blockers.join(' ')

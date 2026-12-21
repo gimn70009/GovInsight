@@ -96,7 +96,39 @@ def application_deadline(text: str, *, require_label: bool = False) -> date | No
     return _date_value(text)
 
 
+_REVIEW_STEP = re.compile(r"투자\s*(?:적격\s*)?심사|KITIA", re.I)
+_PROJECT_STEP = re.compile(r"과제|IRIS|사업\s*신청", re.I)
+
+
+def _project_deadline(field: str) -> date | None:
+    """Separate a project application from an independently dated investment review."""
+    if _OPEN_END.search(field) or re.search(r"또는|택일|변경|연장|취소|중\s*하나", field):
+        return None
+    # Only decide if each clause has its own role and an unambiguous date.
+    clauses = re.split(
+        r"[,，\n]|(?<=다\.)\s*|(?<=까지)\s+(?=(?:KITIA\s*)?투자\s*(?:적격\s*)?심사)", field
+    )
+    projects, reviews = set(), set()
+    for clause in clauses:
+        if not has_calendar_date(clause):
+            continue
+        project, review = bool(_PROJECT_STEP.search(clause)), bool(_REVIEW_STEP.search(clause))
+        if not review and re.search(r"신청\s*마감|접수\s*마감", clause):
+            project = True
+        if project == review or not re.search(r"까지|마감|접수|신청|기한", clause):
+            return None
+        day = application_deadline(clause)
+        if day is None:
+            return None
+        (projects if project else reviews).add(day)
+    if len(projects) != 1 or len(reviews) != 1:
+        return None
+    return next(iter(projects))
+
+
 def resolve_application_deadline(field: str, reason: str) -> date | None:
+    if _REVIEW_STEP.search(field) and len(list(_DATE.finditer(field))) > 1:
+        return _project_deadline(field)
     confirmed = application_deadline(field)
     if confirmed is not None:
         return confirmed

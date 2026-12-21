@@ -8,10 +8,14 @@ from pydantic import ValidationError
 from app.domains.analysis.context.company_profile import BISTELLIGENCE_PROFILE
 from app.domains.analysis.context.evaluation_settings import (
     EvaluationSettingsSnapshot,
+    RegisteredCertification,
     profile_for_settings,
 )
+from app.domains.analysis.schemas.feasibility import ProfileCheck
 from app.domains.analysis.schemas.request import AnalysisJobRequest
 from app.domains.analysis.schemas.result import (
+    Eligibility,
+    Favorability,
     OpportunityAssessment,
     OpportunityDimension,
     OpportunityDimensionType,
@@ -22,7 +26,8 @@ from app.domains.analysis.workflow.configured_scoring import (
     criteria_context,
     finalize_configured_score,
 )
-from tests.domains.analysis.workflow.test_graph import document
+from app.domains.analysis.workflow.profile_checks import apply_profile_checks
+from tests.domains.analysis.workflow.test_graph import analysis, document
 
 
 @pytest.fixture
@@ -61,7 +66,7 @@ def test_unsaved_defaults_roundtrip_to_every_document_and_new_scoring(settings):
         eligibility="INELIGIBLE",
     )
     assert result.settings_revision == 0
-    assert result.scoring_policy_version == 1
+    assert result.scoring_policy_version == 3
     assert next(d.score for d in result.dimensions if d.type == "FEASIBILITY") <= 20
     assert next(d.score for d in result.dimensions if d.type == "URGENCY") == 100
     assert "7일 부족" in next(d.reason for d in result.dimensions if d.type == "FEASIBILITY")
@@ -392,7 +397,7 @@ def test_registered_projects_and_unknown_staff_are_not_verified(settings, feasib
     feasibility.staffing.status = "UNKNOWN"
     result = scored_feasibility(settings, feasibility)
     assert result.score == 80
-    assert "등록·증빙 미확인" in result.reason
+    assert "인정 범위 미확인" in result.reason
     assert "투입 인력은 미확인" in result.reason
 
 
@@ -450,6 +455,10 @@ def test_configured_runner_uses_one_analysis_call_and_preserves_evidence_through
     from tests.domains.analysis.workflow.test_graph import analysis
 
     settings.revision = revision
+    if revision:
+        feasibility.eligibility.checks = [
+            ProfileCheck(kind="TYPE", requirement="중소기업", basis="TODAY"),
+        ]
     runner = LangChainAnalysisRunner.__new__(LangChainAnalysisRunner)
     runner._settings = SimpleNamespace(
         max_text_chars=20_000, timeout_seconds=5, model_name="mock-model"
@@ -458,6 +467,16 @@ def test_configured_runner_uses_one_analysis_call_and_preserves_evidence_through
     draft = analysis(Favorability.NOT_APPLICABLE).draft
     draft.comparison_summary.application_deadline = "2026-12-15 마감입니다."
     payload = draft.model_dump()
+    connections = [
+        "공고의 반도체 지원 분야는 우리 회사가 제조 데이터를 분석해 온 산업과 겹칩니다.",
+        "OEE 시스템에서 설비 로그 분석을 자동화했습니다. "
+        "이 경험은 장비 가동 이력을 분석하는 역량을 보여줍니다.",
+        "진행 중인 예지보전 과제는 분석 범위를 고장 예측까지 넓히고 있습니다. "
+        "예측 성능은 아직 검증되지 않았습니다.",
+        "사업화 평가에서는 현장 구축 경험이 강점입니다. 반복 판매 실적까지 뒷받침하지는 않습니다.",
+    ]
+    payload["proposal"]["sections"][0]["body"] = connections
+    payload["proposal"]["sections"][1]["body"] = ["주관기관에는 별도의 신청 조건이 적용됩니다."]
     payload["opportunity"] = {
         "dimensions": [
             d.model_dump() for d in draft.opportunity.dimensions if d.type != "FEASIBILITY"
@@ -481,13 +500,390 @@ def test_configured_runner_uses_one_analysis_call_and_preserves_evidence_through
     runner._assess_legal_risks.assert_awaited_once()
     messages = runner._configured_analysis_model.ainvoke.call_args.args[0]
     assert "opportunity.feasibility" in messages[0]["content"]
+    assert "원본 미첨부만으로" in messages[0]["content"]
     assert '"preparationDays": 21' in messages[1]["content"]
     dimension = next(d for d in result.opportunity.dimensions if d.type == "FEASIBILITY")
-    assert dimension.score == 45
+    if revision:
+        assert result.eligibility == Eligibility.ELIGIBLE
+        assert "기업 유형 요건을 충족합니다" in result.proposal.sections[1].body
+        assert dimension.score == 85
+    else:
+        assert result.eligibility == Eligibility.REVIEW_REQUIRED
+        assert dimension.score == 45
     assert "2일 부족" in dimension.reason
     assert "기술 대응: 직접 대응" in dimension.reason
     callback = result.model_dump(mode="json", by_alias=True)
-    assert callback["opportunity"]["scoringPolicyVersion"] == 1
+    assert callback["proposal"]["sections"][0]["body"] == "\n\n".join(connections)
+    assert isinstance(callback["proposal"]["sections"][1]["body"], str)
+    assert callback["opportunity"]["scoringPolicyVersion"] == 3
     assert callback["opportunity"]["settingsRevision"] == revision
     assert len(callback["opportunity"]["dimensions"]) == 4
     assert "feasibility" not in callback["opportunity"]
+
+
+@pytest.fixture
+def applicant(settings, feasibility):
+    settings.data.company.type = "SME"
+    settings.data.company.established_on = date(2021, 7, 27)
+    settings.data.company.certifications = [
+        RegisteredCertification(
+            name="기업부설연구소 인정서", status="HELD", expires_on=date(2029, 12, 21)
+        )
+    ]
+    source = document()
+    source.evaluation_settings = settings
+    source.content_text = "주관기관은 업력 만 3년 이상, 기업부설연구소 보유 중소기업입니다."
+    draft = analysis(Favorability.NOT_APPLICABLE).draft
+    draft.comparison_summary.application_deadline = "2026-12-17 마감입니다."
+    feasibility.eligibility.checks = [
+        ProfileCheck(kind="TYPE", requirement="중소기업", basis="TODAY"),
+        ProfileCheck(kind="AGE", requirement="업력 만 3년 이상", basis="DEADLINE"),
+        ProfileCheck(kind="CERT", requirement="기업부설연구소", basis="TODAY"),
+    ]
+    return source, draft
+
+
+def test_saved_profile_satisfies_applicant_checks_without_upload(applicant, settings, feasibility):
+    source, draft = applicant
+    profile = profile_for_settings(settings, date(2026, 11, 26))
+    assert "증빙" not in str(profile)
+    assert "사용자 등록 보유 정보" in str(profile)
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.ELIGIBLE
+    body = draft.proposal.sections[1].body
+    assert "중소기업" in body and "기업부설연구소 인정서" in body
+    assert "2021-07-27" in body and "2026-12-17 기준 만 5년" in body
+    assert "2029-12-21" in body
+    assert scored_feasibility(settings, feasibility, eligibility=draft.eligibility).score == 100
+
+
+@pytest.mark.parametrize("missing", ["투자 유치", "공동기관"])
+def test_unrelated_blocker_does_not_erase_held_certificate(
+    applicant, settings, feasibility, missing
+):
+    source, draft = applicant
+    if missing == "투자 유치":
+        feasibility.eligibility.status = "UNKNOWN"
+        feasibility.eligibility.evidence = "1단계 지원 이력과 투자 유치 인정 여부가 미확인입니다."
+    else:
+        feasibility.prerequisites.partner = "UNKNOWN"
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+    result = scored_feasibility(settings, feasibility, eligibility=draft.eligibility)
+    assert result.score == 45
+    assert "기업부설연구소 인정서’ 보유" in draft.proposal.sections[1].body
+    if missing == "투자 유치":
+        assert "1단계 지원 이력과 투자 유치" in result.reason
+    else:
+        assert "신청 자격: 충족" in result.reason and "필수 파트너 미확인" in result.reason
+
+
+@pytest.mark.parametrize(
+    "status,expiry,basis,expected",
+    [
+        ("HELD", "2026-12-17", "DEADLINE", "CONFIRMED"),
+        ("HELD", "2026-12-16", "DEADLINE", "UNKNOWN"),
+        ("HELD", "2026-11-25", "TODAY", "UNKNOWN"),
+        ("HELD", None, "TODAY", "CONFIRMED"),
+        ("HELD", None, "DEADLINE", "UNKNOWN"),
+        ("HELD", None, "PUBLISHED", "UNKNOWN"),
+        ("NEEDS_VERIFICATION", "2027-01-01", "TODAY", "UNKNOWN"),
+        ("EXPIRED", None, "TODAY", "UNKNOWN"),
+    ],
+)
+def test_certificate_status_uses_required_day(
+    applicant, settings, feasibility, status, expiry, basis, expected
+):
+    source, draft = applicant
+    cert = settings.data.company.certifications[0]
+    cert.status = status
+    cert.expires_on = date.fromisoformat(expiry) if expiry else None
+    feasibility.eligibility.checks[-1].basis = basis
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert feasibility.eligibility.status == expected
+    assert cert.status == status
+    if expected == "UNKNOWN":
+        assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+        assert "인정서’ 보유로 해당 요건을 충족" not in draft.proposal.sections[1].body
+
+
+@pytest.mark.parametrize("name", ["연구개발전담부서 인정서", "기업부설연구소 인정서 발급 예정"])
+def test_related_name_is_not_the_same_credential(applicant, settings, feasibility, name):
+    source, draft = applicant
+    settings.data.company.certifications[0].name = name
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+    assert feasibility.eligibility.status == "UNKNOWN"
+
+
+@pytest.mark.parametrize("day,expected", [(16, "UNMET"), (17, "CONFIRMED"), (18, "CONFIRMED")])
+def test_company_age_threshold_on_anniversary(applicant, settings, feasibility, day, expected):
+    source, draft = applicant
+    settings.data.company.established_on = date(2023, 12, 17)
+    draft.comparison_summary.application_deadline = f"2026-12-{day} 마감입니다."
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert feasibility.eligibility.status == expected
+    if expected == "UNMET":
+        assert draft.eligibility == Eligibility.INELIGIBLE
+        score = scored_feasibility(settings, feasibility, eligibility=draft.eligibility)
+        assert score.score == 20
+        assert "업력 3년 이상 미충족" in score.reason
+
+
+def test_no_previous_version_or_default_profile_as_proof(applicant, feasibility):
+    source, draft = applicant
+    source.evaluation_settings.revision = 0
+    original = draft.model_copy(deep=True)
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft == original
+    source.evaluation_settings.revision = 3
+    source.content_text = "중소기업 지원사업이며 세부 자격은 별도 안내합니다."
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+    assert "기업부설연구소" not in draft.proposal.sections[1].body
+
+
+def test_published_day_in_korea_and_current_attachment(applicant, settings, feasibility):
+    from datetime import datetime
+
+    from app.domains.analysis.schemas.request import AnalysisAttachmentRequest
+
+    source, draft = applicant
+    source.published_at = datetime.fromisoformat("2024-07-26T15:30:00+00:00")
+    source.attachments = [AnalysisAttachmentRequest(
+        attachment_id=1, file_name="신청 자격.pdf", extracted_text=source.content_text,
+    )]
+    source.content_text = "첨부 공고문 참조"
+    feasibility.eligibility.checks[1].basis = "PUBLISHED"
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.ELIGIBLE
+    assert "2024-07-27 기준 만 3년" in draft.proposal.sections[1].body
+
+
+def test_explicit_ineligibility_is_never_overturned_and_section_stays_whole(
+    applicant, feasibility
+):
+    source, draft = applicant
+    draft.eligibility = Eligibility.INELIGIBLE
+    original = "가" * 995 + "입니다."
+    draft.proposal.sections[1].body = original
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert draft.eligibility == Eligibility.INELIGIBLE
+    assert draft.proposal.sections[1].body == original
+
+
+@pytest.mark.parametrize(
+    "deadline",
+    [
+        "연구개발과제는 2027년 1월 11일 16시까지, "
+        "KITIA 투자심사는 2027년 1월 18일 15시까지 접수합니다.",
+        "2027년 1월 11일 16시까지 IRIS에 온라인 신청해야 합니다. "
+        "투자심사는 2027년 1월 18일 15시까지 별도로 접수해야 합니다.",
+        "투자심사 신청은 2027년 1월 18일까지입니다. 과제 신청은 2027년 1월 11일까지입니다.",
+    ],
+)
+def test_joint_size_group_and_optional_investor_are_scored_once(
+    applicant, feasibility, settings, deadline,
+):
+    from app.domains.analysis.workflow.graph import _normalize_urgency_score
+    from tests.domains.analysis.workflow.test_graph import analysis
+
+    source, draft = applicant
+    today = date(2026, 12, 21)
+    source.content_text = (
+        "주관기관은 기업부설연구소 보유 중소․중견기업입니다. 공동연구개발기관 : (선택) "
+        "주관기관에 투자한 CVC의 계열사. 제출서류 주관/공동기관별 PDF 사업자등록증 필수. "
+        "지원규모 과제별 5억원 이내. (투자유치금액) 2단계 신청 정부지원연구개발비의 100% 이상."
+    )
+    draft.comparison_summary.application_deadline = deadline
+    draft.comparison_summary.required_partner = "공동연구개발기관 참여는 선택사항입니다."
+    draft.comparison_summary.support_scale = "과제당 최대 5억 원이며 수행기간은 12개월입니다."
+    draft.proposal.sections[1].body = (
+        "1단계 이력과 투자계약을 확인해야 합니다.\n\n"
+        "등록 유형만으로 ‘중소·중견기업’ 해당 여부를 알 수 없습니다. "
+        "‘기업부설연구소’ 판정에 필요한 기준일이 불분명합니다."
+    )
+    feasibility.eligibility.checks = [
+        ProfileCheck(kind="TYPE", requirement="중소·중견기업", basis="DEADLINE"),
+        ProfileCheck(kind="CERT", requirement="기업부설연구소", basis="DEADLINE"),
+        ProfileCheck(kind="CERT", requirement="ISO 인증", basis="TODAY", scope="OPTIONAL"),
+        ProfileCheck(kind="TYPE", requirement="대기업", basis="TODAY", scope="OTHER_ROLE"),
+    ]
+    feasibility.eligibility.status = "UNKNOWN"
+    feasibility.eligibility.evidence = "1단계 사업 참여 이력이 미확인입니다."
+    feasibility.prerequisites.partner = "UNKNOWN"
+    feasibility.prerequisites.status = "UNKNOWN"
+    feasibility.prerequisites.evidence = "공동기관 확보 여부가 확인되지 않았습니다."
+    apply_profile_checks(source, draft, feasibility, today)
+    candidate = analysis(Favorability.NOT_APPLICABLE)
+    candidate.draft.comparison_summary = draft.comparison_summary
+    _normalize_urgency_score(candidate, today)
+    result = finalize_configured_score(
+        candidate.draft.opportunity, settings, deadline, today,
+        evidence=feasibility, eligibility=draft.eligibility,
+    )
+    body = draft.proposal.sections[1].body
+    assert "중소·중견기업" in body and "인정서’ 보유" in body and "선택 사항" in body
+    assert "최소 5억 원" in body
+    assert "대기업" not in body and "ISO" not in body
+    assert "기준일" not in body
+    assert "해당 여부를 알 수 없습니다" not in body and "1단계 이력과 투자계약" in body
+    assert "남은 21일" in result.dimensions[-1].reason
+    score = next(d for d in result.dimensions if d.type == "FEASIBILITY")
+    assert feasibility.prerequisites.partner == "NOT_REQUIRED"
+    assert feasibility.prerequisites.status == "CONFIRMED"
+    assert "파트너" not in score.reason and "1단계" in score.reason
+    assert "21일로" in score.reason and score.score == 45
+
+
+@pytest.mark.parametrize(
+    "category,term,status",
+    [
+        ("MID_SIZED", "중소기업 또는 중견기업", "CONFIRMED"),
+        ("SME", "중소·중견기업", "CONFIRMED"),
+        ("SME", "중견기업", "UNMET"),
+        ("LARGE", "중소기업/중견기업", "UNMET"),
+        ("SME", "중소기업 중 제조업체", "UNKNOWN"),
+    ],
+)
+def test_size_categories_match_whole_alternatives(settings, category, term, status):
+    from app.domains.analysis.workflow.profile_checks import resolve_profile_check
+
+    settings.data.company.type = category
+    check = ProfileCheck(kind="TYPE", requirement=term, basis="DEADLINE")
+    assert resolve_profile_check(settings.data.company, check, None).status == status
+
+
+def test_required_partner_is_preserved_even_if_another_role_is_optional(applicant, feasibility):
+    source, draft = applicant
+    source.content_text += " 공동연구개발기관 - (필수) 사업화 기관. 공동기관은 선택 사항입니다."
+    draft.comparison_summary.required_partner = (
+        "비즈니스 엑셀러레이터가 공동연구개발기관으로 1개 이상 필수 참여해야 합니다."
+    )
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert feasibility.prerequisites.partner == "UNKNOWN"
+    assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+
+
+def test_evidence_sentences_fit_without_partial_words(settings, feasibility):
+    feasibility.eligibility.evidence = "필수 투자 이력은 미확인입니다. 1단계 지원 및 정"
+    feasibility.eligibility.status = "UNKNOWN"
+    feasibility.experience.evidence = "등록 이력은 있으나 해당 사업 실적은 확인되지 않"
+    for key in ("staffing", "technology", "prerequisites"):
+        getattr(feasibility, key).evidence = "가" * 85 + "입니다."
+    score = scored_feasibility(settings, feasibility)
+    assert len(score.reason) <= 500
+    assert "필수 투자 이력은 미확인입니다" in score.reason
+    assert "지원 및 정" not in score.reason and "확인되지 않" not in score.reason
+    assert score.reason.endswith(".") and "점수를 제한" in score.reason
+
+
+def test_unconfirmed_separate_document_is_not_missing_eligibility(
+    applicant, settings, feasibility
+):
+    source, draft = applicant
+    feasibility.prerequisites.status = "UNKNOWN"
+    feasibility.prerequisites.evidence = "필수 제출서류 중 협약서 준비는 미확인입니다."
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    score = scored_feasibility(settings, feasibility, eligibility=draft.eligibility)
+    assert draft.eligibility == Eligibility.ELIGIBLE
+    assert score.score == 95 and "협약서 준비" in score.reason
+
+
+def test_cvc_insights_add_only_missing_information_beside_the_matching_condition(
+    applicant, settings, feasibility,
+):
+    source, draft = applicant
+    settings.data.company.certifications[0].expires_on = None
+    source.content_text = (
+        "기업부설연구소 보유 중소·중견기업. 공동연구개발기관 참여는 선택 사항입니다. "
+        "과제별 5억 원 이내. (투자유치금액) 2단계 신청 정부지원연구개발비의 100% 이상."
+    )
+    feasibility.eligibility.checks = [
+        ProfileCheck(kind="TYPE", requirement="중소·중견기업", basis="TODAY"),
+        ProfileCheck(kind="CERT", requirement="기업부설연구소", basis="DEADLINE"),
+    ]
+    draft.comparison_summary.application_deadline = "2027-01-11"
+    draft.comparison_summary.support_scale = "과제당 최대 5억 원입니다."
+    draft.comparison_summary.required_partner = "공동연구개발기관 참여는 선택 사항입니다."
+    lead = "주관기관은 2025년 1단계 지원기업이어야 합니다. 우리 회사 정보에서 해당 이력이 확인되지 않습니다."
+    contract = "2025년 4월 1일부터 2026년 12월 31일까지 발행한 보통주 또는 우선주만 인정합니다."
+    rate = "투자유치 금액은 신청 정부지원연구개발비의 100% 이상이어야 합니다."
+    exception = "공동연구개발기관의 투자금은 합산하지 않습니다."
+    profile = "우리 회사 정보에는 중소기업과 기업부설연구소 인정서가 등록되어 있어 기업 유형 및 연구소 보유 요건에 부합합니다."
+    partner = "공동연구개발기관으로 CVC 계열사가 선택적으로 참여할 수 있습니다."
+    deadlines = "과제 마감은 1월 11일 16시입니다. 투자심사는 1월 18일 15시까지 별도로 신청합니다."
+    section = draft.proposal.sections[1]
+    section.body = f"{lead}\n\n{contract} {rate} {exception}\n\n{profile} {partner}\n\n{deadlines}"
+    apply_profile_checks(source, draft, feasibility, date(2026, 12, 21))
+    paragraphs = section.body.split("\n\n")
+    assert paragraphs[0] == lead and paragraphs[-1] == deadlines
+    assert paragraphs[1].startswith(f"{contract} {rate} 예를 들어")
+    assert "최소 5억 원" in paragraphs[1] and paragraphs[1].endswith(exception)
+    assert paragraphs[2].startswith(profile) and paragraphs[2].endswith(partner)
+    assert "2027-01-11 기준 유효 여부" in paragraphs[2]
+    for fact in ("중소기업", "연구소 보유", "선택", "100%", "최소 5억 원"):
+        assert section.body.count(fact) == 1
+    assert len(paragraphs) == 4
+    assert draft.eligibility == Eligibility.REVIEW_REQUIRED
+    once = section.body
+    apply_profile_checks(source, draft, feasibility, date(2026, 12, 21))
+    assert section.body == once
+
+
+def test_first_insight_covers_company_type_but_not_separate_expiry_or_other_conditions(
+    applicant, feasibility,
+):
+    source, draft = applicant
+    feasibility.eligibility.checks = feasibility.eligibility.checks[::2]
+    first, second = draft.proposal.sections
+    first.body = "회사는 중소기업으로 등록되어 있어 공고의 기업 유형 요건에 부합합니다."
+    ownership = "우리 회사 정보에 기업부설연구소 인정서 보유 사실이 등록돼 있습니다."
+    condition = "비상장 여부와 제조업 등록 여부는 별도 확인이 필요합니다."
+    second.body = f"{ownership} {condition}"
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert "중소기업" not in second.body
+    assert second.body.startswith(ownership) and second.body.endswith(condition)
+    assert "유효기한은 2029-12-21" in second.body
+    assert second.body.count("보유") == 1
+
+
+@pytest.mark.parametrize("existing,needs_detail", [
+    ("회사는 중소기업으로 등록돼 있지만, 1단계 지원 이력은 확인되지 않습니다.", False),
+    ("주관기관은 중소기업이어야 하며 1단계 지원 이력이 있어야 합니다.", True),
+    ("공동연구개발기관은 등록된 중소기업이어야 합니다.", True),
+])
+def test_type_coverage_requires_a_company_fact(applicant, feasibility, existing, needs_detail):
+    source, draft = applicant
+    feasibility.eligibility.checks = feasibility.eligibility.checks[:1]
+    section = draft.proposal.sections[1]
+    section.body = existing
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert section.body.startswith(existing)
+    assert ("기업 유형 요건을 충족합니다." in section.body) is needs_detail
+
+
+def test_existing_investment_example_not_repeated_and_different_amount_stays(applicant, feasibility):
+    source, draft = applicant
+    source.content_text = "과제별 5억원 이내. (투자유치금액) 신청 정부지원연구개발비의 70% 이상."
+    draft.comparison_summary.support_scale = "과제당 최대 5억 원입니다."
+    feasibility.eligibility.checks = []
+    low = "정부지원금 2억 원을 신청하면 투자금액은 최소 1.4억 원입니다."
+    high = "정부지원금 5억 원을 신청하면 투자금액은 최소 3.5억 원입니다."
+    section = draft.proposal.sections[1]
+    section.body = f"{low} {high}"
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert section.body == f"{low} {high}"
+    section.body = low
+    apply_profile_checks(source, draft, feasibility, date(2026, 11, 26))
+    assert section.body.startswith(low) and "최소 3.5억 원" in section.body
+
+
+def test_unrelated_grant_or_competing_rates_do_not_generate_investment_examples():
+    from app.domains.analysis.workflow.profile_checks import investment_example
+
+    support = "과제당 최대 5억 원입니다."
+    cap = "과제별5억원이내"
+    assert not investment_example(support, [cap, "정부지원비율은100%이상"])
+    assert not investment_example(support, [cap, "투자유치금액)신청정부지원연구개발비의70%이상",
+                                            "투자유치금액)신청정부지원연구개발비의100%이상"])

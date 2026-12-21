@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from app.domains.analysis.context.evaluation_settings import EvaluationSettingsSnapshot
@@ -8,7 +9,32 @@ from app.domains.analysis.schemas.result import (
     OpportunityDimensionType,
 )
 
-SCORING_POLICY_VERSION = 1
+SCORING_POLICY_VERSION = 3
+
+
+def _complete_detail(text: str) -> str:
+    """Reject incomplete model suffixes without cutting through a sentence or a date."""
+    value = text.strip().rstrip(".")
+    if value.endswith(("다", "충족", "확인", "필요", "없음", "보유", "가능", "부족", "불가")):
+        return value
+    complete = list(re.finditer(r"다\.(?:\s|$)", text))
+    return text[:complete[-1].start() + 1] if complete else ""
+
+
+def _render_reasons(labels: list[tuple[str, str, str]], tail: list[str], staff: str) -> str:
+    # Reserve room for every verdict, the schedule and score caps before adding evidence.
+    reasons = [f"{name}: {status}." for name, status, _ in labels] + tail
+    for i, (name, status, detail) in enumerate(labels):
+        detail = _complete_detail(detail)
+        if not detail:
+            continue
+        candidate = f"{name}: {status}({detail})."
+        if len(" ".join(reasons)) + len(candidate) - len(reasons[i]) <= 500:
+            reasons[i] = candidate
+    staff = _complete_detail(staff)
+    if staff and len(" ".join(reasons)) + len(staff) + 9 <= 500:
+        reasons.append(f"인력 근거: {staff}.")
+    return " ".join(reasons)
 
 
 def score_feasibility(
@@ -24,7 +50,7 @@ def score_feasibility(
             {
                 "eligibility": {
                     "status": "UNKNOWN",
-                    "evidence": "신청 자격의 증빙을 확인하지 못했습니다.",
+                    "evidence": "신청 조건과 우리 회사 정보를 대조할 근거가 부족합니다.",
                 },
                 "technology": {
                     "status": "UNKNOWN",
@@ -48,14 +74,19 @@ def score_feasibility(
     facts = evidence.model_copy(deep=True)
     if eligibility == Eligibility.INELIGIBLE:
         facts.eligibility.status = "UNMET"
-        facts.eligibility.evidence = "공고의 신청 불가 조건이 확인되었습니다."
-    elif eligibility == Eligibility.REVIEW_REQUIRED and facts.eligibility.status == "CONFIRMED":
+        if evidence.eligibility.status != "UNMET":
+            facts.eligibility.evidence = "공고의 신청 불가 조건이 확인되었습니다."
+    elif (
+        eligibility == Eligibility.REVIEW_REQUIRED
+        and facts.eligibility.status == "CONFIRMED"
+        and facts.prerequisites.partner not in {"UNKNOWN", "UNMET"}
+    ):
         facts.eligibility.status = "UNKNOWN"
         facts.eligibility.evidence = "신청 자격의 추가 확인이 필요합니다."
 
     if not any(project.status == "COMPLETED" for project in settings.data.company.projects):
         facts.experience.status = "NONE"
-        facts.experience.evidence = "회사 정보에 등록된 완료 실적이 없습니다."
+        facts.experience.evidence = "우리 회사 정보에 등록된 완료 실적이 없습니다."
 
     partner = facts.prerequisites.partner
     if facts.technology.status == "PARTNER" and partner in {"UNKNOWN", "UNMET"}:
@@ -116,8 +147,10 @@ def score_feasibility(
 
     labels = [
         (
-            "자격 증빙",
-            {"CONFIRMED": "확인", "UNKNOWN": "미확인", "UNMET": "미충족"}[facts.eligibility.status],
+            "신청 자격",
+            {"CONFIRMED": "충족", "UNKNOWN": "확인 필요", "UNMET": "미충족"}[
+                facts.eligibility.status
+            ],
             facts.eligibility.evidence,
         ),
         (
@@ -129,7 +162,7 @@ def score_feasibility(
         ),
         (
             "완료 실적",
-            {"VERIFIED": "인정 확인", "REGISTERED": "등록·증빙 미확인", "NONE": "확인된 실적 없음"}[
+            {"VERIFIED": "요건 부합", "REGISTERED": "인정 범위 미확인", "NONE": "해당 실적 없음"}[
                 facts.experience.status
             ],
             facts.experience.evidence,
@@ -142,9 +175,7 @@ def score_feasibility(
             facts.prerequisites.evidence,
         ),
     ]
-    reasons = [f"{name}: {status}({detail.strip()})." for name, status, detail in labels]
-    reasons.append(timing)
-    reasons.append(f"인력 근거: {facts.staffing.evidence.strip()}")
+    reasons = [timing]
     if partner == "UNKNOWN":
         reasons.append("필수 파트너의 확보 여부를 확인해야 합니다.")
     if settings.data.criteria.participation_mode == "SOLO" and partner != "NOT_REQUIRED":
@@ -152,9 +183,14 @@ def score_feasibility(
     if disqualified:
         reasons.append("신청 불가 또는 필수 조건 미충족으로 점수를 제한했습니다.")
     elif uncertain:
-        reasons.append("자격 또는 필수 파트너 미확인으로 점수를 제한했습니다.")
+        missing = "·".join(
+            name for name, status in (
+                ("신청 자격", facts.eligibility.status), ("필수 파트너", partner)
+            ) if status == "UNKNOWN"
+        )
+        reasons.append(f"{missing} 미확인으로 점수를 제한했습니다.")
     return OpportunityDimension(
         type=OpportunityDimensionType.FEASIBILITY,
         score=score,
-        reason=" ".join(reasons),
+        reason=_render_reasons(labels, reasons, facts.staffing.evidence),
     )

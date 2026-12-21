@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentDetectionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentVersionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.analysis.entity.AnalysisEligibility;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.Document;
@@ -125,8 +126,9 @@ class AnalysisJobRequestServiceTest {
                     new com.publicmonitor.backend.domain.settings.web.dto.EvaluationSettingsSnapshot(revision, data));
         }
         var version = version(1, 200L, "기존 공고", "변경 없는 공고 본문입니다.");
+        var unchanged = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
         given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
-                .willReturn(List.of(detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT)));
+                .willReturn(List.of(unchanged));
         var analysis = mock(DocumentAnalysis.class);
         given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + "}");
         given(analysisRepository.findByDocumentVersionId(200L)).willReturn(Optional.of(analysis));
@@ -140,6 +142,26 @@ class AnalysisJobRequestServiceTest {
                         "type", type, "status", "NOT_FOUND", "summary", "관련 제한 없음"
                 )).toList()
         )));
+        assertThat(service.prepare(10L)).isEmpty();
+
+        if (revision > 0) {
+            given(analysis.getEligibility()).willReturn(AnalysisEligibility.REVIEW_REQUIRED);
+            assertThat(service.prepare(10L).orElseThrow().documents().getFirst().analysisScope()).isEqualTo("FULL");
+        } else {
+            assertThat(service.prepare(10L)).isEmpty();
+        }
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":2}");
+        given(analysis.getProposalDirection()).willReturn("{\"documentType\":\"GENERAL_NOTICE\"}");
+        assertThat(service.prepare(10L)).isEmpty();
+        for (String type : List.of("PROPOSAL_REQUEST", "BUSINESS_NOTICE")) {
+            given(analysis.getProposalDirection()).willReturn("{\"documentType\":\"" + type + "\"}");
+            if (revision > 0) {
+                assertThat(service.prepare(10L).orElseThrow().documents().getFirst().analysisScope()).isEqualTo("FULL");
+            } else {
+                assertThat(service.prepare(10L)).isEmpty();
+            }
+        }
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":3}");
         assertThat(service.prepare(10L)).isEmpty();
 
         given(analysis.getComparisonSummary()).willReturn(null);
@@ -230,6 +252,7 @@ class AnalysisJobRequestServiceTest {
         DocumentVersion version = version(1, 200L, "기존 사업공고", "게시글 본문");
         DocumentDetection detection = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
         DocumentAnalysis analysis = mock(DocumentAnalysis.class);
+        given(analysis.getOpportunityAssessment()).willReturn("{\"scoringPolicyVersion\":1}");
         given(analysis.requiresProposalSchemaUpgrade()).willReturn(true);
         given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
                 .willReturn(List.of(detection));
