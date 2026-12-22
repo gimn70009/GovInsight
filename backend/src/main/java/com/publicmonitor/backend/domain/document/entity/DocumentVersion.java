@@ -108,6 +108,10 @@ public class DocumentVersion extends BaseEntity {
         this.collectedAt = collectedAt;
     }
 
+    public void completeAttachmentHash(String hash) {
+        this.versionHash = hash;
+    }
+
     public static DocumentVersion create(
             Document document,
             int versionNo,

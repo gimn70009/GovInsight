@@ -21,4 +21,12 @@ public interface DocumentAttachmentRepository extends JpaRepository<DocumentAtta
     long countReadableByVersionId(Long versionId);
 
     List<DocumentAttachment> findAllByDocumentVersionId(Long versionId);
+
+    @org.springframework.data.jpa.repository.Query("""
+            select a.fileHash from DocumentAttachment a
+             where a.documentVersion.document.id = :documentId and a.fileName = :name
+               and a.downloadUrl = :url and a.fileHash is not null
+             order by a.documentVersion.versionNo desc, a.id desc
+            """)
+    List<String> findKnownHashes(Long documentId, String name, String url, org.springframework.data.domain.Pageable page);
 }

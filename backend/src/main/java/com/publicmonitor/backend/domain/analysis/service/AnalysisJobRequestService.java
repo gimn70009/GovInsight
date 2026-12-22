@@ -10,6 +10,7 @@ import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentDetectionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentVersionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.document.entity.AnalysisAction;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.DocumentAttachment;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
@@ -46,6 +47,7 @@ public class AnalysisJobRequestService {
             if (!versions.add(versionId)) continue;
             var existing = analysisRepository.findByDocumentVersionId(versionId).orElse(null);
             boolean full = existing == null || detection.getChangeType() != DocumentChangeType.UNCHANGED_DOCUMENT
+                    || detection.getAnalysisAction() == AnalysisAction.REANALYZING
                     || detection.getMonitoringRunSource().getMonitoringRun().isReanalysisEnabled()
                     || requiresFullAnalysis(existing, revision);
             if (existing != null) detection.planExistingAnalysis(full);

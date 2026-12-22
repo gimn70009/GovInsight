@@ -132,6 +132,16 @@ public class CollectionResultService {
                 .orElse(null);
         DocumentChangeType changeType = determineChangeType(latestVersion, versionHash);
         DocumentVersion version = latestVersion;
+        List<DocumentAttachment> previous = latestVersion == null ? List.of()
+                : documentAttachmentRepository.findAllByDocumentVersionId(latestVersion.getId());
+        var comparison = new AttachmentComparison(previous, attachments);
+        if (changeType == DocumentChangeType.UPDATED_DOCUMENT
+                && latestVersion.getAttachmentCount() == attachments.size()
+                && comparison.matches(latestVersion.getVersionHash(), title, content, attachments, hasher,
+                old -> lastKnownHash(document, latestVersion, old))) {
+            changeType = DocumentChangeType.UNCHANGED_DOCUMENT;
+        }
+        boolean recovered = false;
 
         if (changeType != DocumentChangeType.UNCHANGED_DOCUMENT) {
             int versionNo = latestVersion == null ? 1 : latestVersion.getVersionNo() + 1;
@@ -161,17 +171,20 @@ public class CollectionResultService {
                     ).recordArchiveEntries(attachment.archiveEntriesJson()).recordPageTexts(attachment.pageTextsJson()))
                     .toList());
         } else {
-            updateAttachmentMetadata(version, attachments);
+            recovered = comparison.updateMetadata();
+            if (!version.getVersionHash().equals(versionHash)) {
+                // Include recovered hashes while retaining known hashes for other failed downloads.
+                var signatures = previous.stream().map(item -> new CollectedAttachment(
+                        item.getFileName(), item.getDownloadUrl(), null, null, item.getFileHash(),
+                        item.getParseStatus(), null)).toList();
+                version.completeAttachmentHash(hasher.hash(title, content, signatures));
+            }
         }
 
         if (!documentDetectionRepository.existsByMonitoringRunSourceIdAndDocumentId(runSource.getId(), document.getId())) {
-            documentDetectionRepository.save(DocumentDetection.create(
-                    runSource,
-                    document,
-                    version,
-                    changeType,
-                    detectedAt
-            ));
+            var detection = DocumentDetection.create(runSource, document, version, changeType, detectedAt);
+            if (recovered) detection.planExistingAnalysis(true);
+            documentDetectionRepository.save(detection);
         }
 
         return new DocumentResult(
@@ -179,28 +192,17 @@ public class CollectionResultService {
                 document.getId(),
                 version.getId(),
                 changeType,
-                changeType != DocumentChangeType.UNCHANGED_DOCUMENT
+                recovered || changeType != DocumentChangeType.UNCHANGED_DOCUMENT
         );
     }
 
-    private void updateAttachmentMetadata(
-            DocumentVersion version,
-            List<CollectedAttachment> collectedAttachments
-    ) {
-        documentAttachmentRepository.findAllByDocumentVersionId(version.getId()).forEach(savedAttachment ->
-                collectedAttachments.stream()
-                        .filter(collected -> collected.downloadUrl().equals(savedAttachment.getDownloadUrl()))
-                        .findFirst()
-                        .ifPresent(collected -> {
-                            var archive = ZipArchiveContent.reconcile(savedAttachment.getExtractedText(),
-                                    collected.extractedText(), collected.archiveEntriesJson());
-                            savedAttachment.updateDownloadMetadata(collected.contentType(), collected.fileSize(),
-                                    collected.fileHash(), archive.text(), collected.parseStatus(), collected.errorMessage());
-                            savedAttachment.recordArchiveEntries(archive.entriesJson());
-                            savedAttachment.recordPageTexts(collected.pageTextsJson());
-                        })
-        );
+    private String lastKnownHash(Document document, DocumentVersion latest, DocumentAttachment attachment) {
+        if (latest.getVersionNo() == 1) return null;
+        return documentAttachmentRepository.findKnownHashes(document.getId(), attachment.getFileName(),
+                attachment.getDownloadUrl(), org.springframework.data.domain.PageRequest.of(0, 1))
+                .stream().findFirst().orElse(null);
     }
+
     private DocumentChangeType determineChangeType(DocumentVersion latestVersion, String versionHash) {
         if (latestVersion == null) {
             return DocumentChangeType.NEW_DOCUMENT;

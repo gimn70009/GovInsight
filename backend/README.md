@@ -80,6 +80,7 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 - 관리자용 `GET /api/evaluation-settings/analysis`의 초기 응답 데이터는 `{"revision":0,"reanalysisEnabled":false}`입니다. 같은 경로에 `PUT`으로 조회한 revision과 원하는 값을 전달합니다. 다른 관리자가 먼저 변경했으면 409로 응답하므로 다시 조회합니다.
 - 설정은 회사 정보 및 점수 기준의 revision과 독립적입니다. 켜면 매 실행에서 분석 가능한 변경 없는 문서도 전체 분석합니다. 끄면 기존 재사용 및 필요한 갱신 규칙을 따릅니다. 저장만으로 모니터링을 시작하지 않습니다.
+- 같은 파일명과 주소에 하나씩 대응하는 첨부의 다운로드 실패는 수집 경고에 남기고 기존 해시와 본문을 보존합니다. 복구 시 마지막으로 확인한 해시와 다르면 수정입니다. 이전 해시가 없거나 동일하면 기존 버전에 반영합니다. 실패했던 첨부 본문을 새로 읽으면 재분석 설정을 꺼도 이번 회차에 전체 분석합니다.
 - 감지 목록·상세 응답의 `changeType`은 수집 결과, `analysisStatus`는 저장 결과의 이용 가능 상태, `analysisAction`은 해당 감지의 작업을 나타냅니다. 기존 결과가 있으면 대상 확인 중은 `CHECKING`, 기존 분석 활용은 `REUSED`, 재분석 중은 `REANALYZING`, 재분석 성공은 `REANALYZED`, 실패는 `REANALYSIS_FAILED`입니다. 최초 저장 성공은 `ANALYZED`입니다. 작업 정보가 없으면 null입니다. 이전 성공 결과가 있으면 재분석에 실패해도 `analysisStatus`는 `COMPLETED`입니다.
 
 ## 수집 결과 대기 시간과 복구

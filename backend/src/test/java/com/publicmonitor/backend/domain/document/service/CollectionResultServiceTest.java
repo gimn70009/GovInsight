@@ -205,6 +205,80 @@ class CollectionResultServiceTest {
         verify(detectionRepository).save(any());
     }
 
+    @Test
+    void downloadFailurePreservesPreviousFileAndRecordsWarning() {
+        var old = previous("a".repeat(64), AttachmentParseStatus.COMPLETED);
+        var result = service.receive(withForm(null, AttachmentParseStatus.FAILED)).documents().getFirst();
+        assertThat(result.changeType()).isEqualTo(DocumentChangeType.UNCHANGED_DOCUMENT);
+        assertThat(result.analysisRequired()).isFalse();
+        assertThat(old.getFileHash()).isEqualTo("a".repeat(64));
+        assertThat(old.getExtractedText()).isEqualTo("이전 사업계획서 본문");
+        assertThat(old.getPageTextsJson()).isEqualTo(PAGES);
+        assertThat(old.getParseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED);
+        assertThat(runSource.getWarningDetailsJson()).contains("ATTACHMENT_READ", "사업계획서.hwpx");
+        verify(versionRepository, never()).save(any());
+    }
+
+    @Test
+    void sameBytesWithFailedParsingDoNotEraseText() {
+        var old = previous("a".repeat(64), AttachmentParseStatus.COMPLETED);
+        var result = service.receive(withForm("a".repeat(64), AttachmentParseStatus.FAILED)).documents().getFirst();
+        assertThat(result.changeType()).isEqualTo(DocumentChangeType.UNCHANGED_DOCUMENT);
+        assertThat(old.getExtractedText()).isEqualTo("이전 사업계획서 본문");
+        assertThat(old.getParseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED);
+    }
+
+    @Test
+    void restoredDownloadRepairsFailedVersionAndSchedulesAnalysis() {
+        var old = previous(null, AttachmentParseStatus.FAILED);
+        given(attachmentRepository.findKnownHashes(any(), any(), any(), any())).willReturn(List.of("a".repeat(64)));
+        var collected = withForm("a".repeat(64), AttachmentParseStatus.COMPLETED);
+        var result = service.receive(collected).documents().getFirst();
+        assertThat(result.changeType()).isEqualTo(DocumentChangeType.UNCHANGED_DOCUMENT);
+        assertThat(result.analysisRequired()).isTrue();
+        assertThat(old.getExtractedText()).isEqualTo("복구된 사업계획서 본문");
+        var expected = new DocumentVersionHasher().hash("멘토기관 모집", "공고 본문",
+                collected.sources().getFirst().documents().getFirst().attachments());
+        assertThat(old.getDocumentVersion().getVersionHash()).isEqualTo(expected);
+        verify(versionRepository, never()).save(any());
+    }
+
+    @Test
+    void restoredDownloadWithDifferentKnownBytesCreatesVersion() {
+        previous(null, AttachmentParseStatus.FAILED);
+        given(attachmentRepository.findKnownHashes(any(), any(), any(), any())).willReturn(List.of("a".repeat(64)));
+        given(versionRepository.save(any())).willAnswer(call -> call.getArgument(0));
+        var result = service.receive(withForm("b".repeat(64), AttachmentParseStatus.COMPLETED)).documents().getFirst();
+        assertThat(result.changeType()).isEqualTo(DocumentChangeType.UPDATED_DOCUMENT);
+        verify(versionRepository).save(any());
+    }
+
+    private DocumentAttachment previous(String hash, AttachmentParseStatus status) {
+        var document = Document.create(source, "https://example.com/mentor", "1", LocalDateTime.now());
+        ReflectionTestUtils.setField(document, "id", 100L);
+        var files = withForm(hash, status).sources().getFirst().documents().getFirst().attachments();
+        String signature = new DocumentVersionHasher().hash("멘토기관 모집", "공고 본문", files);
+        var version = DocumentVersion.create(document, 2, "멘토기관 모집", "공고 본문",
+                signature, null, 1, LocalDateTime.now());
+        ReflectionTestUtils.setField(version, "id", 200L);
+        var old = DocumentAttachment.create(version, "사업계획서.hwpx", "https://example.com/form", "hwpx",
+                null, null, hash, hash == null ? null : "이전 사업계획서 본문", status, null).recordPageTexts(PAGES);
+        given(attachmentRepository.findAllByDocumentVersionId(200L)).willReturn(List.of(old));
+        given(documentRepository.findByMonitoringSourceIdAndOriginalUrl(1L, "https://example.com/mentor"))
+                .willReturn(Optional.of(document));
+        given(versionRepository.findTopByDocumentIdOrderByVersionNoDesc(100L)).willReturn(Optional.of(version));
+        return old;
+    }
+
+    private CollectionResultRequest withForm(String hash, AttachmentParseStatus status) {
+        var file = new CollectedAttachment("사업계획서.hwpx", "https://example.com/form", null, null, hash,
+                status == AttachmentParseStatus.COMPLETED ? "복구된 사업계획서 본문" : null, status, null);
+        var notice = new CollectedDocument("https://example.com/mentor", "1", "멘토기관 모집", "공고 본문",
+                null, List.of(file));
+        return new CollectionResultRequest(10L, run.getPythonJobId(),
+                List.of(new SourceResult(1L, CollectionSourceStatus.COMPLETED, null, List.of(notice))));
+    }
+
     private static final String PAGES = "{\"converted\":true,\"pages\":[[\"HWPX 추출 본문\"]]}";
 
     private CollectionResultRequest request(String title, String content) {
