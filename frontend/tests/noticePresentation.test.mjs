@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { companyWording, isApplicationExpired, parseApplicationDeadline, normalizeLegalNarrative } from '../src/utils/noticePresentation.ts'
+import { companyWording, insightParts, isApplicationExpired, parseApplicationDeadline, normalizeLegalNarrative } from '../src/utils/noticePresentation.ts'
+
+test('공고 포인트 강조는 마감과 조건을 원문 그대로 표시한다', () => {
+  for (const [text, expected] of [
+    ['접수는 2026년 12월 18일부터 2027년 1월 11일 16시까지입니다.', '2027년 1월 11일 16시까지'],
+    ['1단계 지원을 받은 기업만 신청 가능합니다.', '1단계 지원을 받은 기업만'],
+    ['투자확약서는 인정되지 않습니다.', '투자확약서는 인정되지 않습니다'],
+    ['기존 사업에서 작업 시간을 17.5% 절감했습니다.', '17.5% 절감'],
+    ['정부지원금은 최대 1,500만 원입니다.', '최대 1,500만 원'],
+  ]) {
+    const parts = insightParts(text)
+    assert.equal(parts.map(p => p.text).join(''), text)
+    assert.deepEqual(parts.filter(p => p.bold).map(p => p.text), [expected])
+  }
+  const dense = '항목별 정부지원 비중은 60% 이상이며 기관부담금은 10% 이상입니다. '.repeat(10)
+  assert.equal(insightParts(dense).filter(p => p.bold).length, 3)
+  assert.deepEqual(insightParts('일반 설명입니다.'), [{ text: '일반 설명입니다.', bold: false }])
+})
 
 test('기존 공고 분석에도 설정 메뉴 이름과 올바른 조사를 표시한다', () => {
   const saved = '회사 프로필에는 지원 이력이 없습니다.\n\n현재 회사 정보에서 확인되지 않습니다.'

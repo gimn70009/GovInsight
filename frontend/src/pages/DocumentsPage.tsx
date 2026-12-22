@@ -1,9 +1,13 @@
 import { useSearchParams } from 'react-router-dom'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowDownWideNarrow,
+  Building2,
   ChartNoAxesColumnIncreasing,
+  ChartNoAxesCombined,
+  ClipboardCheck,
+  Gem,
   type LucideIcon,
   Landmark,
   Layers,
@@ -11,13 +15,15 @@ import {
   Clock3,
   Bookmark,
   CalendarDays,
-  CircleHelp,
   ChevronDown,
   Download,
   ExternalLink,
   File,
   FileSearch2,
   FileWarning,
+  Info,
+  Lightbulb,
+  List,
   Paperclip,
   RefreshCw,
   RotateCcw,
@@ -33,21 +39,15 @@ import { visibleMeetingAgenda } from '../utils/meetingAgenda'
 import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, DocumentPageResponse, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
 import { Badge, EmptyState, InlineError, Loading, Pagination } from '../components/ui'
 
-import { companyWording, isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
+import { companyWording, insightParts, isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
 import { companyCapabilities } from '../utils/companyCapabilities'
 import { analysisStatusPresentation, missingAnalysisNotice } from '../utils/analysisStatus'
 
-const opportunityLabels: Record<OpportunityDimensionType, string> = {
-  COMPANY_FIT: '회사 적합도',
-  BUSINESS_VALUE: '사업 매력도',
-  FEASIBILITY: '실행 가능성',
-  URGENCY: '긴급도',
-}
-const opportunityOrder: OpportunityDimensionType[] = [
-  'COMPANY_FIT',
-  'BUSINESS_VALUE',
-  'FEASIBILITY',
-  'URGENCY',
+const opportunityMetrics: { type: OpportunityDimensionType; label: string; icon: LucideIcon; weight: number }[] = [
+  { type: 'COMPANY_FIT', label: '회사 적합도', icon: Building2, weight: 50 },
+  { type: 'BUSINESS_VALUE', label: '사업 매력도', icon: Gem, weight: 20 },
+  { type: 'FEASIBILITY', label: '실행 가능성', icon: ClipboardCheck, weight: 20 },
+  { type: 'URGENCY', label: '긴급도', icon: Clock3, weight: 10 },
 ]
 const opportunityPriority = {
   HIGH: ['우선 검토', 'danger'],
@@ -726,61 +726,99 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
   )
 }
 
+function opportunityExplanation(reason: string) {
+  // Older analyses saved the scoring arithmetic as the final sentence.
+  return companyWording(reason)
+    .replace(/\s*세부 점수의 합은 \d+점이지만 (.+?) 실행 가능성을 \d+점으로 제한했습니다\.$/, ' $1 실행에 제약이 있습니다.')
+    .replace(/\s*산업과 과업 중 일치 근거가 없는 항목이 있어 회사 적합도를 \d+점으로 제한했습니다\.$/, '')
+    .replace(/\s*행사·홍보·교류 기회만 확인되어 사업 매력도를 \d+점으로 제한했습니다\.$/, ' 지원은 행사·홍보·교류 기회에 한정됩니다.')
+    .replace('신청 마감일을 명확히 확인하지 못해 기한 미확인 상태입니다.', '신청 마감일이 명확하지 않아 남은 기간을 계산할 수 없습니다.')
+}
+
+function AnalysisHeading({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
+  return (
+    <header className="analysis-heading">
+      <h3><Icon size={20} aria-hidden="true" />{title}</h3>
+      {children}
+    </header>
+  )
+}
+
+function OpportunityReason({ reason }: { reason: string }) {
+  const parts = opportunityExplanation(reason).split(/(‘[^’\n]{1,50}’|\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*\d{1,2}시(?:\s*\d{1,2}분)?)?|\d+일(?!자|정))/)
+  return (
+    <p>{parts.map((part, index) => {
+      if (index % 2 === 0 || index > 5) return part
+      return <strong key={index} className={/^\d+일$/.test(part) ? 'opportunity-days' : undefined}>{part}</strong>
+    })}</p>
+  )
+}
+
 function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAnalysis['opportunity']> }) {
   const [showScoreGuide, setShowScoreGuide] = useState(false)
-  const dimensions = opportunityOrder
-    .map((type) => opportunity.dimensions.find((dimension) => dimension.type === type))
-    .filter((dimension): dimension is NonNullable<typeof dimension> => Boolean(dimension))
+  const guideId = useId()
   const priority = opportunityPriority[opportunity.priority]
+  const weights = opportunityMetrics.map(({ weight }, index) => opportunity.weights?.[index] ?? weight)
 
   return (
-    <section className="detail-section opportunity-card">
-      <div className="opportunity-card__header">
-        <div>
-          <small>AI OPPORTUNITY SCORE</small>
-          <h3>우리 회사의 기회 분석</h3>
-          <p>공고 내용과 분석 당시의 우리 회사 정보를 기준으로 평가했어요.{opportunity.settingsRevision ? ` (설정 버전 ${opportunity.settingsRevision})` : ''}</p>
+    <>
+      <AnalysisHeading icon={ChartNoAxesCombined} title="우리 회사의 기회 분석">
+        <div className="opportunity-card__tools">
+          <button
+            type="button"
+            className="score-guide-toggle"
+            onClick={() => setShowScoreGuide((current) => !current)}
+            aria-expanded={showScoreGuide}
+            aria-controls={guideId}
+          >
+            점수 산정 기준
+            <ChevronDown size={12} aria-hidden="true" />
+          </button>
+          <div className="opportunity-total">
+            <span><strong>{opportunity.totalScore}</strong> / 100</span>
+            <Badge tone={priority[1]}>{priority[0]}</Badge>
+          </div>
         </div>
-        <div className="opportunity-total">
-          <strong>{opportunity.totalScore}</strong><span>/100</span>
-          <Badge tone={priority[1]}>{priority[0]}</Badge>
+      </AnalysisHeading>
+
+      <div className="score-guide" id={guideId} hidden={!showScoreGuide}>
+        <h4>항목별 반영 비율</h4>
+        <p>분석 당시 우리 회사의 평가 설정에 따라 네 항목의 점수를 아래 비율로 합산합니다.</p>
+        <div className="score-guide__bar" aria-hidden="true">
+          {opportunityMetrics.map(({ type }, index) => (
+            <span key={type} style={{ flex: weights[index] }} />
+          ))}
+        </div>
+        <dl>
+          {opportunityMetrics.map(({ type, label }, index) => (
+            <div key={type}><dt>{label}</dt><dd>{weights[index]}%</dd></div>
+          ))}
+        </dl>
+        <div className="score-guide__limit">
+          <Info size={16} aria-hidden="true" />
+          <p>회사 적합도가 <strong>40점 이하</strong>이면 종합 점수는 <strong>최대 49점</strong>입니다.</p>
         </div>
       </div>
-
-      <button
-        type="button"
-        className={`score-guide-toggle${showScoreGuide ? ' is-open' : ''}`}
-        onClick={() => setShowScoreGuide((current) => !current)}
-        aria-expanded={showScoreGuide}
-      >
-        <CircleHelp size={15} />
-        기회 점수는 어떻게 계산하나요?
-        <ChevronDown size={15} />
-      </button>
-      {showScoreGuide && (
-        <div className="score-guide">
-          <dl>
-            {['회사 적합도', '사업 매력도', '실행 가능성', '긴급도'].map((label, index) => (
-              <div key={label}><dt>{label}</dt><dd>{opportunity.weights?.[index] ?? [50, 20, 20, 10][index]}%</dd></div>
-            ))}
-          </dl>
-          <p>화면에는 사업 기회 판단에 직접 사용하는 네 지표를 보여드려요. 회사 적합도가 40점 이하이면 종합 점수는 최대 49점이에요.</p>
-        </div>
-      )}
 
       <div className="opportunity-bars">
-        {dimensions.map((dimension) => (
-          <div className="opportunity-row" key={dimension.type}>
-            <div className="opportunity-row__label">
-              <strong>{opportunityLabels[dimension.type]}</strong>
-              <span>{dimension.score}</span>
+        {opportunityMetrics.map(({ type, label, icon: Icon }) => {
+          const dimension = opportunity.dimensions.find((item) => item.type === type)
+          if (!dimension) return null
+          return (
+            <div className="opportunity-row" key={type}>
+              <div className="opportunity-row__metric">
+                <div className="opportunity-row__label">
+                  <strong><Icon size={18} aria-hidden="true" />{label}</strong>
+                  <span>{dimension.score}</span>
+                </div>
+                <div className="opportunity-track" aria-hidden="true"><i style={{ width: `${dimension.score}%` }} /></div>
+              </div>
+              <OpportunityReason reason={dimension.reason} />
             </div>
-            <div className="opportunity-track"><i style={{ width: `${dimension.score}%` }} /></div>
-            <p>{companyWording(dimension.reason)}</p>
-          </div>
-        ))}
+          )
+        })}
       </div>
-    </section>
+    </>
   )
 }
 
@@ -844,40 +882,36 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         <>
           {activeDetailTab === 'ANALYSIS' ? (
           <>
-          <section className="analysis-hero">
-            <div className="analysis-hero__title">
-              <span><Sparkles size={18} /></span>
-              <div><small>AI ANALYSIS</small><h3>이 문서, 이렇게 이해하면 돼요</h3></div>
-            </div>
+          <section className="analysis-panel analysis-hero">
+            <AnalysisHeading icon={Sparkles} title="이 문서, 이렇게 이해하면 돼요" />
             <div className="summary-text">
               {companyWording(analysis.summary).split(/(?:\r?\n[ \t]*){2,}/u)
                 .map(paragraph => paragraph.trim()).filter(Boolean)
                 .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
             </div>
           </section>
-          <section className="detail-section">
-            <h3>핵심 내용</h3>
-            <ul className="key-points">
+          <section className="analysis-panel">
+            <AnalysisHeading icon={List} title="핵심 내용" />
+            <ol className="key-points">
               {analysis.keyPoints.map((point, index) => <li key={`${point}-${index}`}><span>{index + 1}</span><p>{companyWording(point)}</p></li>)}
-            </ul>
+            </ol>
           </section>
-          {analysis.opportunity && <OpportunityScore opportunity={analysis.opportunity} />}
-          <div className="insight-grid">
-            <section className="insight-card">
-              <small>지원 가능성</small>
-              <div><Badge tone={eligible![1]}>{eligible![0]}</Badge></div>
-              <p>우리 회사 정보와 공고의 신청 조건을 비교했어요.</p>
-            </section>
-            <section className="insight-card">
-              <small>변경 영향</small>
-              <div><Badge tone={changeImpact!.tone}>{changeImpact!.label}</Badge></div>
-              <p>{changeImpact!.description}</p>
-            </section>
-          </div>
-          <section className="detail-section proposal-box notice-insights">
-            <span className="proposal-box__icon"><Sparkles size={18} /></span>
-            <div className="proposal-box__content">
-              <h3>{proposalHeading()}</h3>
+          <section className="analysis-panel opportunity-card">
+            {analysis.opportunity && <OpportunityScore opportunity={analysis.opportunity} />}
+            <div className="insight-grid">
+              <section className="insight-card">
+                <h4>지원 가능성 <Badge tone={eligible![1]}>{eligible![0]}</Badge></h4>
+                <p>우리 회사 정보와 공고의 신청 조건을 비교했어요.</p>
+              </section>
+              <section className="insight-card">
+                <h4>변경 영향 <Badge tone={changeImpact!.tone}>{changeImpact!.label}</Badge></h4>
+                <p>{changeImpact!.description}</p>
+              </section>
+            </div>
+          </section>
+          <section className="analysis-panel notice-insights">
+            <AnalysisHeading icon={Lightbulb} title={proposalHeading()} />
+            <div className="notice-insights__body">
               {!hasNoticeInsights && <p className="notice-insights__legacy-note">이전에 생성된 분석 내용입니다. 새 공고 포인트는 다음 분석부터 제공됩니다.</p>}
               <div className="proposal-steps">
                 {proposalSections.map((section, index) => (
@@ -887,7 +921,12 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
                       <h4>{section.title}</h4>
                       {companyWording(section.body).split(/(?:\r?\n[ \t]*){2,}/u)
                         .map(paragraph => paragraph.trim()).filter(Boolean)
-                        .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
+                        .map((paragraph, paragraphIndex) => (
+                          <p key={paragraphIndex}>
+                            {insightParts(paragraph).map((part, i) => part.bold
+                              ? <strong key={i}>{part.text}</strong> : part.text)}
+                          </p>
+                        ))}
                     </div>
                   </article>
                 ))}
@@ -992,13 +1031,12 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
 
       {showProposalWriter && <ProposalWriter key={detail.detectionId} detectionId={detail.detectionId} active={activeDetailTab === 'PROPOSAL'} expired={applicationExpired} />}
 
-      {activeDetailTab === 'ANALYSIS' && <section className="detail-section attachments">
-        {detail.attachments.length > 0 && <div className="section-title-row"><h3>첨부파일</h3><Badge>{detail.attachments.length}개</Badge></div>}
+      {activeDetailTab === 'ANALYSIS' && <section className="analysis-panel attachments">
+        <AnalysisHeading icon={Paperclip} title="첨부파일">
+          {detail.attachments.length > 0 && <Badge>{detail.attachments.length}개</Badge>}
+        </AnalysisHeading>
         {detail.attachments.length === 0 ? (
-          <div className="attachments-empty">
-            <span className="attachments-empty__icon" aria-hidden="true"><Paperclip size={20} strokeWidth={1.7} /></span>
-            <div><h3>첨부파일</h3><p>등록된 첨부파일이 없어요.</p></div>
-          </div>
+          <p className="attachments-empty">등록된 첨부파일이 없어요.</p>
         ) : (
           detail.attachments.map((file) => (
             <a key={file.downloadUrl} href={file.downloadUrl} target="_blank" rel="noreferrer" className="attachment-row">

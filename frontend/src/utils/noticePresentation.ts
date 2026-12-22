@@ -14,6 +14,32 @@ export function companyWording(text: string | null | undefined): string {
       '우리 회사 정보에서 $1 확인되지 않습니다')
 }
 
+// Highlight literal spans in the saved prose. Never infer eligibility or a deadline here.
+const insightPattern = new RegExp([
+  // A deadline or time, but not the opening date of a range.
+  String.raw`(?:20\d{2}년\s*)?\d{1,2}월\s*\d{1,2}일(?:\s*\([월화수목금토일]\))?(?:\s*(?:(?:오전|오후)\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2}))?\s*(?:까지|마감)`,
+  String.raw`(?:(?:최소|최대|한도)\s*)?(?<![\d,.])\d[\d,]*(?:\.\d+)?(?:\s*(?:(?:조|억|천만|백만|만|천)\s*)?원|%)(?:\s*(?:이상|이하|초과|미만|이내|한도|향상|개선|절감|증가|감소|높인|줄인|단축))?`,
+  String.raw`(?:\d+단계\s*)?(?:지원을?\s*받은|선정된|참여한)\s*(?:기업|기관|사업자)만`,
+  String.raw`(?:[가-힣]{2,12}(?:은|는)\s*)?(?:인정되지\s*않습니다|필수입니다|제외됩니다|허용되지\s*않습니다|신청할\s*수\s*없습니다)`,
+  String.raw`‘[^’\n]{2,36}’`,
+].join('|'), 'gu')
+
+export function insightParts(text: string) {
+  const parts: { text: string; bold: boolean }[] = []
+  let offset = 0
+  let remaining = Math.min(3, Math.ceil(text.length / 100))
+  for (const match of text.matchAll(insightPattern)) {
+    const start = match.index
+    if (start > offset) parts.push({ text: text.slice(offset, start), bold: false })
+    parts.push({ text: match[0], bold: true })
+    offset = start + match[0].length
+    remaining -= 1
+    if (!remaining) break
+  }
+  if (offset < text.length) parts.push({ text: text.slice(offset), bold: false })
+  return parts
+}
+
 // The date field is authoritative. Free-form summaries never determine closure.
 export function isApplicationExpired(analysis: DocumentAnalysis | null, now = Date.now()): boolean {
   if (!analysis) return false

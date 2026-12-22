@@ -514,11 +514,115 @@ async def reanalysis_with_existing_result(browser, width, success):
         await h.close()
 
 
+async def opportunity_prose(browser, width):
+    h = Harness(browser)
+    priority, score = ("LOW", 43) if width == 390 else ("NORMAL", 72)
+    h.list_rows[0].update(opportunityPriority=priority, opportunityScore=score)
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 920})
+        result = analysis("READY", "공동연구 과제 발굴을 위한 기술협력 수요조사입니다.\n\n"
+                                   "국내기관은 2027년 1월 25일까지 국문 수요조사서를 제출합니다.")
+        result["keyPoints"] = [f"공고의 주요 조건 {i}입니다." for i in range(1, 8)]
+        insight = "국내기관은 2027년 1월 25일까지 국문 수요조사서를 제출합니다."
+        result["proposal"]["sections"][1]["body"] = insight
+        result["opportunity"] = dict(
+            settingsRevision=2, totalScore=score, priority=priority,
+            dimensions=[
+                dict(type="COMPANY_FIT", score=100,
+                     reason="관심 산업 중 반도체가 공고의 지원 대상에 포함됩니다.",
+                     breakdown=[
+                         dict(label="관심 산업", score=40, maximum=40, description="반도체가 포함됩니다.",
+                              quote="지원 분야는 반도체, 디스플레이입니다."),
+                         dict(label="기술·과업", score=40, maximum=40, description="과업이 일치합니다."),
+                         dict(label="참여 역할", score=20, maximum=20, description="역할이 일치합니다."),
+                     ]),
+                dict(type="BUSINESS_VALUE", score=45, reason="기존 사업 매력도 근거입니다."),
+                dict(type="FEASIBILITY", score=45, reason="중소기업 2개사가 필요합니다. 세부 점수의 합은 55점이지만 신청 자격 여부가 확인되지 않아 실행 가능성을 45점으로 제한했습니다."),
+                dict(type="URGENCY", score=35, reason="신청 마감은 2027년 1월 25일입니다. 마감까지 21일 남았습니다."),
+            ])
+        weights = [50, 20, 20, 10]
+        if width == 390:
+            weights = [40, 35, 20, 5]
+            result["opportunity"]["weights"] = weights
+        h.states[1] = detail(pending=False, result=result)
+        list_badge = h.page.locator(".document-row__importance .badge").first
+        colors = "node => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor]"
+        list_colors = await list_badge.evaluate(colors)
+        await h.open()
+        paragraphs = h.page.locator(".analysis-hero .summary-text p")
+        await expect(paragraphs).to_have_count(2)
+        await expect(paragraphs.last).to_contain_text("2027년 1월 25일")
+        await expect(h.page.locator(".key-points li")).to_have_text([
+            f"{i}공고의 주요 조건 {i}입니다." for i in range(1, 8)
+        ])
+        await expect(h.page.locator(".proposal-step p").last).to_have_text(insight)
+        await expect(h.page.locator(".proposal-step p strong")).to_have_text("2027년 1월 25일까지")
+        intro = await paragraphs.first.bounding_box()
+        icon = await h.page.locator(".analysis-hero h3 svg").bounding_box()
+        assert abs(intro["x"] - icon["x"]) < 1
+        gap = await paragraphs.evaluate_all(
+            "(p) => p[1].getBoundingClientRect().top - p[0].getBoundingClientRect().bottom"
+        )
+        assert abs(gap - 4) < 0.5, gap
+        card = h.page.locator(".opportunity-card")
+        assert await card.locator(".opportunity-total .badge").evaluate(colors) == list_colors
+        await expect(card).to_contain_text("기존 사업 매력도 근거입니다.")
+        await expect(card).not_to_contain_text("설정 버전")
+        await expect(card).to_contain_text("관심 산업 중 반도체가 공고의 지원 대상에 포함됩니다.")
+        await expect(card.locator(".opportunity-row p")).to_have_count(4)
+        await expect(card.locator(".opportunity-row__label strong")).to_have_text(
+            ["회사 적합도", "사업 매력도", "실행 가능성", "긴급도"]
+        )
+        await expect(card.locator(".opportunity-row__label span")).to_have_text(["100", "45", "45", "35"])
+        await expect(card.locator(".opportunity-days")).to_have_text("21일")
+        for row_element in await card.locator(".opportunity-row").all():
+            metric = await row_element.locator(".opportunity-row__metric").bounding_box()
+            reason = await row_element.locator("p").bounding_box()
+            if width == 1440:
+                assert reason["x"] > metric["x"] + metric["width"]
+                # Single-line reasons are vertically centered next to the bar.
+                assert abs(reason["y"] - metric["y"] - max(0, metric["height"] - reason["height"]) / 2) < 1
+            else:
+                assert reason["y"] > metric["y"] + metric["height"]
+                assert abs(reason["x"] - metric["x"]) < 1
+        await expect(card.locator("summary, details")).to_have_count(0)
+        for text in ("근거 확인", "40/40", "20/20", "세부 점수", "45점으로 제한"):
+            await expect(card).not_to_contain_text(text)
+        toggle = card.get_by_role("button", name="점수 산정 기준")
+        button = await toggle.bounding_box()
+        badge = await card.locator(".opportunity-total .badge").bounding_box()
+        assert button["height"] == badge["height"] == 24
+        assert abs(button["y"] - badge["y"]) < 1
+        first, second = [await item.bounding_box() for item in await card.locator(".insight-card").all()]
+        assert abs(first["width"] - second["width"]) < 1
+        if width == 1440:
+            assert first["y"] == second["y"] and first["x"] < second["x"]
+        else:
+            assert first["x"] == second["x"] and first["y"] < second["y"]
+        await expect(card.locator(".score-guide")).to_be_hidden()
+        await toggle.click()
+        await expect(card.locator(".score-guide")).to_be_visible()
+        await expect(card.locator(".score-guide dd")).to_have_text([f"{value}%" for value in weights])
+        assert await card.locator(".score-guide__bar span").evaluate_all(
+            "segments => segments.map(node => Number(getComputedStyle(node).flexGrow))"
+        ) == weights
+        await expect(card.locator(".score-guide__limit")).to_contain_text("최대 49점")
+        await expect(card).not_to_contain_text("관심 산업 40/40")
+        assert await card.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+        await toggle.click()
+        await expect(card.locator(".score-guide")).to_be_hidden()
+    finally:
+        await h.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL", "msedge"))
         try:
             await list_refreshes_until_analysis_finishes(browser)
+            await opportunity_prose(browser, 1440)
+            await opportunity_prose(browser, 390)
             await legacy_company_wording(browser, 1440)
             await legacy_company_wording(browser, 390)
             await reanalysis_with_existing_result(browser, 1440, True)
