@@ -52,7 +52,10 @@ public class AnalysisJobRequestService {
                     || requiresFullAnalysis(existing, revision);
             if (existing != null) detection.planExistingAnalysis(full);
             if (!full && !requiresLegalReview(existing.getComparisonSummary())) continue;
-            var request = toRequest(detection, full ? null : existing);
+            var evidence = full && existing != null && detection.getChangeType() == DocumentChangeType.UNCHANGED_DOCUMENT
+                    ? OpportunitySettingsMetadata.matchingEvidence(existing.getOpportunityAssessment(), revision, objectMapper)
+                    : null;
+            var request = toRequest(detection, full ? null : existing, evidence);
             if (hasAnalyzableText(request)) {
                 documents.add(request);
             } else {
@@ -76,7 +79,8 @@ public class AnalysisJobRequestService {
         boolean reviewSavedProfile = revision > 0 && analysis.getEligibility() == AnalysisEligibility.REVIEW_REQUIRED;
         return OpportunitySettingsMetadata.revision(assessment, objectMapper) < revision
                 || OpportunitySettingsMetadata.requiresScoringUpgrade(
-                        assessment, objectMapper, reviewSavedProfile, analysis.getProposalDirection())
+                        assessment, objectMapper, reviewSavedProfile, analysis.getProposalDirection(),
+                        analysis.getComparisonSummary(), analysis.getSummary())
                 || analysis.requiresProposalSchemaUpgrade();
     }
 
@@ -84,11 +88,13 @@ public class AnalysisJobRequestService {
         return !LegalReviewPolicy.pendingTypes(summary, java.time.Instant.now()).isEmpty();
     }
 
-    private PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, DocumentAnalysis legalReviewTarget) {
+    private PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, DocumentAnalysis legalReviewTarget,
+                                                    tools.jackson.databind.JsonNode evidence) {
         DocumentVersion version = detection.getDocumentVersion();
         boolean legalOnly = legalReviewTarget != null;
         List<PythonAnalysisAttachmentRequest> attachments = attachmentRepository
                 .findAllByDocumentVersionId(version.getId()).stream()
+                .sorted(java.util.Comparator.comparing(DocumentAttachment::getId))
                 .map(this::toAttachmentRequest)
                 .toList();
 
@@ -107,7 +113,8 @@ public class AnalysisJobRequestService {
                 previousVersion(version).orElse(null),
                 previousAnalysis(version).orElse(null),
                 legalOnly ? "LEGAL_ONLY" : "FULL",
-                legalOnly ? LegalReviewPolicy.pendingTypes(legalReviewTarget.getComparisonSummary(), java.time.Instant.now()) : null
+                legalOnly ? LegalReviewPolicy.pendingTypes(legalReviewTarget.getComparisonSummary(), java.time.Instant.now()) : null,
+                evidence
         );
     }
 

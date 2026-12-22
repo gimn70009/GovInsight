@@ -44,6 +44,7 @@ class PreviousAnalysisRequest(CamelCaseModel):
 
 class AnalysisDocumentRequest(CamelCaseModel):
     evaluation_settings: EvaluationSettingsSnapshot | None = None
+    scoring_evidence: dict | None = Field(default=None, exclude=True)
     detection_id: int = Field(gt=0)
     document_id: int = Field(gt=0)
     version_id: int = Field(gt=0)

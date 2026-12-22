@@ -16,12 +16,14 @@ from app.domains.analysis.context.evaluation_settings import (
 from app.domains.analysis.schemas.feasibility import FeasibilityEvidence, ProfileCheck
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 from app.domains.analysis.schemas.result import AnalysisDraft, Eligibility, OpportunityDimensionType
+from app.domains.analysis.workflow.application_schedule import ApplicationSchedule
 from app.domains.analysis.workflow.deadlines import resolve_application_deadline
 from app.domains.analysis.workflow.notice_insights import (
     insert_detail,
     sentences,
     without_sentences,
 )
+from app.domains.analysis.workflow.notice_scope import current_sources
 
 # Compare whole names only. A research department, a related industry or a
 # different certification grade must never satisfy a lab/certificate requirement.
@@ -37,6 +39,13 @@ _NAMES = {
 }
 _AGE = re.compile(r"(?:업력|설립(?:후)?|창업(?:후)?)만?(\d{1,3})년(이상|이하|미만|초과|이내)")
 _SIZES = {"중소기업", "중견기업", "대기업"}
+_SIZE_LAWS = {"중소기업기본법": "중소기업", "중견기업성장촉진및경쟁력강화에관한특별법": "중견기업"}
+_ARTICLE = r"제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?"
+_STATUTORY_SIZE = re.compile(
+    rf"[「『]?(?P<law>{'|'.join(_SIZE_LAWS)})[」』]?{_ARTICLE}"
+    rf"(?:(?:및|과|와)(?:같은법|동법|중소기업기본법)?시행령{_ARTICLE})?"
+    r"(?:에따른|에서정한|에해당하는)(?P<size>중소기업|중견기업)"
+)
 _SIZE_GROUP = re.compile(r"(?:중소|중견|대)(?:기업)?(?:[·,/]|또는|혹은)(?:중소|중견|대)기업")
 _SEPARATORS = str.maketrans("․ㆍ•∙・", "·····")
 
@@ -58,6 +67,10 @@ def allowed_sizes(term: str) -> set[str]:
     key = _compact(term)
     if key in _SIZES:
         return {key}
+    # Only a bare size definition. Do not strip additional qualifications or exclusions.
+    legal = _STATUTORY_SIZE.fullmatch(key)
+    if legal and _SIZE_LAWS[legal["law"]] == legal["size"]:
+        return {legal["size"]}
     if _SIZE_GROUP.fullmatch(key):
         return {part.removesuffix("기업") + "기업" for part in re.split(r"[·,/]|또는|혹은", key)}
     return set()
@@ -151,26 +164,79 @@ def resolve_profile_check(
     return Finding("UNKNOWN", f"‘{term}’ 보유 여부는 우리 회사 정보에서 확인되지 않습니다.", term)
 
 
-_PARTNER = r"(?:공동(?:연구개발|연구|참여)?기관|컨소시엄|공동참여)"
+_PARTNER = r"(?:공동(?:연구개발|연구|참여)?기관|협력기관|컨소시엄|공동참여|공동신청)"
 _OPTIONAL = re.compile(
-    _PARTNER + r"(?:참여|구성)?(?:은|는|이|가|:)?\(?선택(?!(?:사항)?(?:이아|불가))"
+    _PARTNER + r"(?:참여|구성)?(?:은|는|이|가|:)?\(?"
+    r"(?:선택(?!(?:사항)?(?:이아|불가|해야|하여야|할수없))|필수(?:가|는)?아[닌니닙])"
+    r"|단독(?:신청|참여)?(?:또는|혹은|/)(?:컨소시엄|공동)(?:신청|참여|구성)?"
+)
+# A permission in the source corroborates an explicit optional judgment in the summary.
+# It cannot establish optional participation on its own.
+_PERMITTED = re.compile(
+    r"(?:타|다른)?기관과(?:의)?협력(?:\(컨소시엄\))?(?:해|하여|해서)?(?:사업)?신청"
+    r"(?:이?가능|할수있)"
+    r"|(?:컨소시엄|협력기관)(?:을|과)?(?:구성|협력)(?:해|하여|해서)?(?:사업)?신청"
+    r"(?:이?가능|할수있)"
+    r"|(?:협력기관|컨소시엄)(?:의)?(?:구성|참여)(?:은|는|이|가)?가능"
 )
 # "공동기관별 PDF ... 제출 필수" describes documents, not mandatory participation.
 _REQUIRED = re.compile(
-    _PARTNER + r"(?:으로|은|는|이|가|:|-)?(?:참여|구성)?(?:은|는|이|가|을|를)?"
+    _PARTNER + r"(?:으로|은|는|이|가|을|를|:|-)?(?:참여|구성)?(?:은|는|이|가|을|를)?"
     r"(?:최소)?(?:\d+개?(?:기관|사)?이상)?\(?"
-    r"(?:필수(?!가?아|서류|제출)|의무(?:참여|구성)|참여해야|참여하여야|구성해야)"
+    r"(?:필수(?!(?:가|는)?아|서류|제출)|의무(?!(?:가|는)?(?:없|아))|(?:참여|구성|신청)(?:해|하여)야)"
+    r"|단독(?:신청|참여)(?:은|는|이|가)?(?:불가|금지|할수없)"
+    r"|컨소시엄(?:으로)?만(?:신청|참여)"
+    r"|(?:기업|기관)\d+개(?:사|기관)?이상(?:이|은)?필수"
 )
 
 
 def optional_participation(summary: str, sources: list[str]) -> bool:
     """Require agreement between the role summary and an explicit source clause."""
     text = _compact(summary)
-    if not _OPTIONAL.search(text) or re.search(r"필수(?!가?아)|의무", text):
+    if not _OPTIONAL.search(text) or re.search(r"필수(?!(?:가|는)?아)|의무(?!(?:가|는)?없)", text):
         return False
-    return any(_OPTIONAL.search(s) for s in sources) and not any(
-        _REQUIRED.search(s) for s in sources
-    )
+    if _REQUIRED.search(text) or any(_REQUIRED.search(s) for s in sources):
+        return False
+    return any(_OPTIONAL.search(s) or _PERMITTED.search(s) for s in sources)
+
+
+_JOINT_ELIGIBILITY = re.compile(
+    r"(?:(?:컨소시엄|공동참여)(?:을)?(?:구성)?(?:하는경우|시),?)?"
+    r"(?:신청|주관)기관(?:과|및|·)협력기관(?:은|이)?모두"
+    r"(?:각각|해당|각)?(?:기관)?(?:유형별)?(?:신청|참여)?자격(?:요건)?을"
+    r"충족(?:해야|하여야)합니다\.?"
+)
+_OPTIONAL_ONLY = re.compile(
+    r"(?:(?:신청|주관)기관은)?(?:(?:다른|타)기관과)?"
+    + _PARTNER + r"(?:을|를|은|는|이|가)?(?:구성|참여)?"
+    r"(?:할수있으나,?|할수있으며,?)?(?:필수(?:참여)?(?:조건)?(?:은|가)?아닙니다|"
+    r"선택(?:사항)?입니다|할수있습니다)\.?"
+)
+
+
+def _only_optional_partner(value: str) -> bool:
+    # A condition on both parties applies only if the applicant chooses to collaborate.
+    return bool(re.fullmatch(
+        r"(?:(?:신청|주관)기관(?:과|및|·)협력기관(?:은|이)?모두"
+        r"(?:각각|해당)?(?:기관)?(?:유형별)?(?:신청|참여)?자격(?:요건)?을"
+        r"충족(?:해야|하여야)하며,?)?(?:필수)?"
+        + _PARTNER
+        + r"(?:참여|구성|확보|의|여부|가|이|는|은|를|을)*"
+        r"(?:미확인|확인되지않았|확인되지않|확인할수없|확인필요|없)"
+        r"(?:습니다|았습니다|입니다)?\.?",
+        _compact(value),
+    ))
+
+
+def _later_partner_only(value: str) -> bool:
+    """A future research partnership is not a requirement to submit survey ideas."""
+    return bool(re.fullmatch(
+        r"(?:(?:이번|본)?수요조사(?:에서)?는(?:별도)?" + _PARTNER
+        + r"(?:구성|참여)?(?:을|를|이|가)(?:(?:신청)?요건으로두지않지만|필수가아니지만),?)?"
+        r"(?:향후|후속|추후)(?:공동연구|연구)?(?:과제|사업)(?:의|에서)?(?:해외)?"
+        + _PARTNER + r"(?:확보|구성)여부(?:는|가)?확인되지않(?:았)?습니다\.?",
+        _compact(value),
+    ))
 
 
 def _reconcile_partner(
@@ -178,17 +244,40 @@ def _reconcile_partner(
 ) -> bool:
     prep = facts.prerequisites
     summary = draft.comparison_summary.required_partner
-    if optional_participation(summary, sources):
+    survey = bool(
+        re.search(
+            r"수요조사(?:에는|는|에서는|시)?(?:별도)?" + _PARTNER
+            + r"(?:구성|참여)?[은는이가]?(?:필수로요구되지않|필수가아|필요하지않)",
+            _compact(summary),
+        )
+        and any(
+            re.search(r"수요조사서(?:제안자격|제출|접수)|신규지원과제신청과별개", s)
+            for s in sources
+        )
+        and not any(_REQUIRED.search(s) for s in sources)
+    )
+    if optional_participation(summary, sources) or survey:
         prep.partner = "NOT_REQUIRED"
         # A separate missing document or procedure must keep its own status.
-        if re.fullmatch(
-            _PARTNER + r"(?:참여|구성|확보|의|여부|가|이|는|은|를|을)*"
-            r"(?:미확인|확인되지않았|확인할수없|확인필요|없)(?:습니다|입니다)?\.?",
-            _compact(prep.evidence),
-        ):
+        details = sentences(prep.evidence)
+        remaining = [
+            part for part in details
+            if not (
+                _only_optional_partner(part)
+                or _OPTIONAL_ONLY.fullmatch(_compact(part))
+                or _JOINT_ELIGIBILITY.fullmatch(_compact(part))
+                or (survey and _later_partner_only(part))
+            )
+        ]
+        if not remaining:
             prep.status = "CONFIRMED"
-            prep.evidence = "공동 참여는 선택 사항입니다."
-        return True
+            prep.evidence = (
+                "수요조사에는 공동 참여기관 구성이 필요하지 않습니다."
+                if survey else "공동 참여는 선택 사항입니다."
+            )
+        elif remaining != details:
+            prep.evidence = " ".join(remaining)
+        return not survey
     if (
         prep.partner == "NOT_REQUIRED"
         and _REQUIRED.search(_compact(summary))
@@ -308,10 +397,10 @@ def _add_investment_example(
 
 def _stale_claim(text: str, confirmed: list[Finding], optional: bool) -> bool:
     # Only replace standalone claims. Keep mixed conditions, exceptions and dates.
-    if optional and re.fullmatch(
-        r"(?:필수)?" + _PARTNER + r"(?:의)?(?:확보|참여)(?:여부)?(?:는|가|를)?"
-        r"(?:미확인입니다|확인되지않았습니다|확인해야합니다|필수입니다)\.", text,
-    ):
+    if optional and (_only_optional_partner(text) or re.fullmatch(
+        r"(?:필수)?" + _PARTNER + r"(?:의)?(?:확보|참여|구성)(?:여부)?(?:는|가|이|은|를)?"
+        r"(?:확인해야합니다|필수입니다)\.", text,
+    )):
         return True
     for finding in confirmed:
         if re.fullmatch(
@@ -369,7 +458,9 @@ def _compose_insights(
         for s in prior + [_compact(s) for s in lines]
     ):
         anchor = next((s for s in lines if re.search(_PARTNER, _compact(s))), None)
-        body = insert_detail(body, "공동연구개발기관 참여는 선택 사항입니다.", anchor)
+        partner = _compact(draft.comparison_summary.required_partner)
+        role = "공동연구개발기관 참여" if "공동연구개발기관" in partner else "공동 참여"
+        body = insert_detail(body, f"{role}는 선택 사항입니다.", anchor)
 
     example = investment_example(draft.comparison_summary.support_scale, sources)
     body = _add_investment_example(body, prior, example)
@@ -387,14 +478,15 @@ def apply_profile_checks(
     draft: AnalysisDraft,
     feasibility: FeasibilityEvidence,
     analysis_date: date,
+    *,
+    schedule: ApplicationSchedule | None = None,
 ) -> None:
     """Combine local checks with the model's judgment on all remaining conditions."""
     evidence = feasibility.eligibility
     settings = document.evaluation_settings
     if not settings:
         return
-    sources = [_compact(document.content_text or "")]
-    sources.extend(_compact(item.extracted_text or "") for item in document.attachments)
+    sources = [_compact(source) for source in current_sources(document)]
     optional = _reconcile_partner(draft, feasibility, sources)
     if not settings.revision:
         return
@@ -407,7 +499,7 @@ def apply_profile_checks(
     dates = {
         "TODAY": analysis_date,
         "PUBLISHED": published.date() if published else None,
-        "DEADLINE": resolve_application_deadline(
+        "DEADLINE": schedule.end if schedule else resolve_application_deadline(
             draft.comparison_summary.application_deadline,
             urgency.reason,
         ),

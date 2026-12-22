@@ -90,10 +90,15 @@ public class AnalysisResultService {
                     ? com.publicmonitor.backend.domain.settings.web.dto.EvaluationSettingsData.Preset.FIT
                     : settings.criteria().preset();
             var ranking = OpportunityRankingCalculator.calculate(opportunityScores, preset);
-            String assessment = objectMapper.writeValueAsString(Map.of(
+            var assessmentData = objectMapper.valueToTree(Map.of(
                     "dimensions", result.opportunity().dimensions(),
                     "settingsRevision", settingsRevision, "preset", preset.name(),
                     "scoringPolicyVersion", scoringPolicyVersion));
+            var evidence = result.opportunity().scoringEvidence();
+            if (evidence != null && evidence.isObject()) {
+                ((tools.jackson.databind.node.ObjectNode) assessmentData).set("scoringEvidence", evidence);
+            }
+            String assessment = objectMapper.writeValueAsString(assessmentData);
             var existingAnalysis = analysisRepository.findByDocumentVersionIdForUpdate(result.versionId());
             if (existingAnalysis.isPresent()) {
                 DocumentAnalysis existing = existingAnalysis.orElseThrow();
@@ -105,8 +110,7 @@ public class AnalysisResultService {
                     duplicateCount++;
                     continue;
                 }
-                boolean refresh = run.isReanalysisEnabled()
-                        && detection.getAnalysisAction() == AnalysisAction.REANALYZING;
+                boolean refresh = detection.getAnalysisAction() == AnalysisAction.REANALYZING;
                 updateComparisonSummary(existing, result);
                 updateSimilarity(existing, result);
                 if (!refresh && !existing.requiresProposalSchemaUpgrade() && previousRevision == settingsRevision

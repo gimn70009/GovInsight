@@ -374,11 +374,19 @@ public record DocumentDetectionDetailResponse(
     public record OpportunityDimension(
             OpportunityDimensionType type,
             Integer score,
-            String reason
+            String reason,
+            List<ScoreComponent> breakdown
     ) {
         public OpportunityDimension {
             reason = YearNotation.display(reason);
+            breakdown = breakdown == null ? List.of() : List.copyOf(breakdown);
         }
+        public OpportunityDimension(OpportunityDimensionType type, Integer score, String reason) {
+            this(type, score, reason, List.of());
+        }
+    }
+
+    public record ScoreComponent(String label, Integer score, Integer maximum, String description, String quote) {
     }
 
     private static List<String> displayLines(List<String> values) {

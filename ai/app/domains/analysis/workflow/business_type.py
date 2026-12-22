@@ -450,7 +450,7 @@ def _contest_notice(title: str, sources: list[str]) -> bool:
     return has_action and has_prize
 
 
-def _notice_kind(title: str, sources: list[str]) -> str | None:
+def notice_kind(title: str, sources: list[str]) -> str | None:
     heading = re.sub(r"\s+", "", title)
     if _planning_demand_survey(heading, sources):
         return "DEMAND_SURVEY"
@@ -622,7 +622,7 @@ def diagnose_business_type(
     document: AnalysisDocumentRequest,
 ) -> BusinessTypeValidation:
     current = _sources(document)
-    nature = _notice_kind(document.title, [source.text for source in current if source.eligible])
+    nature = notice_kind(document.title, [source.text for source in current if source.eligible])
     if assessment is None and nature:
         return BusinessTypeValidation(None, "NOTICE_" + nature, notice_kind=nature)
     if assessment is None:

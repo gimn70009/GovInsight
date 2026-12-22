@@ -29,6 +29,14 @@ def without_sentences(body: str, omit: Callable[[str], bool]) -> str:
     return edited if len(edited) >= 10 else body
 
 
+_DOUBLE_NEGATIVE = re.compile(
+    r"(?:접수가\s*종료되지\s*않았으므로|종료된\s*접수가\s*아니므로|마감되지\s*않았으므로)?\s*"
+    r"(?:현재\s*)?(?:신규\s*)?(?:신청|접수)(?:이|가|은|는)?\s*"
+    r"불가능한\s*(?:상태|것)(?:는|은)?\s*아닙니다\."
+)
+_OPEN = re.compile(r"(?:신청|접수)(?:이|가|을|를)?\s*(?:할\s*수\s*있|가능합|받고\s*있|중입)")
+
+
 def remove_repetitions(sections: list[ProposalSection]) -> None:
     seen: set[str] = set()
 
@@ -45,6 +53,14 @@ def remove_repetitions(sections: list[ProposalSection]) -> None:
         return False
 
     for section in sections:
+        if _DOUBLE_NEGATIVE.search(section.body):
+            # Keep conditions, dates and references to other stages intact.
+            if _OPEN.search(section.body):
+                section.body = without_sentences(section.body, _DOUBLE_NEGATIVE.fullmatch)
+            section.body = re.sub(
+                r"(^|(?<=다\.)\s+)" + _DOUBLE_NEGATIVE.pattern,
+                r"\1현재 신청할 수 있습니다.", section.body,
+            )
         section.body = without_sentences(section.body, repeated)
 
 

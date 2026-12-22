@@ -86,6 +86,20 @@ class EvaluationSettingsIntegrationTest {
         assertThat(service.find().data().company().name()).isEqualTo("새 회사");
     }
 
+    @Test void expandedRolesAreOptInAndAllNineSurviveASnapshot() {
+        var initial = service.find().data();
+        var c = initial.criteria();
+        var roles = service.find().catalog().get("roles").stream()
+                .flatMap(group -> group.options().stream()).toList();
+        assertThat(roles).hasSize(9).contains("지원사업 수혜기업", "사업화 추진기업", "기술 수요조사 제안기업");
+        assertThat(c.roles()).doesNotContain("지원사업 수혜기업", "사업화 추진기업", "기술 수요조사 제안기업");
+        var custom = new EvaluationSettingsData(initial.company(), new Criteria(c.industries(), c.tasks(),
+                roles, c.businessTypes(), c.goals(), c.preparationDays(), c.participationMode(), c.urgencyDays(), c.preset()));
+        service.update(new UpdateEvaluationSettingsRequest(0L, custom));
+        assertThat(service.currentSnapshot().data().criteria().roles()).isEqualTo(roles);
+        assertThat(service.revision(0)).isEqualTo(initial);
+    }
+
     @Test void customPreparationDaysSurviveSaveReloadAndSnapshot() {
         var initial = service.find().data();
         var c = initial.criteria();

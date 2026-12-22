@@ -2,10 +2,13 @@ import re
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.core.schemas import CamelCaseModel
 from app.domains.analysis.schemas.business_type import BusinessTypeAssessment, BusinessTypeReview
+from app.domains.analysis.schemas.feasibility import ScoringEvidence
+from app.domains.analysis.schemas.schedule import ApplicationSchedule
 
 
 class DocumentImportance(StrEnum):
@@ -71,6 +74,7 @@ class ComparisonSummary(CamelCaseModel):
     purpose: str = Field(min_length=5, max_length=1500)
     support_scale: str = Field(min_length=5, max_length=500)
     application_deadline: str = Field(min_length=5, max_length=300)
+    application_schedule: SkipJsonSchema[ApplicationSchedule | None] = None
     eligibility: str = Field(min_length=5, max_length=1000)
     required_partner: str = Field(min_length=5, max_length=1000)
     business_type: BusinessTypeAssessment | None = None
@@ -196,10 +200,20 @@ class OpportunityDimensionType(StrEnum):
     URGENCY = "URGENCY"
 
 
+class ScoreComponent(BaseModel):
+    label: str = Field(min_length=1, max_length=30)
+    score: int = Field(ge=0, le=100)
+    maximum: int = Field(gt=0, le=100)
+    description: str = Field(min_length=1, max_length=250)
+    quote: str = Field(default="", max_length=200)
+
+
 class OpportunityDimension(BaseModel):
     type: OpportunityDimensionType
     score: int = Field(ge=0, le=100)
     reason: str = Field(min_length=10, max_length=500)
+    # Only the local scorer writes this field, including for legacy model schemas.
+    breakdown: SkipJsonSchema[list[ScoreComponent]] = Field(default_factory=list, max_length=5)
 
     @field_validator("reason")
     @classmethod
@@ -208,6 +222,12 @@ class OpportunityDimension(BaseModel):
 
 
 class OpportunityAssessment(BaseModel):
+    # Proposal preparation revalidates the analysis using Python field names.
+    model_config = ConfigDict(populate_by_name=True)
+
+    scoring_evidence: SkipJsonSchema[ScoringEvidence | None] = Field(
+        default=None, alias="scoringEvidence"
+    )
     settings_revision: int = Field(default=0, ge=0, alias="settingsRevision")
     scoring_policy_version: int = Field(default=0, ge=0, alias="scoringPolicyVersion")
     dimensions: list[OpportunityDimension] = Field(min_length=4, max_length=4)

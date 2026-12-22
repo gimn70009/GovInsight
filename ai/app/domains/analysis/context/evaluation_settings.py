@@ -36,7 +36,7 @@ class RegisteredCompany(CamelCaseModel):
 class EvaluationCriteria(CamelCaseModel):
     industries: list[str] = Field(min_length=1, max_length=16)
     tasks: list[str] = Field(min_length=1, max_length=46)
-    roles: list[str] = Field(min_length=1, max_length=6)
+    roles: list[str] = Field(min_length=1, max_length=9)
     business_types: list[str] = Field(min_length=1, max_length=12)
     goals: list[str] = Field(min_length=1, max_length=3)
     preparation_days: int | None = Field(default=None, ge=1, le=365, strict=True)
@@ -134,7 +134,8 @@ def profile_for_settings(
         location=company.location,
         evidence_limitations=(
             "사용자 등록 사실은 자격 판단에 반영하며 서류 제출·심사 완료와 구분함"
-            if settings.revision else "최초 저장 전 우리 회사 정보의 기본값이며 사용자 확인 정보가 아님",
+            if settings.revision
+            else "최초 저장 전 우리 회사 정보의 기본값이며 사용자 확인 정보가 아님",
             "관심 산업·과업과 참여 의향은 보유 역량·완료 실적·확보된 파트너가 아님",
         ),
         unknown_fields=tuple(unknown),

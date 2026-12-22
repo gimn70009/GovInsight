@@ -2,9 +2,8 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
-
-from app.domains.analysis.schemas.result import OpportunityDimension, OpportunityDimensionType
+from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 
 class ProfileCheck(BaseModel):
@@ -21,7 +20,7 @@ class EligibilityEvidence(BaseModel):
 
 
 class TechnologyEvidence(BaseModel):
-    status: Literal["DIRECT", "PARTNER", "UNKNOWN"]
+    status: Literal["DIRECT", "MOST", "PARTNER", "PARTIAL", "UNKNOWN"]
     evidence: str = Field(min_length=5, max_length=90)
 
 
@@ -49,21 +48,65 @@ class FeasibilityEvidence(BaseModel):
     prerequisites: PrerequisiteEvidence
 
 
-class ConfiguredOpportunityDimension(OpportunityDimension):
-    type: Literal[
-        OpportunityDimensionType.COMPANY_FIT,
-        OpportunityDimensionType.BUSINESS_VALUE,
-        OpportunityDimensionType.URGENCY,
-    ]
+class PreferenceMatch(BaseModel):
+    selected: str = Field(max_length=60)
+    quote: str = Field(max_length=180)
+    status: Literal["DIRECT", "RELATED", "NONE"]
 
 
-class ConfiguredOpportunityAssessment(BaseModel):
-    dimensions: list[ConfiguredOpportunityDimension] = Field(min_length=3, max_length=3)
+class WorkMatch(PreferenceMatch):
+    focus: str = Field(max_length=45)
+
+
+class RoleMatch(WorkMatch):
+    status: Literal["DIRECT", "UNKNOWN", "NONE"]
+
+
+class UrgencyEvidence(BaseModel):
+    score: int = Field(ge=0, le=100)
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class ActionDate(BaseModel):
+    step: Literal["APPLICATION", "SURVEY", "APPEAL", "PRELIMINARY", "APPROVAL", "EDIT"]
+    quote: str = Field(min_length=4, max_length=150)
+
+
+class NoticeFacts(BaseModel):
+    """Static facts only. Never store company readiness or days remaining here."""
+
+    action: Literal["APPLICATION", "SURVEY", "APPEAL", "PRELIMINARY", "ROLLING", "NONE", "UNKNOWN"]
+    dates: list[ActionDate] = Field(max_length=6)
+    task_scope: Literal["WORK", "TOPIC", "QUALIFICATION", "BACKGROUND", "OTHER", "NONE"]
+    benefit_for: Literal["APPLICANT", "OPERATOR", "OTHER", "NONE"]
+    outcome_for: Literal["APPLICANT", "OTHER", "NONE"]
+    partnership: Literal["REQUIRED", "OPTIONAL", "NOT_STATED", "UNKNOWN"]
+    partner_quote: str = Field(max_length=140)
+    preparation: Literal["REQUIRED", "NONE", "UNKNOWN"]
+    preparation_quote: str = Field(max_length=140)
+
+
+class PreferenceJudgments(BaseModel):
+    notice: NoticeFacts | None = None
+    industry: PreferenceMatch
+    task: WorkMatch
+    role: RoleMatch
+    business_type: WorkMatch
+    goal: WorkMatch
+    promotion_only: bool
+
+
+class ScoringEvidence(PreferenceJudgments):
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    technology: TechnologyEvidence
+    experience: ExperienceEvidence
+
+
+class ConfiguredOpportunityAssessment(PreferenceJudgments):
+    # Read older runners' responses, but stop asking the model to calculate urgency.
+    urgency: SkipJsonSchema[UrgencyEvidence] = Field(
+        default_factory=lambda: UrgencyEvidence(
+            score=10, reason="공고의 신청 기한은 미확인 상태입니다."
+        )
+    )
     feasibility: FeasibilityEvidence
-
-    @model_validator(mode="after")
-    def validate_dimensions(self) -> "ConfiguredOpportunityAssessment":
-        expected = set(OpportunityDimensionType) - {OpportunityDimensionType.FEASIBILITY}
-        if {item.type for item in self.dimensions} != expected:
-            raise ValueError("실행 가능성 외의 세 평가 항목이 각각 한 번씩 필요합니다.")
-        return self

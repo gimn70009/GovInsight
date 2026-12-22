@@ -661,8 +661,13 @@ def apply_proposal_generation_reason(
             f"{PROPOSAL_GENERATION_MIN_COMPANY_FIT}점에 미달했습니다."
         )
     if result.eligibility == Eligibility.INELIGIBLE:
+        schedule = (
+            result.comparison_summary.application_schedule if result.comparison_summary else None
+        )
         blockers.append(
-            "신청 자격 또는 접수기한 조건상 현재 회사가 신청할 수 없는 공고로 판정했습니다."
+            "신청 접수기한이 지나 신규 접수가 불가능합니다."
+            if schedule and schedule.status == "CLOSED"
+            else "필수 신청 요건을 충족하지 않아 현재 회사가 신청할 수 없는 공고입니다."
         )
     if not has_attachment_text:
         blockers.append(
@@ -715,9 +720,15 @@ def _retain_verified_source_references(
     _supplement_missing_eligibility_requirements(draft, document)
     if analysis and analysis.comparison_summary:
         summary = analysis.comparison_summary
-        deadline = resolve_application_deadline(summary.application_deadline, "")
+        schedule = summary.application_schedule
+        deadline = (
+            schedule.end if schedule
+            else resolve_application_deadline(summary.application_deadline, "")
+        )
         if deadline:
             draft.preparation.application_deadline = deadline.isoformat()
+        elif schedule or analysis.opportunity.scoring_policy_version >= 11:
+            draft.preparation.application_deadline = None
         for item in draft.preparation.eligibility_checklist:
             if item.source and optional_participation(
                 summary.required_partner, [re.sub(r"\s+", "", item.source.excerpt)]

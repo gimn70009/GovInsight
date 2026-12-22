@@ -8,6 +8,55 @@ from app.domains.analysis.workflow.deadlines import (
 )
 
 
+@pytest.mark.parametrize("text", [
+    "신청 마감일은 2026년 12월 31일 18시이며 예산 소진 시 조기 마감될 수 있습니다.",
+    "2026년 12월 31일 18시까지 접수합니다. 예산 소진 시 접수는 조기 종료됩니다.",
+    "2026.12.31.까지(예산소진시 조기마감)",
+])
+def test_fixed_deadline_and_conditional_budget_warning(text):
+    assert resolve_application_deadline(text, "기한 미확인") == date(2026, 12, 31)
+
+
+@pytest.mark.parametrize("text", [
+    "2026년 12월 31일부터 예산 소진 시 조기 마감될 수 있습니다.",
+    "상시 접수, 예산 소진 시 마감",
+    "2026년 12월 31일까지 예정이었으나 예산 소진으로 조기 마감되었습니다.",
+    "2026년 12월 31일까지 또는 2027년 1월 5일까지, 예산 소진 시 조기 마감",
+])
+def test_budget_warning_cannot_invent_a_deadline(text):
+    assert resolve_application_deadline(text, "기한 미확인") is None
+
+
+@pytest.mark.parametrize("text", [
+    "국내기관은 2027년 1월 25일까지 한국표준시 기준으로 K-PASS에 국문 수요조사서를 제출합니다.",
+    "접수기간: 2027.1.5. 09:00 - 2027.1.25. 18:00까지 K-Startup을 통해 접수합니다.",
+    "2027-01-25까지 e-R&D에 등록합니다.",
+    "신청 마감일은 2027년 1월 25일이며 산학–연 공동 제출입니다.",
+])
+def test_hyphen_in_prose_after_deadline_does_not_open_a_range(text):
+    assert resolve_application_deadline(text, "기한 미확인") == date(2027, 1, 25)
+
+
+@pytest.mark.parametrize("text", [
+    "2027년 1월 25일 - K-PASS 접수 종료일 미정",
+    "2027-01-25 - 02-05 K-Startup에 접수합니다.",
+    "2027년 1월 25일부터 K-PASS에 접수합니다.",
+    "2027년 1월 25일 - 2027년 2월 5일 - K-PASS에 접수합니다.",
+])
+def test_hyphenated_words_do_not_hide_incomplete_ranges(text):
+    assert resolve_application_deadline(text, "") is None
+
+
+@pytest.mark.parametrize("text", [
+    "과제 신청은 2027년 12월 11일부터 1월 22일까지입니다.",
+    "사업 기간은 2027년 1월 11일부터 1월 22일까지입니다.",
+    "접수기간은 2027년 1월 11일부터 2월 30일까지입니다.",
+    "신청 기간은 2027년 1월 11일부터 1월 22일까지 또는 2월 5일까지입니다.",
+])
+def test_short_period_does_not_imply_an_ambiguous_deadline(text):
+    assert resolve_application_deadline(text, "") is None
+
+
 def test_investment_review_does_not_replace_project_deadline_or_resolve_conflicts():
     text = "과제 신청 마감일은 2027년 1월 11일, 투자심사 신청 마감일은 2027년 1월 18일입니다."
     assert resolve_application_deadline(text, "") == date(2027, 1, 11)

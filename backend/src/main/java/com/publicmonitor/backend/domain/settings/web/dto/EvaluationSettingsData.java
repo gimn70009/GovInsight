@@ -26,7 +26,7 @@ public record EvaluationSettingsData(@NotNull @Valid Company company, @NotNull @
     public record Criteria(
             @NotNull @Size(min = 1, max = 16) List<@NotBlank @Size(max = 80) String> industries,
             @NotNull @Size(min = 1, max = 46) List<@NotBlank @Size(max = 80) String> tasks,
-            @NotNull @Size(min = 1, max = 6) List<@NotBlank @Size(max = 80) String> roles,
+            @NotNull @Size(min = 1, max = 9) List<@NotBlank @Size(max = 80) String> roles,
             @NotNull @Size(min = 1, max = 12) List<@NotBlank @Size(max = 80) String> businessTypes,
             @NotNull @Size(min = 1, max = 3) List<@NotBlank @Size(max = 80) String> goals,
             @JsonDeserialize(using = SettingsDaysDeserializer.class)
