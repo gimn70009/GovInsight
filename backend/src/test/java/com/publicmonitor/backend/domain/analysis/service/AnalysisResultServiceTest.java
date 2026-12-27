@@ -345,8 +345,9 @@ class AnalysisResultServiceTest {
         verify(eventPublisher, never()).publishEvent(any(ProposalCompletedEvent.class));
     }
 
-    @Test
-    void 먼저_저장된_분석에_사업_제안만_갱신한다() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void 먼저_저장된_분석에_사업_제안만_갱신한다(boolean partial) {
         DocumentAnalysis existing = mock(DocumentAnalysis.class);
         given(analysisRepository.findByDocumentVersionId(40L)).willReturn(Optional.of(existing));
         ProposalResultRequest proposalRequest = new ProposalResultRequest(
@@ -363,13 +364,14 @@ class AnalysisResultServiceTest {
                                 )
                         )),
                         List.of("get_document_content", "build_proposal_preparation")
-                ))
+                )), partial
         );
 
         ProposalResultResponse response = service.receiveProposal(proposalRequest);
 
         verify(existing).updateProposal(any(), any(), any());
-        verify(eventPublisher).publishEvent(any(ProposalCompletedEvent.class));
+        if (partial) verify(eventPublisher, never()).publishEvent(any(ProposalCompletedEvent.class));
+        else verify(eventPublisher).publishEvent(any(ProposalCompletedEvent.class));
         assertThat(response.updatedProposalCount()).isEqualTo(1);
     }
 

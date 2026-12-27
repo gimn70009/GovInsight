@@ -143,6 +143,15 @@ export interface StrategyCapabilityMatch {
   strategicInterpretation: string
 }
 
+export interface ProposalPlan {
+  goal?: string | null
+  steps: Array<{ title: string; detail: string }>
+  outcome?: string | null
+  roles: Array<{ participant: string; responsibility: string; discussion: string }>
+  writing: Array<{ title: string; detail: string; evaluationCriterion?: string | null }>
+  actions: Array<{ title: string; detail: string; suggestedOwner: string; material: string; completionCriterion?: string | null }>
+}
+
 export interface DocumentAnalysis {
   businessSummary?: { purpose: string | null; supportScale: string | null } | null
   applicationDeadline?: string | null
@@ -155,7 +164,7 @@ export interface DocumentAnalysis {
   proposal: {
     sections: Array<{ title: string; body: string }>
     documentType: 'GENERAL_NOTICE' | 'BUSINESS_NOTICE' | 'PROPOSAL_REQUEST' | 'REVIEW_REQUIRED'
-    draftStatus: 'NOT_APPLICABLE' | 'READY' | 'REVIEW_REQUIRED' | 'NOT_RECOMMENDED' | 'GENERATING'
+    draftStatus: 'NOT_APPLICABLE' | 'READY' | 'REVIEW_REQUIRED' | 'NOT_RECOMMENDED' | 'GENERATING' | 'STRATEGY_READY'
     draftReason: string
     sourceAttachmentNames: string[]
     templateSections: string[]
@@ -169,6 +178,8 @@ export interface DocumentAnalysis {
       submissionDocuments: ProposalPreparationItem[]
       applicationDeadline?: string | null
       strategy: {
+        plan?: ProposalPlan | null
+        keyPhrases?: Partial<Record<'strategy' | 'idea' | 'roles' | 'materials' | 'actions' | 'agenda' | 'stops', string[]>> | null
         decision?: 'GO' | 'CONDITIONAL_GO' | 'HOLD' | 'NO_GO' | null
         decisionReason?: string | null
         recommendedProject?: string | null

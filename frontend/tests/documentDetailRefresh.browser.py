@@ -180,16 +180,104 @@ class Harness:
         assert not self.unexpected, self.unexpected
 
 
+async def manual_proposal(browser, score):
+    h = await Harness(browser).start()
+    gate = Gate()
+    calls = []
+
+    async def prepare(route):
+        calls.append(route.request.method)
+        gate.started.set()
+        await gate.release.wait()
+        if len(calls) == 1:
+            await route.fulfill(status=502, json=dict(isSuccess=False, message="제안 생성에 실패했습니다."))
+            return
+        result["proposal"].update(draftStatus="STRATEGY_READY", preparation=dict(
+            meetingAgenda=[], submissionDocuments=[], eligibilityChecklist=[],
+            strategy=dict(decision="HOLD", decisionReason="직접 신청 대신 공급 조건을 확인합니다.",
+                          recommendedProject="공정 실증 협의", capabilityMatches=[], criticalGaps=[],
+                          stopCriteria=[])))
+        await route.fulfill(json=dict(isSuccess=True, data=True))
+
+    try:
+        result = analysis("NOT_RECOMMENDED")
+        result.update(eligibility="INELIGIBLE", opportunity=dict(score=80, priority="NORMAL",
+            dimensions=[dict(type="COMPANY_FIT", score=score, reason="기술이 일부 연결됩니다.")]))
+        h.states[1] = detail(pending=False, result=result)
+        await h.page.route("**/api/document-detections/1/proposal-prepare", prepare)
+        await h.page.set_viewport_size({"width": 390, "height": 980})
+        await h.open(analysis_tab=False)
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        button = h.page.get_by_role("button", name="사업 제안 생성", exact=True)
+        writer = await h.page.locator(".proposal-writer").element_handle()
+        await expect(h.page.locator(".proposal-writer__empty")).to_have_text("수집된 첨부파일이 없습니다.")
+        assert not calls
+        notice = h.page.locator(".brief-fit-notice")
+        if score >= 60:
+            await expect(notice).to_have_count(0)
+            await expect(h.page.locator(".brief-preview")).to_contain_text("제조 AI 역량")
+            await expect(button).to_have_count(0)
+            return
+        await expect(notice.locator("svg")).to_be_visible()
+        await expect(h.page.locator(".brief-preview, .proposal-draft-panel")).to_have_count(0)
+        await expect(h.page.get_by_text("우리 회사가 검토할 내용", exact=True)).to_have_count(0)
+        await expect(h.page.locator(".brief-fit-notice + .proposal-writer")).to_be_visible()
+        if score in (39, 40):
+            name = "proposal-notice" if score == 39 else "proposal-manual"
+            for width in (320, 390, 768, 1440):
+                await h.page.set_viewport_size({"width": width, "height": 980})
+                assert await notice.evaluate("el => el.scrollWidth <= el.clientWidth")
+                await notice.screenshot(path=str(OUT / f"{name}-{width}.png"))
+        if score < 40:
+            await expect(notice).to_contain_text("이 공고는 사업 제안을 생성하지 않습니다")
+            await expect(notice).to_contain_text("40점 미만")
+            await expect(button).to_have_count(0)
+            return
+        await expect(notice).to_contain_text(f"적합도는 {score}점입니다")
+        await expect(notice.get_by_role("button", name="사업 제안 생성", exact=True)).to_be_visible()
+        await button.click()
+        await asyncio.wait_for(gate.started.wait(), 4)
+        await expect(h.page.locator(".brief-progress")).to_be_visible()
+        await expect(h.page.locator(".brief-preview, .brief-fit-notice")).to_have_count(0)
+        await expect(button).to_have_count(0)
+        assert await h.page.locator(".drawer--detail").evaluate("el => el.scrollWidth <= el.clientWidth")
+        gate.release.set()
+        await expect(notice.get_by_role("alert")).to_contain_text("실패")
+        await button.click()
+        strategy = h.page.locator("#proposal-strategy")
+        await expect(strategy).to_contain_text("직접 신청 대신 공급 조건")
+        await expect(notice).to_have_count(0)
+        await expect(strategy.locator("header .badge")).to_have_text("AI 제안")
+        await expect(h.page.locator(".brief-progress")).to_have_count(0)
+        await expect(h.page.locator(".proposal-preparation + .proposal-writer h3")).to_have_text("제안서 초안")
+        assert await writer.evaluate("el => el.isConnected")
+        await expect(h.page.locator(".detail-tabs button.active")).to_have_text("사업 제안")
+        assert calls == ["POST", "POST"]
+    finally:
+        gate.release.set()
+        await h.close()
+
+
 async def waiting_to_ready(browser):
     h = await Harness(browser).start()
     try:
         await h.open()
         await expect(h.page.get_by_text(WAITING, exact=True)).to_be_visible()
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        await expect(h.page.locator(".brief-progress svg")).to_be_visible()
+        await expect(h.page.locator(".proposal-writer")).to_be_visible()
         h.states[1] = detail(result=analysis())
         await h.tick()
+        await expect(h.page.locator(".brief-preview")).to_be_visible()
+        await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.locator(".summary-text")).to_have_text(SUMMARY)
         await h.page.get_by_role("button", name="사업 제안", exact=True).click()
-        await expect(h.page.locator(".proposal-draft-empty")).to_contain_text("별도로 준비")
+        await expect(h.page.locator(".brief-progress svg")).to_have_css("animation-name", "brief-spin")
+        await expect(h.page.locator(".brief-progress")).to_have_text("")
+        await expect(h.page.locator(".brief-preview")).to_contain_text("제조 AI 역량을 검토합니다.")
+        await expect(h.page.locator(".brief-progress")).to_be_visible()
+        OUT.mkdir(parents=True, exist_ok=True)
+        await h.page.locator(".brief-preview").screenshot(path=str(OUT / "proposal-loading.png"))
         h.states[1] = detail(pending=False, result=analysis("READY"))
         await h.tick()
         await expect(h.page.locator(".proposal-draft-panel")).to_contain_text(READY_TEXT)
@@ -249,8 +337,13 @@ async def retry_errors(browser):
         await h.tick()
         await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.get_by_text(WAITING, exact=True)).to_be_visible()
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        await expect(h.page.locator(".brief-progress svg")).to_be_visible()
+        await expect(h.page.locator(".proposal-writer")).to_be_visible()
         h.states[1] = detail(result=analysis())
         await h.tick()
+        await expect(h.page.locator(".brief-preview")).to_be_visible()
+        await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.locator(".summary-text")).to_have_text(SUMMARY)
         h.replies[1].append(Reply(status=503))
         await h.tick()
@@ -630,6 +723,8 @@ async def main():
             await failure_labels_and_readable_reason(browser, 1440)
             await failure_labels_and_readable_reason(browser, 390)
             await waiting_to_ready(browser)
+            for score in (0, 39, 40, 59, 60):
+                await manual_proposal(browser, score)
             await terminal_without_result(browser, False)
             await terminal_without_result(browser, True)
             await initial_terminal(browser)

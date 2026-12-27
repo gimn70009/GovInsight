@@ -25,10 +25,56 @@ const insightPattern = new RegExp([
 ].join('|'), 'gu')
 
 export function insightParts(text: string) {
+  return highlightedParts(text, insightPattern, Math.min(3, Math.ceil(text.length / 100)))
+}
+
+// Match only wording already present in the strategy. Other panels keep their own emphasis.
+const strategySummary = new RegExp([
+  String.raw`(?:[A-Z]+\s+)?[가-힣]{1,12}(?:기관|기업|사업자|파트너)(?:으로|로)(?:서)?\s*(?:참여|협업|협력)(?:할\s*수\s*있는지)?`,
+  String.raw`(?:[가-힣]{2,6}권\s+)?(?:필수\s+)?(?:[가-힣]{0,8}(?:기업|기관|사업자)\s+)?\d+\s*(?:개사|개\s*기관|개\s*기업|명)\s*(?:이상|이하|이내|미만)`,
+  insightPattern.source,
+].join('|'), 'gu')
+
+const strategyAction = new RegExp([
+  String.raw`(?<=(?:기관|기업|사업자|파트너)(?:으로|로)(?:서)?\s)[\p{L}\d·/ -]{2,32}?(?=[와과을를]\s)`,
+  String.raw`(?:유상|외부|별도|후속|공동|기술)\s+[\p{L}\d·/ -]{1,22}?(?:협력|용역|공급|참여|사업|개발)(?=\s|[을를의])`,
+  String.raw`(?:[A-Z]+\s+)?[가-힣]{1,12}(?:기업|기관|파트너|사업자)(?=(?:으로|로)(?:서)?\s*참여)`,
+].join('|'), 'gu')
+
+export function strategyParts(text: string, section: 'summary' | 'action') {
+  if (section === 'summary') return highlightedParts(text, strategySummary, 2)
+  return text.search(strategyAction) >= 0
+    ? highlightedParts(text, strategyAction, 1)
+    : highlightedParts(text, insightPattern, 1)
+}
+
+// Match literal text after display normalization. Never render model-provided markup.
+export function proposalParts(text: string, phrases: readonly string[], limit = 1) {
+  const spans: { start: number; end: number }[] = []
+  for (const phrase of phrases) {
+    if (!phrase) continue
+    const start = text.indexOf(phrase)
+    if (start < 0) continue
+    const end = start + phrase.length
+    if (spans.some(span => start < span.end && end > span.start)) continue
+    spans.push({ start, end })
+    if (spans.length === limit) break
+  }
   const parts: { text: string; bold: boolean }[] = []
   let offset = 0
-  let remaining = Math.min(3, Math.ceil(text.length / 100))
-  for (const match of text.matchAll(insightPattern)) {
+  for (const { start, end } of spans.sort((a, b) => a.start - b.start)) {
+    if (offset < start) parts.push({ text: text.slice(offset, start), bold: false })
+    parts.push({ text: text.slice(start, end), bold: true })
+    offset = end
+  }
+  if (offset < text.length) parts.push({ text: text.slice(offset), bold: false })
+  return parts
+}
+
+function highlightedParts(text: string, pattern: RegExp, remaining: number) {
+  const parts: { text: string; bold: boolean }[] = []
+  let offset = 0
+  for (const match of text.matchAll(pattern)) {
     const start = match.index
     if (start > offset) parts.push({ text: text.slice(offset, start), bold: false })
     parts.push({ text: match[0], bold: true })

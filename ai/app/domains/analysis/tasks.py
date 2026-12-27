@@ -267,7 +267,7 @@ async def _generate_and_deliver_proposals(
         if base_result is None:
             return None
         workflow = TwoStageAnalysisWorkflow(
-            base_workflow=_CompletedBaseWorkflow(base_result),
+            base_workflow=_CompletedBaseWorkflow(base_result.model_copy(deep=True)),
             proposal_runner=proposal_runner,
         )
         async with semaphore:
@@ -282,13 +282,34 @@ async def _generate_and_deliver_proposals(
             used_tools=completed.used_tools,
         )
 
-    updates = [
-        update
-        for update in await asyncio.gather(
-            *(generate_one(document) for document in request.documents)
-        )
-        if update is not None
+    pending = [
+        asyncio.create_task(generate_one(document)) for document in request.documents
+        if (result := results_by_version.get(document.version_id)) is not None
+        and result.proposal.draft_status == ProposalDraftStatus.GENERATING
     ]
+    updates: list[ProposalUpdateResult] = []
+    try:
+        for index, future in enumerate(asyncio.as_completed(pending), start=1):
+            update = await future
+            if update is None:
+                continue
+            if index == len(pending):
+                updates.append(update)
+                break
+            try:
+                await result_client.send_proposals(
+                    ProposalResultRequest(
+                        run_id=request.run_id, job_id=job_id, results=[update], partial=True,
+                    )
+                )
+            except AnalysisResultClientError:
+                # Retry undelivered items with the final completion marker.
+                updates.append(update)
+    finally:
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     response = await result_client.send_proposals(
         ProposalResultRequest(run_id=request.run_id, job_id=job_id, results=updates)
     )

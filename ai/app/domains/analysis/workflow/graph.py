@@ -580,7 +580,7 @@ def _normalize_deterministic_business_fields(
 
 
 def _normalize_proposal_recommendation(candidate: AgentAnalysis) -> None:
-    """Apply the deterministic 61-point proposal threshold before validation."""
+    """Apply the deterministic 60-point proposal threshold before validation."""
     proposal = candidate.draft.proposal
     if proposal.document_type != ProposalDocumentType.PROPOSAL_REQUEST:
         return
@@ -592,7 +592,7 @@ def _normalize_proposal_recommendation(candidate: AgentAnalysis) -> None:
         ),
         0,
     )
-    if company_fit > 60 and candidate.draft.eligibility != Eligibility.INELIGIBLE:
+    if company_fit >= 60 and candidate.draft.eligibility != Eligibility.INELIGIBLE:
         if proposal.draft_status == ProposalDraftStatus.NOT_RECOMMENDED:
             proposal.draft_status = ProposalDraftStatus.REVIEW_REQUIRED
             proposal.draft_reason = (
@@ -605,7 +605,7 @@ def _normalize_proposal_recommendation(candidate: AgentAnalysis) -> None:
         if _application_expired(candidate) else
         "필수 신청 요건을 충족하지 않아 제안서 작성을 권장하지 않습니다."
         if candidate.draft.eligibility == Eligibility.INELIGIBLE else
-        "회사 적합도가 제안 생성 기준인 61점에 미달하여 제안 생성을 권장하지 않습니다."
+        "회사 적합도가 제안 생성 기준인 60점에 미달하여 제안 생성을 권장하지 않습니다."
     )
     proposal.source_attachment_names = []
     proposal.template_sections = []

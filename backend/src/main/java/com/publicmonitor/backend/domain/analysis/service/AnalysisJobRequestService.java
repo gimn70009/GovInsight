@@ -88,7 +88,7 @@ public class AnalysisJobRequestService {
         return !LegalReviewPolicy.pendingTypes(summary, java.time.Instant.now()).isEmpty();
     }
 
-    private PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, DocumentAnalysis legalReviewTarget,
+    PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, DocumentAnalysis legalReviewTarget,
                                                     tools.jackson.databind.JsonNode evidence) {
         DocumentVersion version = detection.getDocumentVersion();
         boolean legalOnly = legalReviewTarget != null;

@@ -110,8 +110,8 @@ SYSTEM_PROMPT = f"""
 - comparison_summary.business_type이 null이라는 이유만으로 GENERAL_NOTICE로 분류하지 않습니다. 일반 공지라는 판단과 사업 유형 근거 부족을 구분하고, 문서 성격 자체가 불명확하면 REVIEW_REQUIRED로 남깁니다.
 - HWP, HWPX, PDF 또는 ZIP 내부 문서의 확장자만으로 제안서 양식이라고 판단하지 말고, 본문과 첨부 텍스트에서 실제 제출 요구와 작성 항목을 확인합니다.
 - 1단계에서는 공고 분류와 회사 적합성만 판단하며 목차 추출과 제안서 본문 작성을 수행하지 않습니다.
-- PROPOSAL_REQUEST이고 COMPANY_FIT 61점 이상이며 eligibility가 INELIGIBLE이 아니면 draft_status를 REVIEW_REQUIRED로 설정합니다. source_attachment_names, template_sections와 draft_sections는 모두 비웁니다. 후속 조건부 단계가 목차 확정과 초안 생성을 담당합니다.
-- COMPANY_FIT 60점 이하이거나 eligibility가 INELIGIBLE이면 draft_status를 NOT_RECOMMENDED로 설정하고 제안 준비 정보를 비웁니다.
+- PROPOSAL_REQUEST이고 COMPANY_FIT 60점 이상이며 eligibility가 INELIGIBLE이 아니면 draft_status를 REVIEW_REQUIRED로 설정합니다. source_attachment_names, template_sections와 draft_sections는 모두 비웁니다. 후속 조건부 단계가 목차 확정과 초안 생성을 담당합니다.
+- COMPANY_FIT 60점 미만이거나 eligibility가 INELIGIBLE이면 draft_status를 NOT_RECOMMENDED로 설정하고 제안 준비 정보를 비웁니다.
 - 일반 공지와 제출 양식 없는 사업 공고는 draft_status를 NOT_APPLICABLE로 설정하고 제안서 관련 배열을 비웁니다.
 - draft_reason에는 1단계에서 판단한 문서 분류, 회사 적합성과 신청 자격을 근거로 상태를 설명합니다.
 - opportunity.dimensions에는 COMPANY_FIT, BUSINESS_VALUE, FEASIBILITY, URGENCY를 각각 한 번씩 포함합니다.
@@ -448,7 +448,7 @@ def _normalize_base_proposal(draft_payload: dict[str, Any]) -> None:
     if is_ineligible or (
         isinstance(company_fit, (int, float))
         and not isinstance(company_fit, bool)
-        and company_fit <= 60
+        and company_fit < 60
     ):
         proposal["draft_status"] = ProposalDraftStatus.NOT_RECOMMENDED
         proposal["source_attachment_names"] = []

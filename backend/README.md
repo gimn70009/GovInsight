@@ -214,6 +214,22 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 정책 19는 별도 절차가 포함된 접수 일정과 참고용 첨부파일의 채점 방식을 보완합니다. 요청과 응답 형식은 유지하며, 다음 전체 분석에서 정책 18의 근거를 재사용하지 않습니다. 기존 저장 결과는 그대로 유지합니다.
 
+## 사업 제안 실행안
+
+`proposal.preparation.strategy.keyPhrases`는 선택적인 표시용 객체다. 자동·수동 제안 저장과 공고 상세 조회에 동일한 객체를 사용한다. 기존 준비안 JSON에 포함하며 이전 버전에서는 생략 또는 null일 수 있다. 배열별 한도는 `strategy` 4개, `idea` 5개, `roles` 3개, `materials` 7개, `actions` 5개, `agenda` 3개, `stops` 4개다. 각 구절은 3~40자로 제한한다. 빈 배열은 해당 영역에 강조할 구절이 없다는 뜻이다.
+
+분석·제안 콜백과 문서 상세 응답에서 `proposal.preparation.strategy.plan`은 선택 항목이다. 기존 제안 JSON에 함께 저장한다. 준비안 버전 23과 테이블 구조는 유지한다. 이전 결과의 `plan`은 null일 수 있다.
+
+| 필드 | 값 |
+|---|---|
+| goal, outcome | 각각 제안 목적과 활용 방안. 근거가 없으면 null |
+| steps | 최대 3개의 title, detail |
+| writing | 최대 3개의 title, detail, evaluationCriterion(선택) |
+| roles | 최대 3개의 participant, responsibility, discussion |
+| actions | 우선순위순 최대 5개의 title, detail, suggestedOwner, material, completionCriterion(선택) |
+
+실행안이 있으면 각 목록은 빈 배열을 허용한다. 공고 평가항목과 실행 완료 기준은 이전 저장본에서 null일 수 있다. 최대 5건의 실행 계획을 수신할 수 있도록 백엔드를 먼저 반영한다. 업무 담당과 준비 자료는 AI 제안이며 공식 의무에 포함하지 않는다.
+
 ## 분석·제안 중단 복구
 
 수집 커밋 전에 실행별 분석 작업을 DB에 남깁니다. Python 중단·접수 실패·콜백 유실은 최대 3회 재시도하고, 소진되면 실행을 FAILED로 정리해 다음 실행을 허용합니다. 분석 저장 후 제안 결과가 유실된 경우도 포함합니다. 이전 시도 또는 만료된 콜백은 409이며, 완료된 동일 시도는 결과·발송을 반복하지 않습니다.
@@ -263,3 +279,9 @@ GET /api/document-detections/{id} 응답의 participationGuide.categories는 8�
 Python `POST /internal/monitoring/submission-notes`의 [요청·응답과 한도](../ai/README.md#제출-유의사항-전용-문맥-정리-2026-11-04)에 따라 서류별 `conditions`를 함께 보내고 `rewrites`를 받습니다. 서류 ID와 0부터 시작하는 조건 번호가 일치하고 원래 대상·수량·문구 순서가 보존될 때만 표시 문장을 교체합니다. 기존 상세 응답의 `submissionGuide.documents[].conditions` 구조는 유지합니다. 버전별 입력 SHA-256과 최종 결과를 저장하며 동시 조회는 DB의 이전 키 조건으로 선점해 중복 유료 호출을 방지합니다. 실패/중단된 같은 입력을 자동 재시도하지 않습니다.
 
 `document_versions`에 `submission_notes_key`, `submission_notes_json` 컬럼이 필요합니다. 로컬 `ddl-auto=update` 설정은 다음 시작 시 자동 추가합니다. 기존 `none/validate` 환경은 [추가 컬럼 SQL](schema/submission-notes.sql)을 먼저 한 번 적용하세요. 데이터 초기화는 필요하지 않습니다. Python·백엔드·프런트엔드를 함께 반영합니다.
+
+### 공고별 사업 제안 처리
+
+- `POST /api/document-detections/{detectionId}/proposal-prepare`는 회사 적합도 40~59점 공고에 사용한다. 별도 요청 본문 없이 호출한다. 저장본 재사용 또는 생성·저장 성공 시 `data=true`를 반환하고 상세를 다시 조회한다. 대상이 아니거나 생성 도중 재분석된 경우 409, 생성 실패 시 502다. 저장된 설정 버전과 문서 버전으로 `POST /internal/monitoring/proposal-prepare`를 호출한다.
+- 60점 이상은 전체 분석 중 자동 생성한다. 40점 미만은 생성 대상에서 제외한다. `draftStatus=STRATEGY_READY`는 신청 자격·제출서류 체크리스트가 없는 활용 전략이다. 제안서 초안 작성 기능은 별도다. `criticalGaps`는 확인할 조건이 없으면 빈 배열일 수 있다.
+- `POST /internal/monitoring/proposal-results`의 `partial=true`는 현재 작업을 유지한 채 전달된 공고의 결과만 저장한다. 생략하거나 false이면 최종 전달로 처리하고 기존 보고서 절차를 실행한다. 백엔드를 먼저 배포한 뒤 AI와 프런트엔드를 함께 반영한다.

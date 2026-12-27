@@ -233,8 +233,10 @@ public class AnalysisResultService {
                 "사업 제안 결과 갱신 완료. runId={} jobId={} updatedCount={}",
                 request.runId(), request.jobId(), updatedCount
         );
-        if (task != null) task.complete();
-        eventPublisher.publishEvent(new ProposalCompletedEvent(request.runId()));
+        if (!Boolean.TRUE.equals(request.partial())) {
+            if (task != null) task.complete();
+            eventPublisher.publishEvent(new ProposalCompletedEvent(request.runId()));
+        }
         return new ProposalResultResponse(request.runId(), updatedCount);
     }
 

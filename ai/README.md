@@ -244,6 +244,12 @@ AI와 백엔드를 함께 반영하면 다음 수집 때 설정 변경분과 정
 
 보고서 표시 검증은 수치·단위·비교 방향을 함께 검사합니다. 한국어 자격 제한·부정·예외 조건은 검증된 원문 인용 전체를 보존하고, 길거나 역할 연결이 불명확한 자격 표는 원문 확인 안내로 남깁니다. 모든 자연어 의미 오류를 보장해서 제거하는 기능은 아니며 기존 저장 보고서는 자동 변경하지 않습니다.
 
+## 사업 제안 실행안
+
+`proposal.preparation.strategy.keyPhrases`는 선택적인 표시용 객체다. 자동·수동 제안 모두 추가 모델 호출 없이 제안 본문과 함께 선택한다. AI가 고른 구절 중 최종 본문 해당 영역에 한 번만 대응하는 표현을 저장한다. 생성 토큰 수는 늘 수 있다. 배열별 한도는 `strategy` 4개, `idea` 5개, `roles` 3개, `materials` 7개, `actions` 5개, `agenda` 3개, `stops` 4개다. 각 구절은 3~40자로 제한한다. 빈 배열은 해당 영역에 강조할 구절이 없다는 뜻이다.
+
+회사 적합도 60점 이상은 자동 생성하며, 40~59점은 선택 생성한다. 제안 한 건당 모델 호출은 1회다. 기존 제안 모델의 입력에 현재 모집 단계와 대표 사업 유형에 맞는 작성 방향을 추가하고, 응답의 `preparation.strategy.plan`에 제안 목적 `goal`, 단계 `steps` 최대 3개, 활용 방안 `outcome`, 협력 역할 `roles` 최대 3개, 작성 전략 `writing` 최대 3개, 우선순위순 준비 행동 `actions` 최대 5개를 담는다. 실행안은 근거가 충분할 때 1,200~1,600자까지 활용할 수 있다. 입력 발췌 한도와 호출 수는 유지하며 토큰 사용량은 늘 수 있다. 작성 전략의 `evaluationCriterion`은 공고 발췌에 실제로 있는 문구만 남기고, 각 행동의 `completionCriterion`에는 완료 여부를 확인할 수 있는 결과를 제안한다. 두 필드는 기존 저장본에서 생략될 수 있다. 실행안이 없거나 형식이 맞지 않으면 해당 항목은 비워 기존 검증을 계속한다. 이 항목은 채점, 신청 자격 판정, 제출서류와 분리하며 준비안 스키마 버전 23의 선택 필드다.
+
 ## 제안·보고서 모델 지연 진단
 
 Python 서버를 재시작한 뒤 새 모니터링을 실행하면 기존 콘솔에 `model_call_*`, `report_brief_*` 진단이 추가됩니다. 진단 자체는 별도 설정이나 추가 API 호출이 없으며 모델·재시도·결과 상태 정책을 바꾸지 않습니다. 보고서의 동적 시간 제한은 위 제출 안내 모델 설정을 따릅니다.
@@ -375,3 +381,9 @@ v5 응답에서 `missingDocuments[{sourceId,heading,quote,requirementLevel,condi
 기본 `SUBMISSION_NOTES_ENABLED=true`, `SUBMISSION_NOTES_MODEL=gpt-6-luna`, 기존 `OPENAI_API_KEY`를 사용합니다. 모델 문맥은 최대 32,000자, 출력 6,000토큰, 전체 45초·동시 2개·재시도 없음입니다. 결과 영속화와 동일 입력의 단일 호출은 백엔드가 담당합니다. 모델/프롬프트 정책을 바꿔 기존 결과 재생성이 필요하면 Python `prompts.VERSION`과 Java `SubmissionNotesService.VERSION`을 함께 갱신하세요. 실패/부분 결과도 같은 정책·입력에서는 재사용합니다.
 
 모의 회귀는 `.venv\Scripts\python.exe -m pytest tests/domains/submission tests/domains/report -q`로 실행합니다. 실제 모델 검증 결과는 Git 제외 빌드 산출물에만 기록하며 키나 전체 원문을 일반 로그에 남기지 않습니다.
+
+### 사업 제안 선택 생성과 중간 저장
+
+- `POST /internal/monitoring/proposal-prepare`는 `document`, 저장한 `analysis`, 동일 버전의 `evaluationSettings`를 받는다. 40~59점이고 준비안이 없는 문서의 제안만 생성한다. 응답은 `ProposalStrategy`다.
+- 직접 신청을 검토할 수 있는 제출형 공고와 읽은 첨부가 있으면 `READY`를 사용한다. 지원 불가, 마감, 비제출형 또는 첨부 텍스트가 없는 경우에는 `STRATEGY_READY`로 사업 활용 방향이나 사전 준비만 생성한다. 양식 목차·제출서류·신청 자격 목록은 비운다.
+- 자동 생성은 먼저 분석 결과와 `GENERATING`을 보내고 공고별 제안이 검증되면 `/internal/monitoring/proposal-results`에 전달한다. `partial=true`는 중간 저장이며 마지막 결과 또는 빈 목록은 `partial=false`로 보낸다. 새 콜백을 지원하는 백엔드를 먼저 반영한다.

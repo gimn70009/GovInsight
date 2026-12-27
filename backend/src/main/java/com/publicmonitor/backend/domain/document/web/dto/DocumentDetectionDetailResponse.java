@@ -5,6 +5,8 @@ import com.publicmonitor.backend.domain.analysis.entity.AnalysisFavorability;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentImportance;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityDimensionType;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
+import com.publicmonitor.backend.domain.analysis.web.dto.ProposalKeyPhrases;
+import com.publicmonitor.backend.domain.analysis.web.dto.ProposalPlan;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.global.presentation.YearNotation;
@@ -323,7 +325,9 @@ public record DocumentDetectionDetailResponse(
             String solution,
             List<String> kpis,
             List<String> phases,
-            List<String> risks
+            List<String> risks,
+            ProposalPlan plan,
+            ProposalKeyPhrases keyPhrases
     ) {
     }
 

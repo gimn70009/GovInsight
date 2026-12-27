@@ -35,12 +35,11 @@ import {
 import { api, ApiError } from '../api/client'
 import { ProposalWriter } from '../components/ProposalWriter'
 import { BusinessSummary } from '../components/BusinessSummary'
-import { visibleMeetingAgenda } from '../utils/meetingAgenda'
+import { ProposalBrief, ProposalPreview, ProposalSpinner } from '../components/ProposalBrief'
 import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, DocumentPageResponse, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
 import { Badge, EmptyState, InlineError, Loading, Pagination } from '../components/ui'
 
 import { companyWording, insightParts, isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
-import { companyCapabilities } from '../utils/companyCapabilities'
 import { analysisStatusPresentation, missingAnalysisNotice } from '../utils/analysisStatus'
 
 const opportunityMetrics: { type: OpportunityDimensionType; label: string; icon: LucideIcon; weight: number }[] = [
@@ -116,19 +115,6 @@ function getChangeImpact(detail: DocumentDetail, value: NonNullable<DocumentDeta
 function proposalHeading() {
   return '우리 회사가 주목할 공고 포인트'
 }
-
-const strategyDecision = {
-  GO: ['지원 권장', 'success'],
-  CONDITIONAL_GO: ['조건부 지원 권장', 'warning'],
-  HOLD: ['판단 보류', 'warning'],
-  NO_GO: ['지원 비권장', 'danger'],
-} as const
-const strategyProjectHeading = {
-  GO: '추천 세부 과제',
-  CONDITIONAL_GO: '추천 세부 과제',
-  HOLD: '과제 확정 조건',
-  NO_GO: '재검토 조건',
-} as const
 
 const isProposalSummary = (title: string) =>
   /(?:^|[>·\s])(?:요약문|요약서|사업\s*요약|제안\s*요약)(?:$|[>·\s])/u.test(title)
@@ -604,6 +590,8 @@ export default function DocumentsPage() {
   )
 }
 
+const manualProposals = new Map<number, Promise<boolean>>()
+
 function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, bookmarkError, onToggleBookmark }: {
   detectionId: number
   onClose: () => void
@@ -616,6 +604,29 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [manual, setManual] = useState(() => manualProposals.get(detectionId))
+  const [manualError, setManualError] = useState('')
+
+  function prepareProposal() {
+    const job = manualProposals.get(detectionId) ?? api.prepareProposal(detectionId)
+      .finally(() => manualProposals.delete(detectionId))
+    manualProposals.set(detectionId, job)
+    setManualError('')
+    setManual(job)
+  }
+
+  useEffect(() => {
+    if (!manual) return
+    let active = true
+    manual.then(() => {
+      if (active) setReload(current => current + 1)
+    }, error => {
+      if (active) setManualError(error instanceof ApiError ? error.message : '사업 제안을 생성하지 못했습니다. 다시 시도해 주세요.')
+    }).finally(() => {
+      if (active) setManual(undefined)
+    })
+    return () => { active = false }
+  }, [manual])
   const [similarNotices, setSimilarNotices] = useState<SimilarNoticeResult | null>(null)
   const [similarLoading, setSimilarLoading] = useState(true)
   const hasAnalysis = Boolean(detail?.analysis)
@@ -720,7 +731,7 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
             setReload((current) => current + 1)
           }}><RefreshCw size={16} />다시 불러오기</button>
         </>}
-        {loading ? <Loading label="문서 내용을 정리하고 있어요" /> : detail && <DocumentContent detail={detail} similarNotices={similarNotices} similarLoading={similarLoading} />}
+        {loading ? <Loading label="문서 내용을 정리하고 있어요" /> : detail && <DocumentContent detail={detail} pending={Boolean(manual)} manualError={manualError} onGenerate={prepareProposal} similarNotices={similarNotices} similarLoading={similarLoading} />}
       </aside>
     </div>
   )
@@ -822,7 +833,9 @@ function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAn
   )
 }
 
-function DocumentContent({ detail, similarNotices, similarLoading }: { detail: DocumentDetail; similarNotices: SimilarNoticeResult | null; similarLoading: boolean }) {
+function DocumentContent({ detail, pending, manualError, onGenerate, similarNotices, similarLoading }: {
+  pending: boolean; manualError: string; onGenerate: () => void
+  detail: DocumentDetail; similarNotices: SimilarNoticeResult | null; similarLoading: boolean }) {
   const [activeDetailTab, setActiveDetailTab] = useState<'SUMMARY' | 'ANALYSIS' | 'PROPOSAL' | 'SIMILAR'>('SUMMARY')
   const analysis = detail.analysis
   const analysisNotice = missingAnalysisNotice(detail)
@@ -839,18 +852,9 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
   const hasNoticeInsights = proposalSections.length === 2
     && proposalSections.every((section, index) => section.title === insightTitles[index])
   const proposalDraft = analysis?.proposal
-  const showProposalTab = Boolean(proposalDraft)
-  const showProposalWriter = proposalDraft?.draftStatus === 'READY'
-    && Boolean(proposalDraft.preparation || proposalDraft.draftSections.length > 0)
+  const showProposalTab = Boolean(proposalDraft) || analysisNotice.pending
   const proposalSummary = proposalDraft?.draftSections.find((section) => isProposalSummary(section.title))
   const proposalWritingSections = proposalDraft?.draftSections.filter((section) => !isProposalSummary(section.title)) ?? []
-  const proposalUnavailableReason = analysis && proposalDraft
-    ? companyWording(getProposalUnavailableReason(detail, analysis))
-    : ''
-  const meetingAgenda = visibleMeetingAgenda(proposalDraft?.preparation?.meetingAgenda)
-  const preparation = proposalDraft?.preparation
-  const capabilities = companyCapabilities(preparation?.strategy.capabilityMatches)
-  const hasLegacyCapabilities = (preparation?.strategy.capabilityMatches?.length ?? 0) > capabilities.length
   useEffect(() => {
     setActiveDetailTab('SUMMARY')
   }, [detail.detectionId])
@@ -934,94 +938,34 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
             </div>
           </section>
           </>
-          ) : activeDetailTab === 'PROPOSAL' && proposalDraft ? (
-            <section className="detail-section proposal-draft-panel">
-              {proposalDraft.preparation ? (
-                <div className="proposal-preparation">
-                  <details className="preparation-block preparation-block--collapsible" id="proposal-agenda">
-                    <summary className="preparation-block__header"><span>02</span><div><h4>회의 안건</h4><p>제안서 작성 전에 관계자들과 먼저 결정할 내용입니다.</p></div><em>{meetingAgenda.length}건 <ChevronDown size={16} /></em></summary>
-                    {meetingAgenda.length === 0 && <p className="preparation-empty">별도로 정리된 회의 안건이 없습니다.</p>}
-                    <ol className="meeting-agenda">
-                      {meetingAgenda.map((agenda) => <li key={agenda}>{agenda}</li>)}
-                    </ol>
-                  </details>
-                  <section className="preparation-block strategy-one-page" id="proposal-strategy">
-                    <div className="preparation-block__header"><span>01</span><div><h4>제안 전략 한 장 <em className="ai-recommendation-label">AI 제안</em></h4><p>공고 근거와 우리 회사 정보를 바탕으로 제안한 방향이며 담당자 확정이 필요합니다.</p></div></div>
-                    {proposalDraft.preparation.strategy.decision ? (
-                      <>
-                        <div className="strategy-decision">
-                          <Badge tone={strategyDecision[proposalDraft.preparation.strategy.decision][1]}>{strategyDecision[proposalDraft.preparation.strategy.decision][0]}</Badge>
-                          <p>{companyWording(proposalDraft.preparation.strategy.decisionReason)}</p>
-                        </div>
-                        <div className="strategy-project">
-                          <small>{strategyProjectHeading[proposalDraft.preparation.strategy.decision]}</small>
-                          <h5>{proposalDraft.preparation.strategy.recommendedProject}</h5>
-                        </div>
-                        <div className="strategy-roles">
-                          <div><strong>추천 참여 방식</strong><p>{proposalDraft.preparation.strategy.recommendedParticipation}</p></div>
-                          <div><strong>조건 미충족 시 대안</strong><p>{proposalDraft.preparation.strategy.alternativeParticipation}</p></div>
-                        </div>
-                        <details className="strategy-supporting-details">
-                          <summary>기업 역량·활용 방향 및 지원 중단 기준 보기 <ChevronDown size={15} /></summary>
-                          <div className="strategy-capabilities">
-                            <h6>기업 역량과 활용 방향</h6>
-                            {capabilities.map((item) => (
-                              <div key={item.companyEvidenceId}><p><span>회사 역량·사례</span>{item.confirmedFact}</p><p><span>공고 활용 방향</span>{item.strategicInterpretation}</p></div>
-                            ))}
-                            {hasLegacyCapabilities && (
-                              <p className="strategy-capability-note">이전 분석은 회사 역량과 공고 조건을 구분하지 않아 해당 항목을 표시하지 않습니다. 다음 모니터링에서 새 사업 제안이 생성되면 확인할 수 있습니다.</p>
-                            )}
-                            {!capabilities.length && !hasLegacyCapabilities && (
-                              <p className="strategy-capability-note">이 공고와 연결해 제시할 회사 역량·사례가 확인되지 않았습니다.</p>
-                            )}
-                          </div>
-                          <div className="strategy-stop">
-                            <h6>지원 중단 기준</h6>
-                            {proposalDraft.preparation.strategy.stopCriteria?.map((item) => (
-                              <article key={item.condition}><span>{item.type === 'OFFICIAL_REQUIREMENT' ? '공고 필수조건' : 'AI 내부 권장 기준'}</span><strong>{item.condition}</strong><p>{item.rationale}</p></article>
-                            ))}
-                          </div>
-                        </details>
-                      </>
-                    ) : (
-                      <p className="strategy-upgrade-notice">다음 모니터링 실행에서 참여 의사결정 중심의 새 전략으로 갱신됩니다.</p>
-                    )}
-                  </section>
-                </div>
-              ) : proposalDraft.draftSections.length > 0 ? (
-                <>
-                  {proposalSummary && (
-                    <article className="proposal-executive-summary">
-                      <small>PROPOSAL SUMMARY</small>
-                      <h4>제안 요약</h4>
-                      <p>{formatProposalDraftBody(proposalSummary.body)}</p>
-                    </article>
-                  )}
-                  {proposalWritingSections.length > 0 && (
-                    <div className="proposal-draft-sections">
-                      {proposalWritingSections.map((section, index) => (
-                        <article key={`${section.title}-${index}`}><span>{index + 1}</span><div><h4>{section.title}</h4><p>{formatProposalDraftBody(section.body)}</p></div></article>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="proposal-draft-empty">
-                  {applicationExpired
-                    ? '접수기한이 지나 제안 준비안을 생성하지 않았습니다. 향후 재공고 여부를 확인해 주세요.'
-                    : proposalDraft.draftStatus === 'GENERATING'
-                      ? detail.analysisPending
-                        ? '공고 분석은 완료되었습니다. 사업 제안을 별도로 준비하고 있으며 완료되면 이 화면이 자동으로 갱신됩니다.'
-                        : '사업 제안 준비가 종료되었지만 결과를 저장하지 못했습니다. 원문을 확인하거나 다시 모니터링해 주세요.'
-                      : proposalUnavailableReason}
-                </p>
-              )}
-            </section>
+          ) : activeDetailTab === 'PROPOSAL' && proposalDraft && !proposalDraft.preparation ? (
+            proposalDraft.draftSections.length > 0 ? (
+              <section className="detail-section proposal-draft-panel">
+                {proposalSummary && (
+                  <article className="proposal-executive-summary">
+                    <small>PROPOSAL SUMMARY</small>
+                    <h4>제안 요약</h4>
+                    <p>{formatProposalDraftBody(proposalSummary.body)}</p>
+                  </article>
+                )}
+                {proposalWritingSections.length > 0 && (
+                  <div className="proposal-draft-sections">
+                    {proposalWritingSections.map((section, index) => (
+                      <article key={`${section.title}-${index}`}><span>{index + 1}</span><div><h4>{section.title}</h4><p>{formatProposalDraftBody(section.body)}</p></div></article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <ProposalPreview analysis={analysis} pending={pending || (proposalDraft.draftStatus === 'GENERATING' && detail.analysisPending)}
+                refreshing={awaitingAnalysisAction(detail.analysisAction)}
+                error={manualError} onGenerate={onGenerate} />
+            )
           ) : activeDetailTab === 'SIMILAR' ? (
             <SimilarNoticeComparison currentId={detail.detectionId} result={similarNotices} loading={similarLoading} currentTitle={detail.title} currentOriginalUrl={detail.originalUrl} />
           ) : null}
         </>
-      ) : (
+      ) : activeDetailTab === 'PROPOSAL' && analysisNotice.pending ? <ProposalSpinner /> : (
         <div className={analysisNotice.pending ? undefined : 'analysis-failure'}>
           <EmptyState icon={analysisNotice.pending ? <Sparkles /> : <FileWarning />}
             title={analysisNotice.title}
@@ -1029,7 +973,13 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         </div>
       )}
 
-      {showProposalWriter && <ProposalWriter key={detail.detectionId} detectionId={detail.detectionId} active={activeDetailTab === 'PROPOSAL'} expired={applicationExpired} />}
+      {proposalDraft?.preparation && (
+        <ProposalBrief preparation={proposalDraft.preparation} keyPoints={analysis?.keyPoints}
+          advisory={proposalDraft.draftStatus === 'STRATEGY_READY'} businessType={detail.businessType}
+          active={activeDetailTab === 'PROPOSAL'} deadline={analysis?.applicationDeadline} expired={applicationExpired} />
+      )}
+      {showProposalTab && <ProposalWriter key={detail.detectionId} detectionId={detail.detectionId}
+        active={activeDetailTab === 'PROPOSAL'} expired={applicationExpired} />}
 
       {activeDetailTab === 'ANALYSIS' && <section className="analysis-panel attachments">
         <AnalysisHeading icon={Paperclip} title="첨부파일">
@@ -1270,40 +1220,4 @@ function splitLegalComparison(value: string) {
     return { current: '', similar: normalized.slice(similarPrefix.length).trim() }
   }
   return { current: normalized, similar: '' }
-}
-
-function getProposalUnavailableReason(detail: DocumentDetail, analysis: DocumentAnalysis) {
-  const proposal = analysis.proposal
-  if (proposal.documentType !== 'PROPOSAL_REQUEST') return proposal.draftReason
-
-  const companyFit = analysis.opportunity?.dimensions.find(
-    (dimension) => dimension.type === 'COMPANY_FIT',
-  )?.score
-  if (companyFit == null) return proposal.draftReason
-
-  const hasAnalyzedAttachment = detail.attachments.some(
-    (attachment) => attachment.parseStatus === 'COMPLETED',
-  )
-  const blockers: string[] = []
-  if (companyFit < 61) {
-    blockers.push(
-      `회사 적합도는 ${companyFit}점으로 사업 제안 준비안 생성 기준인 61점에 미달했습니다.`,
-    )
-  }
-  if (analysis.eligibility === 'INELIGIBLE') {
-    blockers.push(
-      '신청 자격 또는 접수기한 조건상 현재 회사가 신청할 수 없는 공고로 판정했습니다.',
-    )
-  }
-  if (!hasAnalyzedAttachment) {
-    blockers.push(
-      '내용 분석이 완료된 첨부 양식이 없어 제출 요구사항의 원문 근거를 확인할 수 없습니다.',
-    )
-  }
-  if (blockers.length === 0) return proposal.draftReason
-  if (analysis.eligibility === 'REVIEW_REQUIRED') {
-    blockers.push('신청 자격 중 아직 확인되지 않은 조건이 있습니다.')
-  }
-  blockers.push('따라서 현재 확인된 조건으로는 사업 제안 준비안을 생성할 수 없습니다.')
-  return blockers.join(' ')
 }

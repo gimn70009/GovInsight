@@ -8,6 +8,7 @@ from pydantic.json_schema import SkipJsonSchema
 from app.core.schemas import CamelCaseModel
 from app.domains.analysis.schemas.business_type import BusinessTypeAssessment, BusinessTypeReview
 from app.domains.analysis.schemas.feasibility import ScoringEvidence
+from app.domains.analysis.schemas.proposal_plan import ProposalKeyPhrases, ProposalPlan
 from app.domains.analysis.schemas.schedule import ApplicationSchedule
 
 
@@ -44,6 +45,7 @@ class ProposalDraftStatus(StrEnum):
     REVIEW_REQUIRED = "REVIEW_REQUIRED"
     NOT_RECOMMENDED = "NOT_RECOMMENDED"
     GENERATING = "GENERATING"
+    STRATEGY_READY = "STRATEGY_READY"
 
 
 class LegalRiskType(StrEnum):
@@ -338,6 +340,8 @@ class StrategyStopCriterion(CamelCaseModel):
 
 
 class StrategyOnePage(CamelCaseModel):
+    plan: SkipJsonSchema[ProposalPlan | None] = None
+    key_phrases: SkipJsonSchema[ProposalKeyPhrases | None] = None
     decision: StrategyDecision
     decision_reason: str = Field(min_length=10, max_length=500)
     recommended_project: str = Field(min_length=5, max_length=120)
@@ -378,6 +382,69 @@ class ProposalPreparation(CamelCaseModel):
     @classmethod
     def normalize_agenda(cls, values: list[str]) -> list[str]:
         return [_normalize_user_sentence(value) for value in values]
+
+    @model_validator(mode="after")
+    def verify_key_phrases(self) -> "ProposalPreparation":
+        strategy = self.strategy
+        phrases = strategy.key_phrases
+        if phrases is None:
+            return self
+        plan = strategy.plan or ProposalPlan()
+        # Check final prose again after grounding, row removal and decision corrections.
+        phrases.strategy = _verified_phrases(phrases.strategy, [
+            (strategy.decision_reason,), (strategy.recommended_participation,),
+            (strategy.alternative_participation,),
+        ], first_limit=2)
+        phrases.idea = _verified_phrases(phrases.idea, [
+            (plan.goal,), *((step.detail,) for step in plan.steps), (plan.outcome,),
+        ])
+        phrases.roles = _verified_phrases(phrases.roles, [
+            (role.responsibility, role.discussion) for role in plan.roles
+        ])
+        phrases.materials = _verified_phrases(phrases.materials, [
+            *((item.strategic_interpretation,) for item in strategy.capability_matches),
+            *((item.detail,) for item in plan.writing),
+        ])
+        phrases.actions = _verified_phrases(phrases.actions, [
+            (item.detail, item.completion_criterion) for item in plan.actions
+        ])
+        phrases.agenda = _verified_phrases(
+            phrases.agenda, [(item,) for item in self.meeting_agenda],
+        )
+        phrases.stops = _verified_phrases(phrases.stops, [
+            (item.condition, item.rationale) for item in strategy.stop_criteria
+        ])
+        return self
+
+
+def _verified_phrases(
+    choices: list[str], rows: list[tuple[str | None, ...]], *, first_limit: int = 1,
+) -> list[str]:
+    # Ambiguous snippets could light up unrelated rows. Prefer the longer of overlapping spans.
+    selected: list[str] = []
+    spans: list[list[tuple[int, int]]] = [[] for _ in rows]
+    for phrase in sorted(choices, key=len, reverse=True):
+        matches = [
+            (i, text) for i, row in enumerate(rows) for text in row if text and phrase in text
+        ]
+        if len(matches) != 1:
+            continue
+        index, text = matches[0]
+        if len(spans[index]) >= (first_limit if index == 0 else 1):
+            continue
+        start = text.index(phrase)
+        end = start + len(phrase)
+        # Never turn 15억 원 into a visually isolated 5억 원 or split a decimal.
+        if phrase[0].isdigit() and re.search(r"\d[.,]?$", text[:start]):
+            continue
+        if phrase[-1].isdigit() and re.match(r"[.,]?\d", text[end:]):
+            continue
+        if any(start < right and left < end for left, right in spans[index]):
+            continue
+        selected.append(phrase)
+        spans[index].append((start, end))
+    return selected
+
 
 class ProposalStrategy(CamelCaseModel):
     uses_demo_profile: bool = False
@@ -471,14 +538,14 @@ class AnalysisDraft(BaseModel):
             for dimension in self.opportunity.dimensions
             if dimension.type == OpportunityDimensionType.COMPANY_FIT
         )
-        if company_fit <= 60 or self.eligibility == Eligibility.INELIGIBLE:
+        if company_fit < 60 or self.eligibility == Eligibility.INELIGIBLE:
             if proposal.draft_status != ProposalDraftStatus.NOT_RECOMMENDED:
                 raise ValueError(
                     "회사 부적합 또는 신청 불가 사업은 제안서 작성을 권장할 수 없습니다."
                 )
             if proposal.draft_sections or proposal.preparation is not None:
                 raise ValueError("제안 비권장 사업에는 제안 준비안을 생성할 수 없습니다.")
-        elif company_fit >= 61 and proposal.template_sections:
+        elif company_fit >= 60 and proposal.template_sections:
             has_preparation = proposal.preparation is not None
             has_legacy_draft = bool(proposal.draft_sections)
             if proposal.draft_status != ProposalDraftStatus.READY or not (

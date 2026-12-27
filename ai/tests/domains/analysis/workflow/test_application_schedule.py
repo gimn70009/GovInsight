@@ -6,7 +6,7 @@ import pytest
 
 from app.domains.analysis.proposals.drafting import (
     _retain_verified_source_references,
-    apply_proposal_generation_reason,
+    _advisory_focus,
 )
 from app.domains.analysis.schemas.result import (
     DocumentAnalysisResult,
@@ -137,10 +137,10 @@ def test_closed_decision_reaches_proposal_without_serializing_private_state(sett
         "접수가 종료된 공고입니다.",
     )
     result.proposal.draft_reason = "신청 요건을 검토했습니다."
-    apply_proposal_generation_reason(result, document_with_application_template())
+    focus = _advisory_focus(result, document_with_application_template())
     assert result.eligibility == Eligibility.INELIGIBLE
     assert result.proposal.draft_status == ProposalDraftStatus.NOT_RECOMMENDED
-    assert "접수기한이 지나" in result.proposal.draft_reason
+    assert "접수 마감" in focus and "사전 준비" in focus
     assert result.opportunity.dimensions[-1].score == 0
     assert "_schedule" not in result.model_dump()
 

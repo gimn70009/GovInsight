@@ -150,6 +150,10 @@ export const api = {
   getDocument: (detectionId: number, signal?: AbortSignal) => request<DocumentDetail>(`/api/document-detections/${detectionId}`, { signal }),
   compareLegalPair: (currentId: number, similarId: number, signal?: AbortSignal) =>
     request<LegalPairResult>(`/api/document-detections/${currentId}/similar-notices/${similarId}/legal-review`, { method: 'POST', signal }),
+  prepareProposal: (detectionId: number) =>
+    request<boolean>('/api/document-detections/' + detectionId + '/proposal-prepare', {
+      method: 'POST', signal: AbortSignal.timeout(280_000),
+    }),
   getProposalSources: (detectionId: number, signal?: AbortSignal) =>
     request<ProposalSource[]>(`/api/document-detections/${detectionId}/proposal-sources`, { signal }),
   inspectProposalSource: (detectionId: number, attachmentId: number, partIndex: number, forceRefresh: boolean, signal?: AbortSignal) =>

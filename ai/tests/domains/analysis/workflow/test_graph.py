@@ -105,7 +105,7 @@ def test_normalizes_below_draft_threshold_proposal_to_not_recommended() -> None:
             "draft_status": ProposalDraftStatus.READY,
         },
         "opportunity": {
-            "dimensions": [{"type": "COMPANY_FIT", "score": 60}],
+            "dimensions": [{"type": "COMPANY_FIT", "score": 59}],
         },
     }
 
@@ -152,7 +152,7 @@ def test_normalizes_recommendation_after_template_promotes_document_type() -> No
     _normalize_proposal_recommendation(candidate)
 
     assert candidate.draft.proposal.document_type == ProposalDocumentType.PROPOSAL_REQUEST
-    assert candidate.draft.proposal.draft_status == ProposalDraftStatus.NOT_RECOMMENDED
+    assert candidate.draft.proposal.draft_status == ProposalDraftStatus.REVIEW_REQUIRED
     assert candidate.draft.proposal.preparation is None
 
 

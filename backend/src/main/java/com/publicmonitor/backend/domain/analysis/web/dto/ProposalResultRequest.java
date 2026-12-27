@@ -12,8 +12,13 @@ import org.hibernate.validator.constraints.CodePointLength;
 public record ProposalResultRequest(
         @NotNull @Positive Long runId,
         @NotNull UUID jobId,
-        @NotNull List<@Valid ProposalUpdate> results
+        @NotNull List<@Valid ProposalUpdate> results,
+        Boolean partial
 ) {
+    public ProposalResultRequest(Long runId, UUID jobId, List<ProposalUpdate> results) {
+        this(runId, jobId, results, false);
+    }
+
 
     public record ProposalUpdate(
             @NotNull @Positive Long detectionId,

@@ -244,8 +244,10 @@ public record AnalysisResultRequest(
             @NotBlank @CodePointLength(max = 500) String recommendedParticipation,
             @NotBlank @CodePointLength(max = 500) String alternativeParticipation,
             @NotNull @Size(max = 4) List<@Valid StrategyCapabilityMatch> capabilityMatches,
-            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyGap> criticalGaps,
-            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyStopCriterion> stopCriteria
+            @NotNull @Size(max = 4) List<@Valid StrategyGap> criticalGaps,
+            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyStopCriterion> stopCriteria,
+            @Valid ProposalPlan plan,
+            @Valid ProposalKeyPhrases keyPhrases
     ) {
     }
 
