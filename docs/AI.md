@@ -111,7 +111,7 @@ flowchart TD
 
 [추가 OCR](../ai/app/domains/monitoring/parsers/proposal_ocr.py)은 수집 프로세스에 원본이 남아 있고 VLM을 사용할 수 있을 때 필요한 HWP·HWPX·PDF를 대상으로 한다. 원본은 메모리에 최대 1시간, 파일당 20MiB, 전체 128개·64MiB 이내로 보관한다. ZIP 내부 파일, 원본 만료, 서버 재시작 또는 판독 실패 시에는 저장된 추출문을 사용한다. 외부 파일을 다시 다운로드하지 않는다.
 
-재작성 중에도 기존 저장본을 보존하며 새 결과가 검증된 경우 교체한다. 요청 식별자와 저장 버전으로 중복 요청·동시 덮어쓰기를 제어하고 직전 초안 복원을 제공한다. 생성 계약은 [proposals/writer.py](../ai/app/domains/analysis/proposals/writer.py), 저장은 [ProposalDraftStore](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalDraftStore.java)가 담당한다.
+재작성 중에도 기존 저장본을 보존하며 새 결과가 검증된 경우 교체한다. 요청 식별자와 저장 버전으로 중복 요청·동시 덮어쓰기를 제어하고 직전 초안 복원을 제공한다. [양식과 초안 스키마](../ai/app/domains/analysis/proposals/writing_models.py)가 생성 요청과 응답 형식을 정의한다. [본문 검증](../ai/app/domains/analysis/proposals/writing_validation.py)을 통과한 결과는 [ProposalDraftStore](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalDraftStore.java)가 저장한다.
 
 </details>
 

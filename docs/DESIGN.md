@@ -26,6 +26,8 @@ flowchart LR
 | Python → 백엔드 | Python은 조회한 근거와 검증한 구조화 결과를 전달한다. Oracle 쓰기와 최신 결과 판정은 백엔드가 맡는다. | [결과 저장](../backend/src/main/java/com/publicmonitor/backend/domain/analysis/service/AnalysisResultService.java) |
 | 백엔드 → 알림 | 보고서 생성과 외부 전송을 분리해 채널별 실패를 추적한다. | [보고서 도메인](../backend/src/main/java/com/publicmonitor/backend/domain/report) |
 
+AI 서버는 [공고 분석](../ai/app/domains/analysis/workflow/graph.py), [사업 제안 생성](../ai/app/domains/analysis/proposals/drafting.py), [양식별 초안 작성](../ai/app/domains/analysis/proposals/writer.py)에서 각각 실행 순서와 실패 처리를 관리한다. 단계별 검증 규칙과 모델 입출력은 [분석 모듈 안내](../ai/README.md#제안과-분석-로직을-수정할-때)에서 확인할 수 있다.
+
 ## 실행 한 건의 생명주기
 
 ```mermaid
@@ -99,12 +101,15 @@ sequenceDiagram
 
 ## 데이터와 상세 조회
 
+웹에서는 [게시글 페이지](../frontend/src/pages/DocumentsPage.tsx)가 검색 조건과 선택한 게시글을 관리한다. [상세 패널](../frontend/src/components/documents/DocumentDrawer.tsx)은 게시글을 닫거나 다른 글로 전환할 때 이전 조회와 갱신 타이머를 정리한다. [법률 검토](../frontend/src/components/documents/LegalReview.tsx)는 현재 공고와 비교 대상의 조합별로 요약 상태를 관리한다.
+
 공고를 여는 요청과 원문을 해석하는 작업은 분리한다. [상세 조회](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotReader.java)는 저장된 신청 자격·제출 안내·사업 유형·담당기관과 진행 상태를 읽는다. [백그라운드 작업자](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/DocumentDetailSnapshotWorker.java)는 원문이나 분석이 바뀐 버전을 다시 처리한다.
 
 - 문서 버전당 표시 결과를 하나만 두고 갱신 중에는 직전 내용을 보존한다.
 - 최대 2개를 동시에 처리하며 시도는 최대 3회다. 임대 만료 작업은 다시 가져온다.
 - 저장 직전에 revision과 작업 토큰을 검사해 이전 요청이 최신 결과를 덮어쓰지 않게 한다.
 - 화면을 구성할 수 있어도 개별 항목의 자료는 부족할 수 있다. [신청 자격과 근거 표시](FEATURES.md#신청-자격과-제출서류)
+- 신청 자격 화면은 서버가 검증한 문장을 회사 조건 7개 분야 중 해당하는 항목에 표시한다. 지원 제외 대상과 접수 준비 안내는 별도로 구분하며 이전 저장본의 미검증 문장을 신청 요건으로 사용하지 않는다.
 
 ## 실패 처리와 결과 전달
 
@@ -117,6 +122,8 @@ sequenceDiagram
 | 알림 전송 결과 불명 | 수신자·채널별 상태를 보존하고 불확실한 전송은 자동 반복하지 않음 | 동일 보고서의 중복 발송 억제 |
 
 외부 전송 성공 직후 DB 기록이 실패할 수 있어 정확히 한 번 수신을 보장하지 않는다. [보고서 저장 및 전송](DATABASE.md#보고서와-발송-이력) · [백엔드 운영 안내](../backend/README.md)
+
+이메일과 Telegram은 `/reports`에서 발송 이력과 상세 조회를 공유한다. 이전 `/telegram` 주소도 이 화면으로 연결된다. 수신자별 재전송은 원래 채널의 API를 사용한다.
 
 발송 상세는 해당 보고서의 `delivery_html`을 읽어 메일을 미리 보여준다. 조회 시 메일을 다시 생성하지 않으며 첨부 로고만 브라우저에서 표시할 수 있게 응답에 포함한다. 화면은 스크립트 실행과 외부 리소스 로딩을 차단한 별도 프레임에 본문을 표시한다. 저장된 HTML이 없는 경우에는 기존 보고서 요약을 표시한다.
 

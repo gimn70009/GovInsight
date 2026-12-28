@@ -75,6 +75,14 @@ Python 3.12를 사용합니다. 처음이라면 [의존성과 설정 파일](../
 
 [분석 테스트](tests/domains/analysis)도 같은 역할별 폴더로 구분합니다. 양식 테스트 자료는 `proposals/fixtures`에 있습니다.
 
+### 제안과 분석 로직을 수정할 때
+
+| 작업 | 실행 흐름 | 확인할 코드 |
+| --- | --- | --- |
+| 사업 제안 생성 | [drafting.py](app/domains/analysis/proposals/drafting.py) | [모델 지시문](app/domains/analysis/proposals/draft_prompts.py) · [응답 형식](app/domains/analysis/proposals/draft_models.py) · [원문 근거](app/domains/analysis/proposals/draft_sources.py) · [신청 요건](app/domains/analysis/proposals/eligibility_requirements.py) · [준비 항목 검증](app/domains/analysis/proposals/preparation.py) |
+| 선택한 양식으로 초안 작성 | [writer.py](app/domains/analysis/proposals/writer.py) | [국문·영문 지시문](app/domains/analysis/proposals/writing_prompts.py) · [양식과 초안 스키마](app/domains/analysis/proposals/writing_models.py) · [제목·본문 검증과 보완](app/domains/analysis/proposals/writing_validation.py) |
+| 공고 분석과 재시도 | [graph.py](app/domains/analysis/workflow/graph.py) | [분석 결과 검증과 복구](app/domains/analysis/workflow/business_rules.py) · [마감 후 안내 문구](app/domains/analysis/workflow/expired_notice.py) · [긴급도 점수](app/domains/analysis/workflow/urgency.py) |
+
 ## 테스트와 문제 해결
 
 ```powershell
