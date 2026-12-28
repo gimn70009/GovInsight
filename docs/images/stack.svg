@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="769" height="28" viewBox="0 0 769 28">
+<title>GovInsight technology stack</title>
+<g font-family="Arial, sans-serif" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">
+<rect x="0" width="72" height="28" rx="6" fill="#086483"/><text x="36" y="19">React</text>
+<rect x="78" width="100" height="28" rx="6" fill="#2563a4"/><text x="128" y="19">TypeScript</text>
+<rect x="184" width="111" height="28" rx="6" fill="#256743"/><text x="239.5" y="19">Spring Boot</text>
+<rect x="301" width="78" height="28" rx="6" fill="#8b4424"/><text x="340" y="19">Java 21</text>
+<rect x="385" width="78" height="28" rx="6" fill="#00756d"/><text x="424" y="19">FastAPI</text>
+<rect x="469" width="112" height="28" rx="6" fill="#2c5782"/><text x="525" y="19">Python 3.12</text>
+<rect x="587" width="102" height="28" rx="6" fill="#24505b"/><text x="638" y="19">LangGraph</text>
+<rect x="695" width="74" height="28" rx="6" fill="#a5382a"/><text x="732" y="19">Oracle</text>
+</g>
+</svg>

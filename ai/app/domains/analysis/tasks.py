@@ -76,11 +76,6 @@ async def run_analysis_job(job_id: UUID, request: AnalysisJobRequest) -> None:
     results = [item for item in outcomes if isinstance(item, DocumentAnalysisResult)]
     legal_results = [item for item in outcomes if isinstance(item, LegalReviewResult)]
     await _attach_similarity_embeddings(results, request.documents, settings)
-    documents_by_version = {document.version_id: document for document in request.documents}
-    for result in results:
-        document = documents_by_version.get(result.version_id)
-        if document is not None:
-            apply_proposal_generation_reason(result, document)
     _mark_generating_proposals(results, request.documents)
     for result in results:
         logger.info(
@@ -157,10 +152,12 @@ def _mark_generating_proposals(
     results: list[DocumentAnalysisResult],
     documents: list[AnalysisDocumentRequest],
 ) -> None:
-    documents_by_version = {document.version_id: document for document in documents}
+    versions = {document.version_id for document in documents}
     for result in results:
-        document = documents_by_version.get(result.version_id)
-        if document is None or not _requires_proposal_generation(result, document):
+        if result.version_id not in versions:
+            continue
+        if not _requires_proposal_generation(result):
+            apply_proposal_generation_reason(result)
             continue
         result.proposal = result.proposal.model_copy(
             update={
@@ -267,7 +264,7 @@ async def _generate_and_deliver_proposals(
         if base_result is None:
             return None
         workflow = TwoStageAnalysisWorkflow(
-            base_workflow=_CompletedBaseWorkflow(base_result),
+            base_workflow=_CompletedBaseWorkflow(base_result.model_copy(deep=True)),
             proposal_runner=proposal_runner,
         )
         async with semaphore:
@@ -282,13 +279,34 @@ async def _generate_and_deliver_proposals(
             used_tools=completed.used_tools,
         )
 
-    updates = [
-        update
-        for update in await asyncio.gather(
-            *(generate_one(document) for document in request.documents)
-        )
-        if update is not None
+    pending = [
+        asyncio.create_task(generate_one(document)) for document in request.documents
+        if (result := results_by_version.get(document.version_id)) is not None
+        and result.proposal.draft_status == ProposalDraftStatus.GENERATING
     ]
+    updates: list[ProposalUpdateResult] = []
+    try:
+        for index, future in enumerate(asyncio.as_completed(pending), start=1):
+            update = await future
+            if update is None:
+                continue
+            if index == len(pending):
+                updates.append(update)
+                break
+            try:
+                await result_client.send_proposals(
+                    ProposalResultRequest(
+                        run_id=request.run_id, job_id=job_id, results=[update], partial=True,
+                    )
+                )
+            except AnalysisResultClientError:
+                # Retry undelivered items with the final completion marker.
+                updates.append(update)
+    finally:
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     response = await result_client.send_proposals(
         ProposalResultRequest(run_id=request.run_id, job_id=job_id, results=updates)
     )

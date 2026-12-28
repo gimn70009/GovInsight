@@ -28,11 +28,12 @@ public class PythonProposalWriterClient {
         client = RestClient.builder().baseUrl(properties.baseUrl()).requestFactory(factory).build();
     }
 
-    public ProposalTemplateResponse inspect(PythonProposalWriteRequest request) {
+    public ProposalTemplateResponse inspect(PythonProposalWriteRequest request, boolean forceRefresh) {
         try {
             // The LOB transaction has ended before this network request begins.
             var response = client.post().uri("/internal/monitoring/proposal-template")
-                    .body(java.util.Map.of("fileName", request.fileName(), "templateText", request.templateText()))
+                    .body(java.util.Map.of("fileName", request.fileName(), "templateText", request.templateText(),
+                            "fileHash", request.fileHash(), "forceRefresh", forceRefresh))
                     .retrieve().body(ProposalTemplateResponse.class);
             if (response == null || response.status() == null || response.sectionTitles() == null
                     || !java.util.Set.of("WRITABLE", "NOT_WRITABLE", "UNAVAILABLE").contains(response.status())

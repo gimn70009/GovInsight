@@ -1,7 +1,7 @@
 import type {
   ApiResponse, EmailSettings, EmailSettingsPayload, EmailRecipientDelivery, ReportDelivery, ReportDeliveryDetail, DeliveryChannel,
   TelegramSettings, TelegramSettingsPayload, TelegramConnection,
-  TelegramReport, TelegramReportDetail, TelegramDeliveryStatus, TelegramRecipientDelivery,
+  DeliveryStatus, TelegramRecipientDelivery,
   ProposalSource,
   ProposalTemplateInspection,
   ProposalWrittenDraft,
@@ -9,7 +9,7 @@ import type {
   ProposalDraftState,
   CreateMonitoringRunResponse,
   DocumentDetail,
-  DocumentDetection,
+  DocumentPageResponse,
   LoginResponse,
   MonitoringRun,
   MonitoringRunActivity,
@@ -24,7 +24,7 @@ import type {
   OpportunityPriority,
 } from './types'
 
-import type { EvaluationSettings, EvaluationSettingsPayload } from './evaluationSettings'
+import type { AnalysisSettings, EvaluationSettings, EvaluationSettingsPayload } from './evaluationSettings'
 
 const TOKEN_KEY = 'govinsight.accessToken'
 
@@ -59,13 +59,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAnalysisSettings: (signal?: AbortSignal) => request<AnalysisSettings>('/api/evaluation-settings/analysis', { signal }),
+  updateAnalysisSettings: (payload: AnalysisSettings) => request<AnalysisSettings>('/api/evaluation-settings/analysis', { method: 'PUT', body: JSON.stringify(payload) }),
   getEvaluationSettings: (signal?: AbortSignal) => request<EvaluationSettings>('/api/evaluation-settings', { signal }),
   updateEvaluationSettings: (payload: EvaluationSettingsPayload) => request<EvaluationSettings>('/api/evaluation-settings', { method: 'PUT', body: JSON.stringify(payload) }),
   getEmailSettings: () => request<EmailSettings>('/api/email/settings'),
   updateEmailSettings: (payload: EmailSettingsPayload) => request<EmailSettings>('/api/email/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   sendEmailTest: (expectedAddress: string) => request<{ sent: boolean; message: string }>('/api/email/test-message', { method: 'POST', body: JSON.stringify({ expectedAddress }) }),
   retryEmailReport: (deliveryId: number, expectedAddress: string, expectedAttemptCount: number) => request<EmailRecipientDelivery>(`/api/email/deliveries/${deliveryId}/retry`, { method: 'POST', body: JSON.stringify({ expectedAddress, expectedAttemptCount }) }),
-  getReportDeliveries: (page: number, from: string, to: string, channel: DeliveryChannel, status: TelegramDeliveryStatus | '', signal?: AbortSignal) => {
+  getReportDeliveries: (page: number, from: string, to: string, channel: DeliveryChannel, status: DeliveryStatus | '', signal?: AbortSignal) => {
     const params = new URLSearchParams({ page: String(page), size: '10', channel })
     if (from) params.set('from', from)
     if (to) params.set('to', to)
@@ -83,15 +85,6 @@ export const api = {
     request<{ sent: boolean; message: string }>('/api/telegram/test-message', {
       method: 'POST', body: JSON.stringify({ expectedChatId }),
     }),
-  getTelegramReports: (page: number, from: string, to: string, status: TelegramDeliveryStatus | '', signal?: AbortSignal) => {
-    const params = new URLSearchParams({ page: String(page), size: '10' })
-    if (from) params.set('from', from)
-    if (to) params.set('to', to)
-    if (status) params.set('status', status)
-    return request<PageResponse<TelegramReport>>(`/api/telegram/reports?${params}`, { signal })
-  },
-  getTelegramReport: (reportId: number, signal?: AbortSignal) =>
-    request<TelegramReportDetail>(`/api/telegram/reports/${reportId}`, { signal }),
   retryTelegramReport: (deliveryId: number, expectedChatId: string, expectedAttemptCount: number) =>
     request<TelegramRecipientDelivery>(`/api/telegram/deliveries/${deliveryId}/retry`, {
       method: 'POST', body: JSON.stringify({ expectedChatId, expectedAttemptCount }),
@@ -140,7 +133,7 @@ export const api = {
     params.set('sort', sort)
     if (query.trim()) params.set('query', query.trim())
     if (priority) params.set('priority', priority)
-    return request<PageResponse<DocumentDetection>>(`${savedOnly ? "/api/bookmarks/documents" : "/api/document-detections"}?${params}`, { signal })
+    return request<DocumentPageResponse>(`${savedOnly ? "/api/bookmarks/documents" : "/api/document-detections"}?${params}`, { signal })
   },
   getBookmarkIds: () => request<number[]>('/api/bookmarks/versions'),
   setBookmark: (versionId: number, saved: boolean) =>
@@ -148,11 +141,15 @@ export const api = {
   getDocument: (detectionId: number, signal?: AbortSignal) => request<DocumentDetail>(`/api/document-detections/${detectionId}`, { signal }),
   compareLegalPair: (currentId: number, similarId: number, signal?: AbortSignal) =>
     request<LegalPairResult>(`/api/document-detections/${currentId}/similar-notices/${similarId}/legal-review`, { method: 'POST', signal }),
+  prepareProposal: (detectionId: number) =>
+    request<boolean>('/api/document-detections/' + detectionId + '/proposal-prepare', {
+      method: 'POST', signal: AbortSignal.timeout(280_000),
+    }),
   getProposalSources: (detectionId: number, signal?: AbortSignal) =>
     request<ProposalSource[]>(`/api/document-detections/${detectionId}/proposal-sources`, { signal }),
-  inspectProposalSource: (detectionId: number, attachmentId: number, partIndex: number, signal?: AbortSignal) =>
+  inspectProposalSource: (detectionId: number, attachmentId: number, partIndex: number, forceRefresh: boolean, signal?: AbortSignal) =>
     request<ProposalTemplateInspection>(`/api/document-detections/${detectionId}/proposal-sources/inspect`, {
-      method: 'POST', body: JSON.stringify({ attachmentId, partIndex }), signal,
+      method: 'POST', body: JSON.stringify({ attachmentId, partIndex, forceRefresh }), signal,
     }),
   getProposalDrafts: (detectionId: number, signal?: AbortSignal) =>
     request<SavedProposalDraft[]>(`/api/document-detections/${detectionId}/proposal-drafts`, { signal }),
@@ -162,11 +159,11 @@ export const api = {
     request<void>(`/api/document-detections/${detectionId}/proposal-drafts/last-viewed`, {
       method: 'PUT', body: JSON.stringify({ attachmentId, partIndex }),
     }),
-  writeProposal: (detectionId: number, attachmentId: number, partIndex: number, signal?: AbortSignal) =>
+  writeProposal: (detectionId: number, attachmentId: number, partIndex: number, selectedTitles: string[], signal?: AbortSignal) =>
     request<ProposalWrittenDraft>(`/api/document-detections/${detectionId}/proposal-draft`, {
-      method: 'POST', body: JSON.stringify({ attachmentId, partIndex }), signal,
+      method: 'POST', body: JSON.stringify({ attachmentId, partIndex, selectedTitles }), signal,
     }),
-  regenerateProposal: (detectionId: number, payload: { attachmentId: number; partIndex: number; expectedRevision: number; operationId: string; feedback: string }, signal?: AbortSignal) =>
+  regenerateProposal: (detectionId: number, payload: { attachmentId: number; partIndex: number; expectedRevision: number; operationId: string; feedback: string; selectedTitles?: string[] }, signal?: AbortSignal) =>
     request<ProposalWrittenDraft>(`/api/document-detections/${detectionId}/proposal-draft/regenerate`, {
       method: 'POST', body: JSON.stringify(payload), signal,
     }),

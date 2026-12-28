@@ -2,6 +2,7 @@ package com.publicmonitor.backend.domain.document.service;
 
 import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.Request;
 import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.Source;
+import com.publicmonitor.backend.domain.document.client.ParticipationRewriteContract.ProgramContext;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionDetailResponse.RequirementSource;
 import java.util.*;
 
@@ -15,7 +16,7 @@ final class ParticipationSourceSelection {
     private static final java.util.regex.Pattern COMPATIBLE_SECTION = java.util.regex.Pattern.compile(PREFIX
             + "(?:(?:신청|지원|참여|모집|입찰참가)\\h*(?:자격|대상|요건|조건)|우대(?:사항|조건|대상|기업)?|가점(?:사항|조건|항목)?)" + END);
     private static final java.util.regex.Pattern APPLICANT_SECTION = java.util.regex.Pattern.compile(PREFIX
-            + "(?:사업\\h*)?(?:(?:신청|참여|모집|입찰참가)\\h*(?:자격|대상|요건|조건|제한|제외)|지원\\h*(?:자격|대상|요건|제한|제외)|우대(?:사항|조건|대상|기업)?|가점(?:사항|조건|항목)?)(?:\\h*에\\h*관한\\h*사항)?" + END);
+            + "(?:사업\\h*)?(?:(?:신청(?:\\h*[(（]추천[)）])?|참여|참가|모집|추천|포상|입찰참가)\\h*(?:자격|대상|요건|조건|제한|제외)|재포상\\h*금지|지원\\h*(?:자격|대상|요건|제한|제외)|우대(?:사항|조건|대상|기업)?|가점(?:사항|조건|항목)?)(?:\\h*에\\h*관한\\h*사항)?" + END);
     private static final java.util.regex.Pattern ROLE_SECTION = java.util.regex.Pattern.compile(
             "^[\\h◦○●•ㅇ*-]*\\((?:공동)?(?:주관|참여|수행|운영)\\h*(?:기관|기업)\\)\\h*\\S");
     private static final java.util.regex.Pattern APPLICANT_RESTRICTION = java.util.regex.Pattern.compile(
@@ -101,7 +102,14 @@ final class ParticipationSourceSelection {
                             input.scopes() == null ? List.of() : input.scopes().scopeRegions(original));
                 })
                 .toList();
-        return new Request(sources, input.request().criteria(), input.request().businessTypes());
+        var outlines = new LinkedHashMap<List<String>, List<String>>();
+        if (input.scopes() != null) for (var source : sources) {
+            var original = input.evidence().get(source.id()).stream().filter(this::includes).findFirst().orElseThrow();
+            var lines = input.scopes().outline(original);
+            if (!lines.isEmpty()) outlines.computeIfAbsent(lines, ignored -> new ArrayList<>()).add(source.id());
+        }
+        return new Request(sources, input.request().criteria(), input.request().businessTypes(),
+                outlines.entrySet().stream().map(e -> new ProgramContext(e.getValue(), e.getKey())).toList());
     }
 
     static boolean compatibleCandidate(RequirementSource source) {

@@ -4,9 +4,8 @@ import com.publicmonitor.backend.domain.document.service.DocumentDetectionQueryS
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionSort;
 import com.publicmonitor.backend.domain.document.service.SimilarNoticeService;
 import com.publicmonitor.backend.domain.document.web.dto.SimilarNoticeResponse;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
 import com.publicmonitor.backend.global.config.OpenApiConfig;
-import com.publicmonitor.backend.global.response.PageResponse;
 import com.publicmonitor.backend.global.response.SuccessResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -44,14 +43,14 @@ public class DocumentDetectionController {
         this.similarNoticeService = similarNoticeService;
     }
 
-    @Operation(summary = "감지 문서 목록 조회", description = "실행·기간 범위 전체에서 기관·게시판·제목(query, 최대 500자)과 우선순위(priority: HIGH/NORMAL/LOW)로 필터링한 뒤 페이지를 반환합니다. 검색은 대소문자를 구분하지 않는 일반 문자열 검색입니다.")
+    @Operation(summary = "감지 문서 목록 조회", description = "실행·기간 범위 전체에서 기관·게시판·제목(query, 최대 500자)과 우선순위(priority: HIGH/NORMAL/LOW)로 필터링한 뒤 페이지를 반환합니다. 검색은 대소문자를 구분하지 않는 일반 문자열 검색입니다. priorityCounts는 우선순위 선택 전의 전체·등급별 건수입니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "감지 문서 조회 성공"),
             @ApiResponse(responseCode = "400", description = "잘못된 조회 일시 범위"),
             @ApiResponse(responseCode = "401", description = "인증 필요")
     })
     @GetMapping
-    public SuccessResponse<PageResponse<DocumentDetectionSummaryResponse>> findAll(
+    public SuccessResponse<DocumentPageResponse> findAll(
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(required = false) @Min(1) Long runId,

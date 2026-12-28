@@ -20,6 +20,10 @@ final class StructuredSubmissionTable {
     }
 
     static SubmissionGuide read(String text, String fileName) {
+        return read(text, fileName, new SubmissionTableReadings(text, fileName));
+    }
+
+    static SubmissionGuide read(String text, String fileName, SubmissionTableReadings readings) {
         var result = new ArrayList<SubmissionDocument>();
         var notes = new ArrayList<SubmissionNote>();
         var matcher = TABLE.matcher(text);
@@ -57,7 +61,9 @@ final class StructuredSubmissionTable {
                     && firstHeaders.stream().allMatch(value -> value.matches("구분|번호|순번|연번|제출서류|제출자료|서류명|비고|제출대상|대상"));
             boolean scopedEvidence = firstHeaders.containsAll(List.of("구분", "세부내용", "증빙자료"))
                     && localContext.matches("(?s).*(?:제출|신청|구비)\\h*(?:서류|자료).*");
-            boolean declared = numbered || scopedEvidence;
+            // Only a numbered table with explicit obligation columns can use arbitrary wrapped names.
+            var obligations = SubmissionObligationColumns.detect(rawRows, firstHeaders, number);
+            boolean declared = numbered || scopedEvidence || obligations != null;
             var matrix = SubmissionMatrix.read(rawRows, context, text.substring(matcher.end()), fileName);
             if (matrix != null) {
                 result.addAll(matrix);
@@ -81,6 +87,7 @@ final class StructuredSubmissionTable {
             int headerIndex = -1, nameColumn = -1;
             List<String> headers = List.of();
             for (int i = 0; i < Math.min(rawRows.length, 5); i++) {
+                if (obligations != null && i != obligations.header()) continue;
                 var candidate = Arrays.stream(rawRows[i].split("\t", -1)).map(StructuredSubmissionTable::key).toList();
                 if (candidate.stream().filter(value -> !value.isBlank()).distinct().count() < 2) continue;
                 int best = 0;
@@ -122,11 +129,18 @@ final class StructuredSubmissionTable {
                         .map(SubmissionDocumentDisplay::readable).forEach(conditions::add);
                 if (CONDITION.matcher(title).find()) conditions.add(SubmissionDocumentDisplay.readable(title));
                 String marker = "", target = null, rowStage = commonStage;
+                if (obligations != null) {
+                    var obligation = obligations.read(cells);
+                    if (obligation == null) continue;
+                    marker = obligation.marker();
+                    target = obligation.target();
+                    if (target != null) conditions.add("제출 대상: " + target);
+                }
                 var included = new ArrayList<String>();
                 var excluded = new ArrayList<String>();
                 boolean roleColumns = false, incompleteRoles = false;
                 for (int c = 0; c < width; c++) {
-                    if (c == nameColumn) continue;
+                    if (c == nameColumn || obligations != null && obligations.handles(c)) continue;
                     String header = headers.get(c), value = cells[c].strip();
                     if (header.matches("유형\\h*\\d+|주관(?:연구개발)?기관|공동(?:연구개발)?기관|영리기관|비영리기관|개인기업|법인기업")) {
                         roleColumns = true;
@@ -154,6 +168,10 @@ final class StructuredSubmissionTable {
                     } else if (header.matches("제출대상|대상|제출조건|조건")) {
                         conditions.add(SubmissionDocumentDisplay.readable(value));
                         target = value;
+                    } else if (obligations != null && header.equals("비고")) {
+                        for (String note : value.split("⏎")) {
+                            if (!note.isBlank() && !note.strip().equals("-")) conditions.add(SubmissionDocumentDisplay.readable(note));
+                        }
                     } else if (CONDITION.matcher(value).find()) {
                         conditions.add(SubmissionDocumentDisplay.readable(value));
                     } else {
@@ -174,7 +192,11 @@ final class StructuredSubmissionTable {
                     case "해당시", "해당시제출" -> "CONDITIONAL";
                     default -> null;
                 };
-                if (declared && level == null) {
+                if (obligations != null && "MANDATORY".equals(level)
+                        && conditions.stream().anyMatch(note -> note.matches(".*(?:면제|제출\\h*(?:불필요|생략)|제출하지).*"))) {
+                    level = "CONDITIONAL";
+                }
+                if (declared && obligations == null && level == null) {
                     if (localContext.matches("(?s).*(?:해당\\h*서류|해당\\h*시|경우).*(?:제출).*")) level = "CONDITIONAL";
                     else if (localContext.matches("(?s).*(?:모든|필수|공통).*(?:서류|제출).*")) level = "MANDATORY";
                     else if (localContext.matches("(?s).*선택\\h*제출.*")) level = "OPTIONAL";
@@ -230,6 +252,8 @@ final class StructuredSubmissionTable {
                         List.copyOf(conditions), SubmissionDocumentDisplay.formats(rawRows[r])));
             }
             if (result.size() > priorCount) {
+                readings.register(matcher.start(), previousTable < 0 ? context : context.substring(previousTable + 4),
+                        firstHeaders, headers, number, nameColumn, obligations, result.subList(priorCount, result.size()));
                 for (String note : footnotes) {
                     if (!SubmissionNoteFormatter.actionable(note)) continue;
                     if (SubmissionNoteFormatter.common(note)) {
@@ -253,11 +277,11 @@ final class StructuredSubmissionTable {
                 }
             }
         }
-        return new SubmissionGuide(List.copyOf(result), List.copyOf(notes));
+        return new SubmissionGuide(readings.reconcile(result), List.copyOf(notes));
     }
 
     private static boolean nameHeader(String value) {
-        return value.matches("서류명|증빙자료|(?:제출|신청|접수|구비)(?:서류|자료)(?:목록|명)?");
+        return value.matches("(?:부속)?서류명|증빙자료|(?:제출|신청|접수|구비)(?:서류|자료)(?:목록|명)?");
     }
 
     private static SubmissionNameCell readName(String value, boolean declared) {

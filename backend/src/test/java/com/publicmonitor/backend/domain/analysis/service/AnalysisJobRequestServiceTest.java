@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentDetectionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentVersionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.analysis.entity.AnalysisEligibility;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.Document;
@@ -115,6 +116,107 @@ class AnalysisJobRequestServiceTest {
         });
     }
 
+    @Test
+    void refreshMissedIntakeAndRepeatedBudgetDeadlineOnce() {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String stored = """
+                {"scoringPolicyVersion":10,"dimensions":[{"type":"URGENCY","score":10,
+                "reason":"신청 마감일이 명확하지 않아 남은 기간을 계산할 수 없습니다."}]}
+                """;
+        String field = "{\"applicationDeadline\":\"2027년 1월 21일 17시까지입니다. 이후 수정 불가\"}";
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(stored, mapper, false, null, field)).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace(":10,", ":11,"), mapper, false, null, field)).isFalse();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace("남은 기간을 계산할 수 없습니다", "마감까지 30일 남았습니다"),
+                mapper, false, null, field)).isFalse();
+        String budget = field.replace("이후 수정 불가", "예산 소진 시 조기 마감될 수 있습니다.");
+        String sentence = "신청 마감은 2027년 1월 21일 17시입니다.";
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, null, budget, sentence)).isFalse();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, null, budget, sentence + sentence)).isTrue();
+    }
+
+    @Test
+    void refreshDatedStatusClaimsAndEditWindowsOnlyOnce() {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String stored = "{\"scoringPolicyVersion\":9}";
+        String summary = "{\"applicationDeadline\":\"2027년 1월 21일 17시까지입니다.\"}";
+        for (String claim : List.of("현재 신규 신청은 불가합니다.", "현재 신규 신청이 가능합니다.")) {
+            assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                    stored, mapper, false, claim, summary)).isTrue();
+            assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                    stored.replace(":9", ":10"), mapper, false, claim, summary)).isFalse();
+            assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                    stored, mapper, false, claim, "{}")).isFalse();
+        }
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, null, summary.replace("입니다.", "입니다. 같은 날 수정 제출 가능"))).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, "마감 후 수정은 불가합니다.", summary)).isFalse();
+    }
+
+    @Test
+    void refreshOnlyAffectedScopeDecisionsOnce() {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String stored = """
+                {"scoringPolicyVersion":8,"dimensions":[{"type":"COMPANY_FIT","breakdown":[
+                {"label":"관심 산업","score":0},{"label":"기술·과업","score":40},
+                {"label":"참여 역할","score":20}]}]}
+                """;
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, null, null)).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace(":8", ":9"), mapper, false, null, null)).isFalse();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace("score\":0", "score\":40"), mapper, false, null, null)).isFalse();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace("관심 산업", "기술 대응").replace("참여 역할", "완료 실적"),
+                mapper, false, null, null)).isTrue();
+    }
+
+    @Test
+    void refreshContextSensitiveResultsOnlyOnce() {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String stored = """
+                {"scoringPolicyVersion":7,"dimensions":[{"type":"BUSINESS_VALUE","breakdown":[
+                {"label":"사업 유형","score":0}]},{"type":"URGENCY","score":10,
+                "reason":"신청 마감일이 명확하지 않아 남은 기간을 계산할 수 없습니다."}]}
+                """;
+        String field = "온라인 신청은 2026년 12월 31일 18시까지이며 예산 소진 시 조기 마감될 수 있습니다.";
+        String summary = "{\"applicationDeadline\":\"" + field + "\"}";
+        assertThat(OpportunitySettingsMetadata.missedDeadline(stored, summary, mapper)).isEqualTo(field);
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, null, summary)).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, false, "수출바우처를 발급합니다.", null)).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, true, "등록 유형만으로 ‘「중소기업기본법」제2조에 따른 중소기업’", null)).isTrue();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored, mapper, true, "일반 공고", null)).isFalse();
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace(":7", ":8"), mapper, true, "수출바우처", summary)).isFalse();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {4, 5, 6, 7})
+    void onlyPreviouslyMissedPreferenceMatchesNeedRefresh(int version) {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String stored = """
+                {"scoringPolicyVersion":%d,"dimensions":[{"type":"COMPANY_FIT","breakdown":[
+                {"label":"관심 산업","score":0},{"label":"기술·과업","score":20},
+                {"label":"참여 역할","score":20,"description":"공급기업","quote":"참여기업 모집"}]}]}
+                """.formatted(version);
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                stored.replace("참여기업 모집", "공급기업 모집"), mapper, false, null, null)).isEqualTo(version < 7);
+        String direct = stored.replace("score\":0", "score\":40");
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                direct, mapper, false, null, null)).isEqualTo(version < 7);
+        assertThat(OpportunitySettingsMetadata.requiresScoringUpgrade(
+                direct.replace("참여기업 모집", "공급기업 모집"), mapper, false, null, null)).isFalse();
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(longs = {0, 2})
     void 같은_설정의_이전_채점_정책은_전체_재평가하고_완료하면_재사용한다(long revision) throws Exception {
@@ -125,8 +227,13 @@ class AnalysisJobRequestServiceTest {
                     new com.publicmonitor.backend.domain.settings.web.dto.EvaluationSettingsSnapshot(revision, data));
         }
         var version = version(1, 200L, "기존 공고", "변경 없는 공고 본문입니다.");
+        var unchanged = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
         given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
-                .willReturn(List.of(detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT)));
+                .willAnswer(invocation -> {
+                    // Each stored policy below simulates a separate run, with no pending recovery.
+                    unchanged.planExistingAnalysis(false);
+                    return List.of(unchanged);
+                });
         var analysis = mock(DocumentAnalysis.class);
         given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + "}");
         given(analysisRepository.findByDocumentVersionId(200L)).willReturn(Optional.of(analysis));
@@ -140,6 +247,47 @@ class AnalysisJobRequestServiceTest {
                         "type", type, "status", "NOT_FOUND", "summary", "관련 제한 없음"
                 )).toList()
         )));
+        assertThat(service.prepare(10L)).isEmpty();
+        assertThat(unchanged.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REUSED);
+
+        if (revision > 0) {
+            given(analysis.getEligibility()).willReturn(AnalysisEligibility.REVIEW_REQUIRED);
+            assertThat(service.prepare(10L).orElseThrow().documents().getFirst().analysisScope()).isEqualTo("FULL");
+        } else {
+            assertThat(service.prepare(10L)).isEmpty();
+        }
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":2}");
+        given(analysis.getProposalDirection()).willReturn("{\"documentType\":\"GENERAL_NOTICE\"}");
+        assertThat(service.prepare(10L)).isEmpty();
+        for (String type : List.of("PROPOSAL_REQUEST", "BUSINESS_NOTICE")) {
+            given(analysis.getProposalDirection()).willReturn("{\"documentType\":\"" + type + "\"}");
+            if (revision > 0) {
+                assertThat(service.prepare(10L).orElseThrow().documents().getFirst().analysisScope()).isEqualTo("FULL");
+            } else {
+                assertThat(service.prepare(10L)).isEmpty();
+            }
+        }
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":3}");
+        assertThat(service.prepare(10L).isPresent()).isEqualTo(revision > 0);
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":4}");
+        assertThat(service.prepare(10L).isPresent()).isEqualTo(revision > 0);
+        given(analysis.getOpportunityAssessment()).willReturn("{\"settingsRevision\":" + revision + ",\"scoringPolicyVersion\":5}");
+        assertThat(service.prepare(10L)).isEmpty();
+
+        String savedSummary = analysis.getComparisonSummary();
+        var withDeadline = (tools.jackson.databind.node.ObjectNode) mapper.readTree(savedSummary);
+        withDeadline.put("applicationDeadline", "국내기관은 2027년 1월 25일까지 K-PASS에 수요조사서를 제출합니다.");
+        given(analysis.getComparisonSummary()).willReturn(mapper.writeValueAsString(withDeadline));
+        given(analysis.getProposalDirection()).willReturn("{\"documentType\":\"GENERAL_NOTICE\"}");
+        String missed = """
+                {"settingsRevision":%d,"scoringPolicyVersion":4,"dimensions":[
+                 {"type":"URGENCY","score":10,"reason":"신청 마감일을 명확히 확인하지 못해 기한 미확인 상태입니다."}]}
+                """.formatted(revision);
+        given(analysis.getOpportunityAssessment()).willReturn(missed);
+        assertThat(service.prepare(10L).orElseThrow().documents().getFirst().analysisScope()).isEqualTo("FULL");
+        given(analysis.getOpportunityAssessment()).willReturn(missed.replace("기한 미확인", "마감까지 35일 남은"));
+        assertThat(service.prepare(10L)).isEmpty();
+        given(analysis.getOpportunityAssessment()).willReturn(missed.replace("Version\":4", "Version\":6"));
         assertThat(service.prepare(10L)).isEmpty();
 
         given(analysis.getComparisonSummary()).willReturn(null);
@@ -230,6 +378,7 @@ class AnalysisJobRequestServiceTest {
         DocumentVersion version = version(1, 200L, "기존 사업공고", "게시글 본문");
         DocumentDetection detection = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
         DocumentAnalysis analysis = mock(DocumentAnalysis.class);
+        given(analysis.getOpportunityAssessment()).willReturn("{\"scoringPolicyVersion\":1}");
         given(analysis.requiresProposalSchemaUpgrade()).willReturn(true);
         given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
                 .willReturn(List.of(detection));
@@ -271,6 +420,32 @@ class AnalysisJobRequestServiceTest {
         assertThat(item.previousVersion().title()).isEqualTo("이전 제목");
         assertThat(item.previousVersion().contentText()).isEqualTo("이전 본문");
         assertThat(item.previousVersion().attachments()).isEmpty();
+    }
+
+    @Test
+    void 같은_이미지_재수집으로_본문을_복구하면_기존_미분석_공고를_분석한다() {
+        var version = version(1, 200L, "결과 발표", null);
+        var image = DocumentAttachment.create(version, "본문 이미지 1.jpg",
+                "https://example.com/poster.jpg", "jpg", "image/jpeg", 500L,
+                "a".repeat(64), null, AttachmentParseStatus.UNSUPPORTED, null);
+        ReflectionTestUtils.setField(image, "id", 400L);
+        given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
+                .willReturn(List.of(detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT)));
+        given(attachmentRepository.findAllByDocumentVersionId(200L)).willReturn(List.of(image));
+        assertThat(service.prepare(10L)).isEmpty();
+
+        image.updateDownloadMetadata("image/jpeg", 500L, "a".repeat(64), "발표일은 12월 14일입니다.",
+                AttachmentParseStatus.COMPLETED, null);
+        var request = service.prepare(10L).orElseThrow().documents().getFirst();
+        assertThat(request.attachments().getFirst().extractedText()).isEqualTo("발표일은 12월 14일입니다.");
+
+        image.updateDownloadMetadata("image/jpeg", 500L, "a".repeat(64), null,
+                AttachmentParseStatus.FAILED, "일시적 오류");
+        assertThat(image.getExtractedText()).isEqualTo("발표일은 12월 14일입니다.");
+        assertThat(image.getParseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED);
+        image.updateDownloadMetadata("image/jpeg", 500L, "b".repeat(64), null,
+                AttachmentParseStatus.FAILED, "다른 이미지");
+        assertThat(image.getExtractedText()).isNull();
     }
 
     @Test
@@ -328,6 +503,46 @@ class AnalysisJobRequestServiceTest {
         );
         ReflectionTestUtils.setField(version, "id", id);
         return version;
+    }
+
+    @Test
+    void restoredEvidenceGetsAFullJobEvenWithAutomaticReanalysisDisabled() {
+        var item = detection(version(1, 200L, "기존 공고", "기존 공고 본문입니다."), 300L,
+                DocumentChangeType.UNCHANGED_DOCUMENT);
+        item.planExistingAnalysis(true);
+        given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L)).willReturn(List.of(item));
+        var analysis = mock(DocumentAnalysis.class);
+        given(analysisRepository.findByDocumentVersionId(200L)).willReturn(Optional.of(analysis));
+        String assessment = """
+                {"settingsRevision":0,"scoringPolicyVersion":%d,"scoringEvidence":{"key":"saved"}}
+                """.formatted(OpportunitySettingsMetadata.CURRENT_SCORING_POLICY_VERSION);
+        given(analysis.getOpportunityAssessment()).willReturn(assessment);
+        var request = service.prepare(10L).orElseThrow().documents().getFirst();
+        assertThat(request.analysisScope()).isEqualTo("FULL");
+        assertThat(request.scoringEvidence().path("key").asString()).isEqualTo("saved");
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        assertThat(OpportunitySettingsMetadata.matchingEvidence(assessment, 1, mapper)).isNull();
+        var previous = (tools.jackson.databind.node.ObjectNode) mapper.readTree(assessment);
+        previous.put("scoringPolicyVersion", 13);
+        assertThat(OpportunitySettingsMetadata.matchingEvidence(previous.toString(), 0, mapper)).isNull();
+    }
+
+    @Test
+    void reanalysisUsesOneFullJobWithoutChangingDocumentKindOrVersion() {
+        var version = version(1, 200L, "기존 공고", "변경 없는 공고 본문입니다.");
+        ReflectionTestUtils.setField(runSource.getMonitoringRun(), "reanalysisEnabled", true);
+        var detection = detection(version, 300L, DocumentChangeType.UNCHANGED_DOCUMENT);
+        given(detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(10L))
+                .willReturn(List.of(detection, detection));
+        given(analysisRepository.findByDocumentVersionId(200L))
+                .willReturn(Optional.of(mock(DocumentAnalysis.class)));
+
+        assertThat(service.prepare(10L).orElseThrow().documents()).singleElement().satisfies(item -> {
+            assertThat(item.changeType()).isEqualTo(DocumentChangeType.UNCHANGED_DOCUMENT);
+            assertThat(item.analysisScope()).isEqualTo("FULL");
+            assertThat(item.versionId()).isEqualTo(200L);
+        });
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYZING);
     }
 
     private DocumentDetection detection(

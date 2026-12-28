@@ -234,7 +234,9 @@ def test_missing_attachment_is_insufficient_without_erasing_restriction():
 
 def test_samples_attachment_even_with_many_body_candidates():
     body = "\n".join(f"{i}번 동일 과제 중복 지원은 금지합니다." for i in range(10))
-    candidates = find_legal_risk_candidates(_document(body, "동일 과제 중복 지원은 조건부 허용합니다."))
+    candidates = find_legal_risk_candidates(
+        _document(body, "동일 과제 중복 지원은 조건부 허용합니다.")
+    )
     assert len(candidates) == 6
     assert any(item.source == "공고문.pdf" for item in candidates)
     assert all(item.selection_limited for item in candidates)
@@ -251,9 +253,13 @@ def test_invented_suffix_in_evidence_is_rejected():
 
 
 def test_overlong_clause_cannot_be_confirmed_from_truncated_context():
-    candidates = find_legal_risk_candidates(_document(
-        "동일 과제 중복 지원은 금지합니다. " + "상세 설명 " * 700 + "다만 별도 승인을 받은 경우는 제외합니다."
-    ))
+    candidates = find_legal_risk_candidates(
+        _document(
+            "동일 과제 중복 지원은 금지합니다. "
+            + "상세 설명 " * 700
+            + "다만 별도 승인을 받은 경우는 제외합니다."
+        )
+    )
     result = validate_legal_risk_assessment(LegalRiskAssessment(legal_risks=[LegalRiskDecision(
         type="DUPLICATE_SUPPORT", status="RESTRICTION_FOUND",
         evidence_excerpt=candidates[0].excerpt,
@@ -274,7 +280,9 @@ def test_complete_clause_is_not_discarded_when_other_candidates_are_omitted():
 
 
 def test_candidate_id_cannot_reference_another_risk_type():
-    candidates = find_legal_risk_candidates(_document("동일 과제 중복 지원 금지.\n비밀정보를 공개해서는 안 됩니다."))
+    candidates = find_legal_risk_candidates(
+        _document("동일 과제 중복 지원 금지.\n비밀정보를 공개해서는 안 됩니다.")
+    )
     result = validate_legal_risk_assessment(LegalRiskAssessment(legal_risks=[LegalRiskDecision(
         type="CONFIDENTIALITY", status="RESTRICTION_FOUND", candidate_id=1,
     )]), candidates)
@@ -306,10 +314,14 @@ def test_missing_decision_is_repaired_with_grounded_insight():
 
     from app.domains.analysis.legal.risks import assess_with_repair
     candidates = find_legal_risk_candidates(_document("동일 과제 중복 지원은 금지합니다."))
-    decision = LegalRiskDecision(type="DUPLICATE_SUPPORT", status="RESTRICTION_FOUND", candidate_id=1,
+    decision = LegalRiskDecision(
+        type="DUPLICATE_SUPPORT",
+        status="RESTRICTION_FOUND",
+        candidate_id=1,
         interpretation="동일 과제에 대한 중복지원이 제한됩니다.",
         implication="기존 지원 과제와 수행 범위가 같다면 신청에 영향을 줄 수 있습니다.",
-        verification="기존 과제와 신청 과제의 목표·수행 범위를 대조해야 합니다.")
+        verification="기존 과제와 신청 과제의 목표·수행 범위를 대조해야 합니다.",
+    )
     model = AsyncMock()
     model.ainvoke.side_effect = [LegalRiskAssessment(), LegalRiskAssessment(legal_risks=[decision])]
     result = asyncio.run(assess_with_repair(model, candidates))
@@ -326,9 +338,18 @@ def test_invalid_evidence_does_not_publish_model_insight_and_calls_are_bounded()
     from app.domains.analysis.legal.risks import assess_with_repair
     candidates = find_legal_risk_candidates(_document("동일 과제 중복 지원은 금지합니다."))
     model = AsyncMock()
-    model.ainvoke.return_value = LegalRiskAssessment(legal_risks=[LegalRiskDecision(
-        type="DUPLICATE_SUPPORT", status="RESTRICTION_FOUND", candidate_id=99,
-        interpretation="허위 해석입니다.", implication="허위 영향입니다.", verification="허위 확인입니다.")])
+    model.ainvoke.return_value = LegalRiskAssessment(
+        legal_risks=[
+            LegalRiskDecision(
+                type="DUPLICATE_SUPPORT",
+                status="RESTRICTION_FOUND",
+                candidate_id=99,
+                interpretation="허위 해석입니다.",
+                implication="허위 영향입니다.",
+                verification="허위 확인입니다.",
+            )
+        ]
+    )
     result = asyncio.run(assess_with_repair(model, candidates))
     assert model.ainvoke.await_count == 2
     assert result[0].status == LegalRiskStatus.ASSESSMENT_INCOMPLETE
@@ -340,16 +361,29 @@ def test_repair_error_preserves_successful_first_pass():
     from unittest.mock import AsyncMock
 
     from app.domains.analysis.legal.risks import assess_with_repair
-    candidates = find_legal_risk_candidates(_document("동일 과제 중복 지원은 금지합니다.\n비밀정보의 공개는 금지합니다."))
-    decision = LegalRiskDecision(type="DUPLICATE_SUPPORT", status="RESTRICTION_FOUND", candidate_id=1,
-        interpretation="동일 과제의 중복지원 제한입니다.", implication="동일 과제이면 신청에 영향을 줍니다.",
-        verification="기존 과제 범위를 대조해야 합니다.")
+
+    candidates = find_legal_risk_candidates(
+        _document("동일 과제 중복 지원은 금지합니다.\n비밀정보의 공개는 금지합니다.")
+    )
+    decision = LegalRiskDecision(
+        type="DUPLICATE_SUPPORT",
+        status="RESTRICTION_FOUND",
+        candidate_id=1,
+        interpretation="동일 과제의 중복지원 제한입니다.",
+        implication="동일 과제이면 신청에 영향을 줍니다.",
+        verification="기존 과제 범위를 대조해야 합니다.",
+    )
     model = AsyncMock()
-    model.ainvoke.side_effect = [LegalRiskAssessment(legal_risks=[decision]), ValueError("bad response")]
+    model.ainvoke.side_effect = [
+        LegalRiskAssessment(legal_risks=[decision]),
+        ValueError("bad response"),
+    ]
     result = asyncio.run(assess_with_repair(model, candidates))
     assert result[0].summary.startswith(decision.interpretation)
-    assert next(item for item in result if item.type == LegalRiskType.CONFIDENTIALITY).status == LegalRiskStatus.ASSESSMENT_INCOMPLETE
-
+    assert (
+        next(item for item in result if item.type == LegalRiskType.CONFIDENTIALITY).status
+        == LegalRiskStatus.ASSESSMENT_INCOMPLETE
+    )
 
 
 def test_repair_timeout_preserves_completed_insight():
@@ -357,10 +391,18 @@ def test_repair_timeout_preserves_completed_insight():
     from unittest.mock import AsyncMock
 
     from app.domains.analysis.legal.risks import assess_with_repair
-    candidates = find_legal_risk_candidates(_document("동일 과제 중복 지원은 금지합니다.\n비밀정보의 공개는 금지합니다."))
-    decision = LegalRiskDecision(type="DUPLICATE_SUPPORT", status="RESTRICTION_FOUND", candidate_id=1,
-        interpretation="동일 과제 중복지원이 제한됩니다.", implication="동일 과제이면 신청에 영향을 줍니다.",
-        verification="기존 과제 범위를 대조해야 합니다.")
+
+    candidates = find_legal_risk_candidates(
+        _document("동일 과제 중복 지원은 금지합니다.\n비밀정보의 공개는 금지합니다.")
+    )
+    decision = LegalRiskDecision(
+        type="DUPLICATE_SUPPORT",
+        status="RESTRICTION_FOUND",
+        candidate_id=1,
+        interpretation="동일 과제 중복지원이 제한됩니다.",
+        implication="동일 과제이면 신청에 영향을 줍니다.",
+        verification="기존 과제 범위를 대조해야 합니다.",
+    )
     model = AsyncMock()
     model.ainvoke.side_effect = [LegalRiskAssessment(legal_risks=[decision]), TimeoutError()]
     result = asyncio.run(assess_with_repair(model, candidates))
@@ -375,10 +417,16 @@ def test_model_schema_requires_every_risk_and_rejects_empty_response():
     from app.domains.analysis.legal.risks import LegalRiskModelResponse
     with pytest.raises(ValidationError):
         LegalRiskModelResponse.model_validate({})
-    verdict = dict(status="NOT_FOUND", candidate_id=None, interpretation="", implication="", verification="")
-    response = LegalRiskModelResponse.model_validate({kind.value: verdict for kind in LegalRiskType})
+    verdict = dict(
+        status="NOT_FOUND", candidate_id=None, interpretation="", implication="", verification=""
+    )
+    response = LegalRiskModelResponse.model_validate(
+        {kind.value: verdict for kind in LegalRiskType}
+    )
     assert len(response.to_assessment().legal_risks) == 5
-    assert set(LegalRiskModelResponse.model_json_schema()["required"]) == {kind.value for kind in LegalRiskType}
+    assert set(LegalRiskModelResponse.model_json_schema()["required"]) == {
+        kind.value for kind in LegalRiskType
+    }
 
 
 def test_normalized_legal_insight_keeps_original_evidence_without_retry():

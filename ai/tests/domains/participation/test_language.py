@@ -4,7 +4,7 @@ import pytest
 
 from app.domains.participation import focused, service
 from app.domains.participation.language import KOREAN_PROSE_POLICY, has_ungrounded_hanja
-from app.domains.participation.prompts import ECONOMY_REWRITE, REWRITE
+from app.domains.participation.prompts import ECONOMY_REWRITE
 from app.domains.participation.schemas import Draft, Statement
 from app.domains.participation.validation import validate
 from tests.domains.participation.test_focused import Fake, item, request, source
@@ -25,7 +25,7 @@ def test_source_bound_check_preserves_official_names(text, quotes, expected):
 
 
 def test_general_language_policy_is_used_without_notice_specific_examples():
-    for prompt in (focused.PROMPT, REWRITE, ECONOMY_REWRITE):
+    for prompt in (focused.PROMPT, ECONOMY_REWRITE):
         assert KOREAN_PROSE_POLICY in prompt
     assert "한글" in KOREAN_PROSE_POLICY and "원문 인용" in KOREAN_PROSE_POLICY
     assert "海外" not in KOREAN_PROSE_POLICY and "해외사업장" not in KOREAN_PROSE_POLICY

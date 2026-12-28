@@ -14,6 +14,52 @@ import tools.jackson.databind.ObjectMapper;
 
 class SubmissionDocumentResolverTest {
     @Test
+    void pdf_쪽을_넘어가는_제출방법_표는_비고와_서류명을_구분한다() {
+        String header = "제출 서류\t제출방법\t양식\t비고\n";
+        for (String continuation : List.of(header, "", "※ 별도 안내를 확인합니다.\n")) {
+            String original = "아. 신청서식 및 제출서류\n◦ 제출서류\n" + header
+                    + "1. 연구계획서\t전자서식,\t붙임2\t(공통) PDF 제출\n일반서식\n"
+                    + "2. 장비 예산 심의\t요청서\t일반서식\t붙임3\t(해당) 장비 1억 원\n이상 과제\n"
+                    + "(공통) 주관/공동기관\n3. 신청자격 적정성\t확인서 및\t- ‘적정성 확인서’\n"
+                    + "증빙서류\t전자서식\t-\t입력 시 첨부\n※ 필수 증빙자료: 납세증명서,\n회계감사보고서 또는 재무제표\n"
+                    + "(해당) 주관기관\n4. 가점 확인서 및 증빙서류\t전자서식\t-\t- 증빙서류는 ‘가점 확인서’\n입력 시 첨부\n"
+                    + "5. 개인정보 및 과세정보\n제공 동의서,\t일반서식\t붙임4\t(공통) 참여자\n보안서약서\n"
+                    + "- 25 -\n\n" + continuation
+                    + "6. 사업자등록증 사본\t-\t-\t(해당) 영리기관\n"
+                    + "7. 중견기업 확인서\t-\t-\t(해당) 중견기업\n"
+                    + "2. 평가 및 선정 절차\n1. 평가서\t일반서식\t붙임5\t(공통) 평가위원";
+            var rows = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.pdf", original)), null).documents();
+            assertThat(rows).extracting(SubmissionDocument::title).containsExactly("연구계획서", "장비 예산 심의 요청서",
+                    "신청자격 적정성 확인서 및 증빙서류", "가점 확인서 및 증빙서류",
+                    "개인정보 및 과세정보 제공 동의서, 보안서약서", "사업자등록증 사본", "중견기업 확인서");
+            assertThat(rows).allSatisfy(row -> {
+                assertThat(original).contains(row.source().excerpt());
+                assertThat(row.stage()).isEqualTo("APPLICATION");
+            });
+            assertThat(rows.get(0).conditions()).contains("전자서식, 일반서식", "붙임2");
+            assertThat(rows.get(1).conditions()).contains("(해당) 장비 1억 원 이상 과제");
+            assertThat(rows.get(2).conditions()).contains("(공통) 주관/공동기관")
+                    .anySatisfy(value -> assertThat(value).contains("납세증명서", "회계감사보고서 또는 재무제표"));
+            assertThat(rows.get(3).requirementLevel()).isEqualTo("CONDITIONAL");
+            assertThat(rows.get(3).conditions()).contains("(해당) 주관기관");
+            assertThat(rows.get(5).source().excerpt()).startsWith("6.");
+        }
+    }
+
+    @Test
+    void 비교표의_같은_제출서류를_두번_붙이거나_전체_필수로_만들지_않는다() {
+        String text = "<채용 비교표>\n구 분\t의무채용\t추가채용\n"
+                + "제출서류\t가입증명서\t가입증명서\n채용확인서\t채용확인서\n"
+                + "□ 신청서류\n제출 서류\t제출방법\t양식\t비고\n"
+                + "1. 사업계획서\t일반서식\t붙임2\t(공통) 신청자\n※ 채용확인서는 협약시 제출";
+        var rows = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.pdf", text)), null).documents();
+        assertThat(rows).extracting(SubmissionDocument::title).containsExactly("사업계획서", "가입증명서", "채용확인서");
+        assertThat(rows.get(1).appliesTo()).contains("의무채용", "추가채용");
+        assertThat(rows.get(1).requirementLevel()).isEqualTo("CONDITIONAL");
+        assertThat(rows.get(2).stage()).isEqualTo("AGREEMENT");
+    }
+
+    @Test
     void 요약의_증빙서류_묶음과_저장된_분류명은_상세표의_두_실제서류로_대체한다() throws IOException {
         String original = fixture("category-reference");
         Preparation preparation = new ObjectMapper().readValue("""
@@ -383,6 +429,56 @@ class SubmissionDocumentResolverTest {
             assertThat(item.source().excerpt()).contains("모든 서류는 해당 기업만 제출");
         });
         assertThat(guide.notes()).singleElement().satisfies(note -> assertThat(note.text()).contains("모든 서류"));
+    }
+
+    @Test
+    void 변환본_한_쪽에서만_일치한_제출표에_쪽수와_행을_함께_표시한다() {
+        String table = "신청서류\n[표]\n제출서류\t비고\n사업계획서\t필수\n[/표]";
+        String first = "[PDF 3페이지 시각 판독]\n사업 개요\n\n[PDF 5페이지 시각 판독]\n";
+        String local = "\n\n[문서 전체 텍스트 추출]\n" + table;
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.hwpx", first + table + local)), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc -> {
+            assertThat(doc.source().location()).isEqualTo("변환본 5쪽 · 표의 2행");
+            assertThat(doc.source().excerpt()).isEqualTo("사업계획서\t필수");
+        });
+        for (String text : List.of(first + "사업 기간" + local, first.replace("사업 개요", table) + table + local)) {
+            var ambiguous = SubmissionDocumentResolver.resolve(null, List.of(attachment("공고.hwpx", text)), null);
+            assertThat(ambiguous.documents()).isNotEmpty().allSatisfy(doc ->
+                    assertThat(doc.source().location()).isEqualTo("표의 2행"));
+        }
+    }
+
+    @Test
+    void pdf_빈_쪽과_중복_판독을_보존하고_원본_쪽수와_표의_행을_연결한다() {
+        String table = "신청서류\n[표]\n제출서류\t비고\n사업계획서\t필수\n[/표]";
+        var file = attachment("공고.pdf", table).recordPageTexts("""
+                {"converted":false,"pages":[["서문"],[""],["사업 계획서 필수","사업계획서\\t필수"]]}
+                """);
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(file), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc -> {
+            assertThat(doc.source().location()).isEqualTo("3쪽 · 표의 2행");
+            assertThat(doc.source().excerpt()).isEqualTo("사업계획서\t필수");
+        });
+    }
+
+    @Test
+    void 한글_판독_대상이_아닌_쪽도_고유한_서류명으로_찾고_같은_이름이_여러_쪽이면_생략한다() {
+        String title = "인재채움뱅크 운영기관 신청서";
+        String nativeText = "제출서류\n[표]\n제출서류\t비고\n" + title + "\t필수\n[/표]";
+        var file = attachment("공고.hwpx", nativeText);
+        String index = """
+                {"converted":true,"pages":[["표지"],["공고 개요"],["필수 인재채움뱅크\\n운영 기관 신청서"]]}
+                """;
+        file.recordPageTexts(index);
+        var guide = SubmissionDocumentResolver.resolve(null, List.of(file), null);
+        assertThat(guide.documents()).singleElement().satisfies(doc ->
+                assertThat(doc.source().location()).isEqualTo("변환본 3쪽 · 표의 2행"));
+        for (String invalid : List.of(index.replace("표지", title), index.replace("표지", title + " 필수")
+                .replace("공고 개요", title + " 필수"), "{", "{\"pages\":[null]}")) {
+            file.recordPageTexts(invalid);
+            assertThat(SubmissionDocumentResolver.resolve(null, List.of(file), null).documents())
+                    .singleElement().satisfies(doc -> assertThat(doc.source().location()).isEqualTo("표의 2행"));
+        }
     }
 
     private static String fixture(String name) throws IOException {

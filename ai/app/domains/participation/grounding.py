@@ -14,10 +14,26 @@ LIST_HEADING = re.compile(r"신청서류|제출서류|구비서류")
 QUALIFICATION = re.compile(
     r"(?:등록|허가|인가|지정)(?:을받|받|된|한)|자격|참여제한|등록되어|등록돼"
 )
+UNKNOWN = re.compile(
+    r"(?:확인|파악|특정|판단)(?:할수없(?:습니다|음|다)|되지않(?:습니다|음|았다|았습니다)|"
+    r"하지못(?:했습니다|함)|불가(?:합니다|능합니다)?)\.?$"
+)
+SECTION_TITLE = re.compile(
+    r"[□■○◦]?(?:[0-9]+(?:[-.][0-9]+)*[.)]?)?"
+    r"(?:(?:신청|참여|참가|지원|모집)(?:자격|요건|조건|대상(?:분야)?|분야)|우대사항|지원제외대상)[:：]?"
+)
+
+
+def title_only(quote):
+    return bool(SECTION_TITLE.fullmatch(re.sub(r"\s+", "", quote)))
 
 
 def rejection(text, quote, kind, heading="", *, detail=False):
     text, quote, heading = (re.sub(r"\s+", "", value) for value in (text, quote, heading))
+    if UNKNOWN.search(text):
+        return "UNCONFIRMED_CONDITION"
+    if SECTION_TITLE.fullmatch(quote):
+        return "HEADING_ONLY"
     if any(document not in quote for document in DOCUMENT.findall(text)):
         return "DOCUMENT_QUOTE_MISMATCH"
     if detail:

@@ -5,16 +5,20 @@ import com.publicmonitor.backend.domain.analysis.client.dto.PythonAnalysisDocume
 import com.publicmonitor.backend.domain.analysis.client.dto.PythonAnalysisJobRequest;
 import com.publicmonitor.backend.domain.analysis.client.dto.PythonPreviousAnalysisRequest;
 import com.publicmonitor.backend.domain.analysis.client.dto.PythonPreviousVersionRequest;
+import com.publicmonitor.backend.domain.analysis.entity.AnalysisEligibility;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentDetectionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentVersionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.document.entity.AnalysisAction;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.DocumentAttachment;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.domain.document.entity.DocumentDetection;
 import com.publicmonitor.backend.domain.document.entity.DocumentVersion;
 import com.publicmonitor.backend.domain.document.repository.DocumentAttachmentRepository;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -32,16 +36,32 @@ public class AnalysisJobRequestService {
     private final com.publicmonitor.backend.domain.settings.service.EvaluationSettingsService evaluationSettings;
     private final tools.jackson.databind.ObjectMapper objectMapper;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Optional<PythonAnalysisJobRequest> prepare(Long runId) {
         var snapshot = evaluationSettings.currentSnapshot();
         long revision = snapshot == null ? 0 : snapshot.revision();
-        List<PythonAnalysisDocumentRequest> documents = detectionRepository
-                .findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(runId).stream()
-                .filter(detection -> requiresAnalysis(detection, revision))
-                .map(detection -> toRequest(detection, revision))
-                .filter(this::hasAnalyzableText)
-                .toList();
+        List<PythonAnalysisDocumentRequest> documents = new ArrayList<>();
+        var versions = new HashSet<Long>();
+        for (var detection : detectionRepository.findAllByMonitoringRunSourceMonitoringRunIdOrderByIdAsc(runId)) {
+            Long versionId = detection.getDocumentVersion().getId();
+            if (!versions.add(versionId)) continue;
+            var existing = analysisRepository.findByDocumentVersionId(versionId).orElse(null);
+            boolean full = existing == null || detection.getChangeType() != DocumentChangeType.UNCHANGED_DOCUMENT
+                    || detection.getAnalysisAction() == AnalysisAction.REANALYZING
+                    || detection.getMonitoringRunSource().getMonitoringRun().isReanalysisEnabled()
+                    || requiresFullAnalysis(existing, revision);
+            if (existing != null) detection.planExistingAnalysis(full);
+            if (!full && !requiresLegalReview(existing.getComparisonSummary())) continue;
+            var evidence = full && existing != null && detection.getChangeType() == DocumentChangeType.UNCHANGED_DOCUMENT
+                    ? OpportunitySettingsMetadata.matchingEvidence(existing.getOpportunityAssessment(), revision, objectMapper)
+                    : null;
+            var request = toRequest(detection, full ? null : existing, evidence);
+            if (hasAnalyzableText(request)) {
+                documents.add(request);
+            } else {
+                detection.recordReanalysisFailure();
+            }
+        }
 
         return documents.isEmpty()
                 ? Optional.empty()
@@ -49,36 +69,32 @@ public class AnalysisJobRequestService {
     }
 
     // Isolate preparation failures so the caller can commit its retry counter.
-    @Transactional(readOnly = true, propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public Optional<PythonAnalysisJobRequest> prepareForRecovery(Long runId) {
         return prepare(runId);
     }
 
-    private boolean requiresAnalysis(DocumentDetection detection, long revision) {
-        if (detection.getChangeType() != DocumentChangeType.UNCHANGED_DOCUMENT) {
-            return true;
-        }
-        return analysisRepository.findByDocumentVersionId(detection.getDocumentVersion().getId())
-                .map(analysis -> OpportunitySettingsMetadata.revision(analysis.getOpportunityAssessment(), objectMapper) < revision
-                        || OpportunitySettingsMetadata.requiresScoringUpgrade(analysis.getOpportunityAssessment(), objectMapper)
-                        || analysis.requiresProposalSchemaUpgrade()
-                        || requiresLegalReview(analysis.getComparisonSummary()))
-                .orElse(true);
+    private boolean requiresFullAnalysis(DocumentAnalysis analysis, long revision) {
+        String assessment = analysis.getOpportunityAssessment();
+        boolean reviewSavedProfile = revision > 0 && analysis.getEligibility() == AnalysisEligibility.REVIEW_REQUIRED;
+        return OpportunitySettingsMetadata.revision(assessment, objectMapper) < revision
+                || OpportunitySettingsMetadata.requiresScoringUpgrade(
+                        assessment, objectMapper, reviewSavedProfile, analysis.getProposalDirection(),
+                        analysis.getComparisonSummary(), analysis.getSummary())
+                || analysis.requiresProposalSchemaUpgrade();
     }
 
     static boolean requiresLegalReview(String summary) {
         return !LegalReviewPolicy.pendingTypes(summary, java.time.Instant.now()).isEmpty();
     }
 
-    private PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, long revision) {
+    PythonAnalysisDocumentRequest toRequest(DocumentDetection detection, DocumentAnalysis legalReviewTarget,
+                                                    tools.jackson.databind.JsonNode evidence) {
         DocumentVersion version = detection.getDocumentVersion();
-        DocumentAnalysis existing = analysisRepository.findByDocumentVersionId(version.getId()).orElse(null);
-        boolean legalOnly = detection.getChangeType() == DocumentChangeType.UNCHANGED_DOCUMENT
-                && existing != null && !existing.requiresProposalSchemaUpgrade()
-                && !OpportunitySettingsMetadata.requiresScoringUpgrade(existing.getOpportunityAssessment(), objectMapper)
-                && OpportunitySettingsMetadata.revision(existing.getOpportunityAssessment(), objectMapper) >= revision;
+        boolean legalOnly = legalReviewTarget != null;
         List<PythonAnalysisAttachmentRequest> attachments = attachmentRepository
                 .findAllByDocumentVersionId(version.getId()).stream()
+                .sorted(java.util.Comparator.comparing(DocumentAttachment::getId))
                 .map(this::toAttachmentRequest)
                 .toList();
 
@@ -97,7 +113,8 @@ public class AnalysisJobRequestService {
                 previousVersion(version).orElse(null),
                 previousAnalysis(version).orElse(null),
                 legalOnly ? "LEGAL_ONLY" : "FULL",
-                legalOnly ? LegalReviewPolicy.pendingTypes(existing.getComparisonSummary(), java.time.Instant.now()) : null
+                legalOnly ? LegalReviewPolicy.pendingTypes(legalReviewTarget.getComparisonSummary(), java.time.Instant.now()) : null,
+                evidence
         );
     }
 

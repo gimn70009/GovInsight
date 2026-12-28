@@ -29,6 +29,6 @@ public class ReportDeliveryController {
         @RequestParam(defaultValue = "ALL") Channel channel, @RequestParam(required = false) TelegramDeliveryStatus status) {
         return SuccessResponse.ok(reports.list(page, size, from, to, channel.name(), status == null ? null : status.name()));
     }
-    @GetMapping("/{id}") @Operation(summary = "보고서 본문 및 채널별 수신자 발송 결과 조회")
+    @GetMapping("/{id}") @Operation(summary = "보고서 본문, 저장된 메일 미리보기 및 채널별 수신자 발송 결과 조회")
     public SuccessResponse<ReportDeliveryDetailResponse> detail(@PathVariable @Min(1) Long id) { return SuccessResponse.ok(reports.detail(id)); }
 }

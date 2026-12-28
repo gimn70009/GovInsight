@@ -9,6 +9,34 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class SubmissionNotesProjectionTest {
+    @Test void rewritesOnlyTheMatchedConditionsAndPreservesEvidenceAndExceptions() {
+        var conditions = List.of("제출 대상: 도입·공급기업", "- 공정자동화 시스템 상세 사양서(자유양식).",
+                "견적서 1부 이상", "신청서 작성", "대기업 제출 면제", "등록증 사본 1부");
+        String quote = "사업계획서 " + String.join(" ", conditions);
+        var source = new RequirementSource("NOTICE_BODY", null, "제출서류 표", "표의 2행", quote);
+        var doc = new SubmissionDocument("사업계획서", null, "MANDATORY", "APPLICATION", null, source,
+                List.of("사업계획서"), conditions, List.of());
+        var raw = new SubmissionGuide(List.of(doc), List.of());
+        var input = SubmissionNotesProjection.input(quote, List.of(), raw);
+        assertThat(input.request().documents().getFirst().conditions()).containsExactlyElementsOf(conditions);
+        var response = new Response(List.of(), "READY", List.of(
+                new ConditionRewrite("d0", 0, "도입·공급기업이 제출합니다."),
+                new ConditionRewrite("d0", 1, "공정자동화 시스템 상세 사양서는 자유양식으로 작성해 주세요."),
+                new ConditionRewrite("d0", 2, "견적서 2부 이하를 준비해 주세요."),
+                new ConditionRewrite("d0", 3, "신청서를 작성해 주세요."),
+                new ConditionRewrite("d0", 4, "대기업이 제출합니다."),
+                new ConditionRewrite("d1", 5, "등록증 사본 1부를 준비해 주세요."),
+                new ConditionRewrite("d0", 5, "증명서 사본 1부를 준비해 주세요."),
+                new ConditionRewrite("d0", -1, "임의로 작성해 주세요.")));
+        var result = SubmissionNotesProjection.guide(raw, input, response);
+        assertThat(result.documents().getFirst().conditions()).containsExactly("도입·공급기업이 제출합니다.",
+                "공정자동화 시스템 상세 사양서는 자유양식으로 작성해 주세요.", "견적서 1부 이상",
+                "신청서를 작성해 주세요.", "대기업 제출 면제", "등록증 사본 1부");
+        assertThat(result.documents().getFirst().source()).isEqualTo(source);
+        assertThat(result.notes()).isEmpty();
+        assertThat(SubmissionNotesProjection.guide(raw, input, Response.unavailable()).documents()).containsExactly(doc);
+    }
+
     @Test void repeatedAttachmentExportsKeepExactDocumentCatalogEvidence() {
         String section = "제출서류(별지 참조)\n(1) 신청서\n(2) 운영계획서";
         var first = com.publicmonitor.backend.domain.document.entity.DocumentAttachment.create(null, "공고.hwpx", null, "hwpx", null, null, null, "앞부분\n" + section,

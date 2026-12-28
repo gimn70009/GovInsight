@@ -210,10 +210,6 @@ def _restore_schedule_display(quote: str, display: str) -> str | None:
     return "\n".join(result) if result else None
 
 
-def _same_schedule_roles(quote: str, display: str) -> bool:
-    return _restore_schedule_display(quote, display) is not None
-
-
 def _protected_condition(text: str) -> bool:
     return bool(re.search(r"[가-힣]", text) and not foreign_prose(text) and re.search(
         r"불가|제외|제한|한정|필수|반드시|의무|경우|예외|다만|단[,，:]|"

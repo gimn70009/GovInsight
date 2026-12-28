@@ -1,3 +1,73 @@
+.monitoring-run-control { flex: none; max-width: 100%; }
+
+.monitoring-run-progress:disabled {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 348px;
+  max-width: 100%;
+  padding: 16px 15px;
+  border: 1px solid #d0e2fd;
+  border-radius: 16px;
+  background: linear-gradient(105deg, #eaf3fe, #f7faff);
+  box-shadow: 0 3px 7px rgb(37 84 156 / 3%);
+  opacity: 1;
+  text-align: left;
+  word-break: keep-all;
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: -.035em;
+  color: #536880;
+}
+
+.monitoring-run-progress strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--blue-dark);
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: -.045em;
+}
+
+.monitoring-run-wave {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(17 66 138 / 6%);
+}
+
+.monitoring-run-wave i { width: 3.5px; height: 8px; border-radius: 3px; background: var(--blue); }
+.monitoring-run-wave i:nth-child(2) { height: 14px; animation-delay: -.27s; }
+.monitoring-run-wave i:nth-child(3) { height: 18px; animation-delay: -.54s; }
+.monitoring-run-wave i:nth-child(4) { height: 13px; animation-delay: -.81s; }
+.monitoring-run-wave i:nth-child(5) { height: 9px; animation-delay: -1.08s; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .monitoring-run-wave i { animation: monitoring-wave 1.55s ease-in-out infinite; }
+}
+
+@keyframes monitoring-wave {
+  0%, 100% { transform: scaleY(.57); }
+  40% { transform: scaleY(1.06); }
+  75% { transform: scaleY(.82); }
+}
+
+@media (max-width: 760px) {
+  .monitoring-run-control, .monitoring-run-progress:disabled { width: 100%; }
+}
+
+@media (max-width: 380px) {
+  .monitoring-run-progress:disabled { padding: 14px 12px; gap: 11px; text-wrap: balance; }
+  .monitoring-run-wave { width: 40px; height: 40px; }
+}
+
 .monitoring-run-table {
   table-layout: fixed;
   min-width: 560px;

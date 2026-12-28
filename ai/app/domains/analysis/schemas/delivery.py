@@ -3,7 +3,11 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.core.schemas import CamelCaseModel
-from app.domains.analysis.schemas.result import DocumentAnalysisResult, LegalRiskFinding, ProposalStrategy
+from app.domains.analysis.schemas.result import (
+    DocumentAnalysisResult,
+    LegalRiskFinding,
+    ProposalStrategy,
+)
 
 
 class AnalysisFailureResult(CamelCaseModel):
@@ -61,6 +65,7 @@ class ProposalResultRequest(CamelCaseModel):
     run_id: int = Field(gt=0)
     job_id: UUID
     results: list[ProposalUpdateResult]
+    partial: bool = False
 
 
 class ProposalResultData(CamelCaseModel):

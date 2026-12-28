@@ -108,3 +108,49 @@ def test_error_list_is_retried_instead_of_reporting_empty_success():
     assert result.succeeded
     assert len(result.documents) == 1
     assert counts == {"list": 2, "detail": 1}
+
+
+def test_molit_poster_only_notice_keeps_image_but_rejects_empty_or_decorative_pages():
+    async def run():
+        url = "https://www.molit.go.kr/USR/BORD0201/m_69/DTL.jsp?id=N01_B&idx=1"
+        html = """
+        <div class="bd_view"><h4>당첨자 발표</h4><div class="bd_view_cont">
+          <img src="/poster.jpg" alt="당첨자 발표"><img src="/poster.jpg">
+          <img src="/icon.png"><img src="/broken.jpg"><img hidden src="/hidden.jpg">
+          <img src="https://other.example/outside.png">
+          <img src="/brand-logo.png"><img alt="기관 로고" src="/brand.png">
+        </div></div>
+        """
+
+        async def respond(route):
+            if route.request.url == url:
+                return await route.fulfill(body=html, content_type="text/html; charset=utf-8")
+            if route.request.url.endswith("broken.jpg"):
+                return await route.fulfill(status=404)
+            size = 16 if route.request.url.endswith("icon.png") else 800
+            await route.fulfill(
+                content_type="image/svg+xml",
+                body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}"/>',
+            )
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await page.route("**/*", respond)
+                collector = PlaywrightCollector()
+                doc = await collector._collect_document(page, url)
+                assert doc.content_text is None
+                assert doc.attachments[0].is_body_image
+                assert [file.download_url for file in doc.attachments] == [
+                    "https://www.molit.go.kr/poster.jpg"
+                ]
+                await page.locator("img[src='/poster.jpg']").evaluate_all(
+                    "images => images.forEach(img => img.remove())"
+                )
+                with pytest.raises(ValueError, match="본문과 첨부파일"):
+                    await collector._extract_document(page, url)
+            finally:
+                await browser.close()
+
+    asyncio.run(run())

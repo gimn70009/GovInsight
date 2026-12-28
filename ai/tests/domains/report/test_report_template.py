@@ -1,5 +1,13 @@
+import re
+
 from app.domains.report.schemas.request import ReportDocumentRequest, ReportJobRequest
-from app.domains.report.template import TemplateReportGenerator, display_units
+from app.domains.report.template import TemplateReportGenerator, _utf16_units
+
+_LINK = re.compile(r"\[([^\[\]\r\n]+)\]\((https?://[^\s()<>\"]+)\)")
+
+
+def display_units(value: str) -> int:
+    return _utf16_units(_LINK.sub(lambda match: match[1], value))
 
 
 def report_request() -> ReportJobRequest:
@@ -266,7 +274,7 @@ def test_many_documents_report_omissions_without_broken_links():
     assert "그 외" in body
     assert "원문: [게시글 보기](https://example.go.kr/2)" in body
     assert body.count("](https://") == len(
-        __import__("re").findall(r"\]\(https://[^\s()]+\)", body)
+        re.findall(r"\]\(https://[^\s()]+\)", body)
     )
 
 

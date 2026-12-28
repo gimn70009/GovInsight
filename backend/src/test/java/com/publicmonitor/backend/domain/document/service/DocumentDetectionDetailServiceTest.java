@@ -137,6 +137,10 @@ class DocumentDetectionDetailServiceTest {
         assertThat(response.analysis().opportunity().totalScore()).isEqualTo(75);
         assertThat(response.analysis().opportunity().priority().name()).isEqualTo("HIGH");
         assertThat(response.analysis().opportunity().dimensions()).hasSize(4);
+        var dimensions = response.analysis().opportunity().dimensions();
+        assertThat(dimensions.getFirst().breakdown().getFirst().quote()).isEqualTo("지원 분야는 반도체입니다.");
+        assertThat(dimensions.getFirst().breakdown().getFirst().score()).isEqualTo(40);
+        assertThat(dimensions.getLast().breakdown()).isEmpty();
         assertThat(response.analysis().proposal().sections())
                 .singleElement()
                 .satisfies(section -> {
@@ -146,6 +150,17 @@ class DocumentDetectionDetailServiceTest {
         assertThat(response.attachments()).singleElement().satisfies(item ->
                 assertThat(item.parseStatus()).isEqualTo(AttachmentParseStatus.COMPLETED)
         );
+
+        String original = opportunityJson().replace("\"score\":90", "\"score\":10")
+                .replace("신청 기한이 임박했습니다.", "신청 마감일을 명확히 확인하지 못해 기한 미확인 상태입니다.");
+        ReflectionTestUtils.setField(analysis, "opportunityAssessment", original);
+        analysis.updateComparisonSummary("""
+                {"applicationDeadline":"국내기관은 2027년 1월 25일까지 K-PASS에 수요조사서를 제출합니다."}
+                """);
+        var urgency = service().findById(4L).analysis().opportunity().dimensions().getLast();
+        assertThat(urgency.score()).isEqualTo(10);
+        assertThat(urgency.reason()).contains("2027년 1월 25일", "기존 긴급도 점수").doesNotContain("기한 미확인");
+        assertThat(analysis.getOpportunityAssessment()).isEqualTo(original);
 
         given(analysisRepository.findByDocumentVersionId(3L)).willReturn(Optional.empty());
         var withoutAnalysis = service().findById(4L);
@@ -354,7 +369,9 @@ class DocumentDetectionDetailServiceTest {
     private String opportunityJson() {
         return """
                 {"dimensions":[
-                  {"type":"COMPANY_FIT","score":80,"reason":"회사 기술과 관련성이 높습니다."},
+                  {"type":"COMPANY_FIT","score":80,"reason":"회사 기술과 관련성이 높습니다.",
+                   "breakdown":[{"label":"관심 산업","score":40,"maximum":40,
+                     "description":"반도체가 지원 대상입니다.","quote":"지원 분야는 반도체입니다."}]},
                   {"type":"BUSINESS_VALUE","score":70,"reason":"사업 실적 확보에 도움이 됩니다."},
                   {"type":"FEASIBILITY","score":60,"reason":"지원 자격 확인이 필요합니다."},
                   {"type":"URGENCY","score":90,"reason":"신청 기한이 임박했습니다."},

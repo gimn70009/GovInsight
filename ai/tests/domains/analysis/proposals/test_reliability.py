@@ -92,7 +92,7 @@ def test_reproduced_aggregate_and_document_title_selections_keep_valid_fields(ca
         "Business Area",
         "Desired Field of Cooperation",
     ]
-    assert "4개보다 적어" in result.message
+    assert "4개보다 적어" not in result.message
     assert outline.ainvoke.await_count == writer.ainvoke.await_count == 1
     assert all(section.source_quote in TEMPLATE for section in result.sections)
     assert ENGLISH_BODY not in caplog.text

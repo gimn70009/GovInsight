@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.*;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.entity.*;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryRow;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import com.publicmonitor.backend.domain.document.repository.*;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionException;
 import com.publicmonitor.backend.domain.user.entity.User;
@@ -12,7 +13,6 @@ import com.publicmonitor.backend.domain.user.repository.UserRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.Test;
 
@@ -44,10 +44,12 @@ class DocumentBookmarkServiceTest {
         var to = from.plusDays(1);
         var page = PageRequest.of(2, 1);
         var item = new DocumentDetectionSummaryRow(3L, 15L, 8L, 10L, "기관", "게시판",
-                "50%_AI!", DocumentChangeType.NEW_DOCUMENT, 0, null, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null);
+                "50%_AI!", DocumentChangeType.NEW_DOCUMENT, 0, null, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null, null, 3L);
         when(detections.findFilteredBookmarkedSummaries(7L, null, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, page))
-                .thenReturn(new PageImpl<>(List.of(item), page, 8));
+                .thenReturn(List.of(item));
+        when(detections.countBookmarkedPriorities(7L, null, from, to, "%50!%!_ai!!%"))
+                .thenReturn(new DocumentPriorityCounts(12, 8, 2, 2));
 
         var response = service.findAll(7L, 2, 1, from, to, DocumentDetectionSort.OPPORTUNITY_SCORE,
                 " 50%_AI! ", OpportunityPriority.HIGH);
@@ -61,6 +63,7 @@ class DocumentBookmarkServiceTest {
         });
         verify(detections).findFilteredBookmarkedSummaries(7L, null, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, page);
+        verify(detections).countBookmarkedPriorities(7L, null, from, to, "%50!%!_ai!!%");
         verifyNoMoreInteractions(detections);
     }
 }

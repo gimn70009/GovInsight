@@ -27,10 +27,13 @@ import tools.jackson.databind.ObjectMapper;
     "spring.jpa.show-sql=false", "app.local-admin.enabled=false", "app.monitoring.schedule.enabled=false"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaAuditingConfig.class, EvaluationSettingsService.class, EvaluationSettingsIntegrationTest.MapperConfig.class})
+@Import({JpaAuditingConfig.class, EvaluationSettingsService.class, AnalysisSettingsService.class,
+        EvaluationSettingsIntegrationTest.MapperConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class EvaluationSettingsIntegrationTest {
     @Autowired EvaluationSettingsService service;
+    @Autowired AnalysisSettingsService analysis;
+    @Autowired AnalysisSettingsRepository analysisSettings;
     @Autowired EvaluationSettingsRepository settings;
     @Autowired EvaluationSettingsRevisionRepository revisions;
 
@@ -39,7 +42,22 @@ class EvaluationSettingsIntegrationTest {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
     }
 
-    @BeforeEach void clear() { revisions.deleteAll(); settings.deleteAll(); }
+    @BeforeEach void clear() { revisions.deleteAll(); settings.deleteAll(); analysisSettings.deleteAll(); }
+
+    @Test void toggleIsIndependentOfCompanyRevisionAndRejectsStaleChanges() {
+        assertThat(analysis.find()).isEqualTo(new AnalysisSettingsResponse(0, false));
+        assertThat(analysisSettings.count()).isZero();
+        assertThat(analysis.update(new UpdateAnalysisSettingsRequest(0L, true)))
+                .isEqualTo(new AnalysisSettingsResponse(1, true));
+        assertThat(analysis.find().reanalysisEnabled()).isTrue();
+        assertThatThrownBy(() -> analysis.update(new UpdateAnalysisSettingsRequest(0L, false)))
+                .isInstanceOf(EvaluationSettingsException.class);
+        assertThat(analysis.update(new UpdateAnalysisSettingsRequest(1L, true)).revision()).isEqualTo(1);
+        assertThat(analysis.update(new UpdateAnalysisSettingsRequest(1L, false)))
+                .isEqualTo(new AnalysisSettingsResponse(2, false));
+        assertThat(service.currentSnapshot().revision()).isZero();
+        assertThat(revisions.count()).isZero();
+    }
 
     @Test void defaultsApplyBeforeFirstSaveWithoutCreatingSettingsRecords() {
         assertThat(service.find().revision()).isZero();
@@ -66,6 +84,20 @@ class EvaluationSettingsIntegrationTest {
         assertThat(service.revision(0)).isEqualTo(initial);
         assertThat(revisions.count()).isEqualTo(2);
         assertThat(service.find().data().company().name()).isEqualTo("새 회사");
+    }
+
+    @Test void expandedRolesAreOptInAndAllNineSurviveASnapshot() {
+        var initial = service.find().data();
+        var c = initial.criteria();
+        var roles = service.find().catalog().get("roles").stream()
+                .flatMap(group -> group.options().stream()).toList();
+        assertThat(roles).hasSize(9).contains("지원사업 수혜기업", "사업화 추진기업", "기술 수요조사 제안기업");
+        assertThat(c.roles()).doesNotContain("지원사업 수혜기업", "사업화 추진기업", "기술 수요조사 제안기업");
+        var custom = new EvaluationSettingsData(initial.company(), new Criteria(c.industries(), c.tasks(),
+                roles, c.businessTypes(), c.goals(), c.preparationDays(), c.participationMode(), c.urgencyDays(), c.preset()));
+        service.update(new UpdateEvaluationSettingsRequest(0L, custom));
+        assertThat(service.currentSnapshot().data().criteria().roles()).isEqualTo(roles);
+        assertThat(service.revision(0)).isEqualTo(initial);
     }
 
     @Test void customPreparationDaysSurviveSaveReloadAndSnapshot() {

@@ -3,6 +3,10 @@ import type { ProposalSource, ProposalTemplateInspection } from '../api/types'
 export const proposalSourceKey = (source: { attachmentId: number; partIndex: number }) =>
   `${source.attachmentId}:${source.partIndex}`
 
+// Normalize Hancom outline markers for display only. Requests keep the original heading.
+export const displayTemplateText = (text: string) =>
+  text.replace(/(^|\n)([ \t]*)[\u{F02B1}-\u{F02B3}](?=\s|$)/gu, '$1$2□')
+
 // A failed or unfinished check never turns into a negative classification.
 export function inspectedSource(source: ProposalSource, result?: ProposalTemplateInspection, hasSavedDraft = false): ProposalSource {
   return {
@@ -27,7 +31,10 @@ export async function inspectSources(
       let result: ProposalTemplateInspection
       try {
         result = await inspect(source, signal)
-        if (result.status === 'WRITABLE' && !result.sectionTitles?.length) {
+        if (!['WRITABLE', 'NOT_WRITABLE', 'UNAVAILABLE'].includes(result.status) ||
+            (result.status === 'WRITABLE' && (!Array.isArray(result.sectionTitles) ||
+            !result.sectionTitles.length || result.sectionTitles.some(title => !title.trim()) ||
+            new Set(result.sectionTitles).size !== result.sectionTitles.length))) {
           throw new Error('Missing verified headings')
         }
       } catch {

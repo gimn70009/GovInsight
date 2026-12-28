@@ -1,10 +1,12 @@
 import { SectionStatus } from './SectionStatus'
 import { useId, useState } from 'react'
-import { BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ClipboardCheck, ExternalLink, Factory, FileText, Landmark, TriangleAlert, TrendingUp } from 'lucide-react'
+import { Award, BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Factory, FileText, Info, Landmark, Layers, TriangleAlert, TrendingUp, UsersRound } from 'lucide-react'
 import type { DocumentDetail, ParticipationRule, ParticipationCriterionEntry } from '../api/types'
-import { evidenceAttachment } from '../utils/businessSummary'
+import { EvidenceFile, EmptyDocumentIcon } from './EvidenceFile'
+import { preferredEvidenceSource, submissionPosition } from '../utils/businessSummary'
 import { companyParticipationRows, companyParticipationGuidance, companyParticipationExclusions, companyConditionSourceKey, companyConditionPresentation, companyConditionScope, companyConditionAppliesTo, activeCompanyConditionProgram } from '../utils/companyParticipation'
 import { conditionDetailLines } from '../utils/conditionDetailLines'
+import { submissionNoteParts } from '../utils/submissionNotes'
 import './ParticipationConditions.css'
 
 type RuleSource = ParticipationRule['sources'][number]
@@ -15,53 +17,37 @@ function sourceName(source: RuleSource) {
   return source.origin === 'NOTICE_BODY' ? '공고 본문' : source.attachmentName || '첨부 문서'
 }
 
-function sourceSection(source: RuleSource) {
-  return source.sectionTitle?.replace('[자격 확인서] ', '')
-    .replace('[확인서 적용 예외] ', '공고 적용 예외 · ')
-}
-
 function RuleEvidence({ item, detail }: { item: Pick<ParticipationRule, 'sources'>; detail: DocumentDetail }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const id = useId()
-  // Keep distinct originals, including conflicting text; only remove exact duplicate citations.
+  // If the matching PDF is already a separate citation, keep both formats selectable.
   const sources = [...new Map(item.sources.filter(source => source.excerpt?.trim())
     .map(source => [sourceKey(source), source])).values()]
-  const selectedIndex = Math.max(0, sources.findIndex(source => sourceKey(source) === selectedKey))
-  const source = sources[selectedIndex]
+  let defaultIndex = 0
+  const options = sources.map((source, index) => {
+    const preferred = preferredEvidenceSource(source, detail.attachments)
+    if (preferred === source) return source
+    const pdfIndex = sources.findIndex(other => other.attachmentName === preferred.attachmentName
+      && other.origin === 'ATTACHMENT' && (!other.attachmentUrl || other.attachmentUrl === preferred.attachmentUrl))
+    if (pdfIndex < 0) return preferred
+    if (index === 0) defaultIndex = pdfIndex
+    return { ...source, preferredPdf: null }
+  })
+  const selected = options.findIndex(source => sourceKey(source) === selectedKey)
+  const selectedIndex = selected < 0 ? defaultIndex : selected
+  const source = options[selectedIndex]
   if (!source) return null
-  const file = evidenceAttachment({ source }, detail.attachments)
-  return <div className="business-summary__document-source participation-guide__source">
-    {sources.length > 1 ? <div className="participation-guide__source-selector">
+  return <EvidenceFile detail={detail} source={source}>
+    {options.length > 1 && <div className="participation-guide__source-selector">
       <label htmlFor={id}>원문 선택</label>
       <select id={id} value={selectedIndex} title={sourceName(source)}
-        onChange={event => setSelectedKey(sourceKey(sources[Number(event.target.value)]))}>
-        {sources.map((value, index) => <option key={sourceKey(value)} value={index}>
-          {index + 1}. {[sourceName(value), sourceSection(value), value.location].filter(Boolean).join(' · ')}
+        onChange={event => setSelectedKey(sourceKey(options[Number(event.target.value)]))}>
+        {options.map((value, index) => <option key={sourceKey(value)} value={index}>
+          {index + 1}. {[sourceName(value), submissionPosition(value).page].filter(Boolean).join(' · ')}
         </option>)}
       </select>
-    </div> : <span>{sourceName(source)}</span>}
-    <small>{[sourceSection(source), source.location].filter(Boolean).join(' · ')}</small>
-    <blockquote key={sourceKey(source)} tabIndex={0} aria-label="선택한 원문 근거">{source.excerpt}</blockquote>
-    {file && <a href={file.downloadUrl} target="_blank" rel="noreferrer">근거 문서 열기<ExternalLink size={12} aria-hidden="true" /></a>}
-  </div>
-}
-
-function EvidencePanel({ item, detail, defaultOpen }: {
-  item: ParticipationRule; detail: DocumentDetail; defaultOpen: boolean
-}) {
-  const [open, setOpen] = useState(defaultOpen)
-  const id = useId()
-  return <div className="participation-guide__evidence-panel">
-    <button type="button" className="participation-guide__source-toggle"
-      aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      <FileText size={16} aria-hidden="true" />
-      <span>원문 근거</span>
-      <span className="participation-guide__source-action">{open ? '접기' : '펼치기'}<ChevronDown size={15} aria-hidden="true" /></span>
-    </button>
-    <div id={id} hidden={!open} className="participation-guide__evidence-content">
-      {open && <RuleEvidence item={item} detail={detail} />}
-    </div>
-  </div>
+    </div>}
+  </EvidenceFile>
 }
 
 type ConditionPresentation = ReturnType<typeof companyConditionPresentation>
@@ -74,6 +60,32 @@ const criterionIcons = {
   SECTOR: Factory,
   EXPERIENCE: BriefcaseBusiness,
   CREDIT: Landmark,
+}
+
+const shortcutIcons = {
+  ...criterionIcons,
+  BUSINESS_FORM: UsersRound,
+  REVENUE: ChartNoAxesCombined,
+  SECTOR: Layers,
+  EXPERIENCE: Award,
+}
+
+function PartialEligibilityNotice() {
+  return <div className="participation-guide__notice" role="note">
+    <Info size={18} fill="#df8b11" color="#fff" aria-hidden="true" />
+    <p>일부 신청 조건이 빠졌을 수 있으니 <strong>공고 원문도 확인해 주세요.</strong></p>
+    <svg className="participation-guide__notice-art" width="79" height="46" viewBox="0 0 84 48" aria-hidden="true"
+      fill="none" stroke="#eab25e" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 32c9 4 14-4 17-9" strokeDasharray="2 4" />
+      <g transform="rotate(11 43 23)">
+        <path d="M31 6h17l8 8v24H31a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3Z" fill="#fff" />
+        <path d="M48 6v8h8M34 17h9m-9 5h12m-12 5h7" />
+      </g>
+      <circle cx="53" cy="29" r="8.3" fill="#fff8ec" strokeWidth="2" />
+      <path d="m59 35 6 6" strokeWidth="3" />
+      <path d="M49 28q.6-2.6 3.4-3.1M67 10v6m-3-3h6M18 10v4m-2-2h4" />
+    </svg>
+  </div>
 }
 
 function ConditionContext({ condition }: { condition: ConditionPresentation }) {
@@ -91,7 +103,7 @@ function ConditionContext({ condition }: { condition: ConditionPresentation }) {
 
 function Rule({ entry, detail, label, condition, number, kind }: {
   entry: ParticipationCriterionEntry; detail: DocumentDetail; label: string; condition: ConditionPresentation
-  number?: number; kind: 'mandatory' | 'preference' | 'exclusion' | 'guidance'
+  number: number; kind: 'mandatory' | 'preference' | 'exclusion' | 'guidance'
 }) {
   const item = entry.rule
   const [open, setOpen] = useState(false)
@@ -101,7 +113,7 @@ function Rule({ entry, detail, label, condition, number, kind }: {
   const expandable = hasNotes || hasEvidence
   const kindLabel = kind === 'guidance' ? '접수 준비' : kind === 'exclusion' ? '지원 제외' : kind === 'preference' ? '우대' : '신청 요건'
   const content = <>
-    {number != null && <span className="participation-guide__number" aria-hidden="true">{number}</span>}
+    <span className="participation-guide__number" aria-hidden="true">{String(number).padStart(2, '0')}</span>
     <span className="participation-guide__copy">
       <span className="participation-guide__meta">
         <span className={`participation-guide__kind-badge participation-guide__kind-badge--${kind}`}>{kindLabel}</span>
@@ -114,25 +126,28 @@ function Rule({ entry, detail, label, condition, number, kind }: {
       <span className="participation-guide__main">{condition.sentence}</span>
     </span>
     {expandable && <span className="participation-guide__reveal" aria-hidden="true">
-      <span>{open ? '접기' : hasNotes ? '상세' : '원문'}</span><ChevronDown size={16} />
+      <span>{open ? '접기' : '펼치기'}</span><ChevronDown size={16} />
     </span>}
   </>
-  const className = `participation-guide__condition${number == null ? ' participation-guide__condition--single' : ''}`
   return <div className="participation-guide__rule" data-condition-kind={kind}>
-    {expandable ? <button type="button" className={`${className} participation-guide__condition-toggle`}
+    {expandable ? <button type="button" className="participation-guide__condition participation-guide__condition-toggle"
       aria-label={`${label}: ${condition.sentence} 상세 ${open ? '접기' : '보기'}${hasNotes ? `, 세부 설명 ${condition.notes.length}개` : ''}`}
       aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
       {content}
-    </button> : <div className={className}>{content}</div>}
-    {expandable && <div id={id} hidden={!open} className={`participation-guide__details${number != null ? " participation-guide__details--numbered" : ""}`}>
-      {hasNotes && <div className="participation-guide__notes">
+    </button> : <div className="participation-guide__condition">{content}</div>}
+    {expandable && <div id={id} hidden={!open} className="business-summary__evidence participation-guide__details">
+      <div className="business-summary__document-conditions participation-guide__notes">
         <strong className="participation-guide__notes-heading">세부 설명</strong>
-        <ul>{condition.notes.map((note, index) => <li key={index}>
+        {hasNotes ? <ol>{condition.notes.map((note, index) => <li key={index}>
           <span className="participation-guide__note-copy">{conditionDetailLines(note).map((line, lineIndex) =>
-            <span className="participation-guide__note-line" key={lineIndex}>{line}</span>)}</span>
-        </li>)}</ul>
-      </div>}
-      {open && hasEvidence && <EvidencePanel item={item} detail={detail} defaultOpen={!hasNotes} />}
+            <span className="participation-guide__note-line" key={lineIndex}>
+              {submissionNoteParts(line).map((part, i) => i % 2 ? <b key={i}>{part}</b> : part)}
+            </span>)}</span>
+        </li>)}</ol> : <p className="business-summary__conditions-empty">
+          <EmptyDocumentIcon />별도로 표시할 세부 설명이 없어요.
+        </p>}
+      </div>
+      {open && hasEvidence && <RuleEvidence item={item} detail={detail} />}
     </div>}
   </div>
 }
@@ -170,9 +185,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
     <div className="business-summary__section-body">
       {pending && <SectionStatus state="loading" compact={visibleCount > 0}
         title="신청 자격을 확인하고 있습니다" description="확인이 끝나면 자동으로 반영됩니다." />}
-      {status === 'PARTIAL' && <SectionStatus state="unavailable" compact
-        title="일부 신청 조건은 확인을 완료하지 못했습니다"
-        description="아래 조건 외에 누락된 요건이 있을 수 있으니 공고 원문을 함께 확인해 주세요." />}
+      {status === 'PARTIAL' && visibleCount > 0 && <PartialEligibilityNotice />}
       {visibleCount > 0 ? <>
         {canFilter && <div className="participation-guide__filter">
           <label htmlFor={filterId}>해당 사업</label>
@@ -182,13 +195,19 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
           </select>
         </div>}
         {visibleRows.length >= 4 && <nav className="participation-guide__index" aria-label="신청 자격 항목 바로가기">
-          <span className="participation-guide__index-label" aria-hidden="true">자격 항목 바로가기</span>
-          <div className="participation-guide__index-links">{visibleRows.map(row => <a key={row.code} href={`#${headingId}-${row.code}`} onClick={event => {
-            event.preventDefault()
-            const target = document.getElementById(`${headingId}-${row.code}`)
-            target?.scrollIntoView({ block: 'start' })
-            target?.focus({ preventScroll: true })
-          }}>{row.label}</a>)}</div>
+          {visibleRows.map(row => {
+            const Icon = shortcutIcons[row.code]
+            const targetId = `${headingId}-${row.code}`
+            return <a key={row.code} href={`#${targetId}`} onClick={event => {
+              event.preventDefault()
+              const target = document.getElementById(targetId)
+              target?.scrollIntoView({ block: 'start' })
+              target?.focus({ preventScroll: true })
+            }}>
+              <span className="participation-guide__index-icon" data-icon={row.code} aria-hidden="true"><Icon size={18} /></span>
+              {row.label}
+            </a>
+          })}
         </nav>}
         <div className="participation-guide__groups">
           {visibleRows.map(row => {
@@ -208,7 +227,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
                   const kind = entry.rule.section === 'PREFERENCE' ? 'preference' : 'mandatory'
                   return <li key={JSON.stringify([detail.detectionId, entry.rule.scope, entry.rule.audience, entry.rule.text, index])}>
                     <Rule entry={entry} detail={detail} condition={condition} kind={kind}
-                      number={conditions.length > 1 ? index + 1 : undefined} label={`${row.label} ${index + 1}번 조건`} />
+                      number={index + 1} label={`${row.label} ${index + 1}번 조건`} />
                   </li>
                 })}
               </ol>
@@ -224,7 +243,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
             <ol className="participation-guide__conditions">
               {visibleExclusions.map((entry, index) => <li key={JSON.stringify([detail.detectionId, entry.rule.scope, entry.rule.text, index])}>
                 <Rule entry={entry} detail={detail} condition={companyConditionPresentation(entry)}
-                  kind="exclusion" number={visibleExclusions.length > 1 ? index + 1 : undefined}
+                  kind="exclusion" number={index + 1}
                   label={`지원 제외 ${index + 1}번 조건`} />
               </li>)}
             </ol>
@@ -241,7 +260,7 @@ export function ParticipationConditions({ detail }: { detail: DocumentDetail }) 
         <ul className="participation-guide__conditions">
           {guidance.map((entry, index) => <li key={index}>
             <Rule entry={entry} detail={detail} condition={companyConditionPresentation(entry)}
-              kind="guidance" label={`접수 준비 ${index + 1}번 안내`} />
+              kind="guidance" number={index + 1} label={`접수 준비 ${index + 1}번 안내`} />
           </li>)}
         </ul>
       </section>}

@@ -66,8 +66,10 @@ async def table_and_tabs(browser):
         await expect(documents).not_to_contain_text('참고자료.pdf')
         await documents.get_by_role('button', name=re.compile('^사업계획서 원문 근거 (?:확인|접기)$')).click()
         await expect(documents.get_by_role('button', name='사업계획서 원문 근거 접기', exact=True)).to_have_attribute('aria-expanded', 'true')
-        await expect(documents.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
-        await expect(documents.locator('blockquote').first).to_contain_text('모든 신청기업은')
+        await expect(documents.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/notice.pdf')
+        await expect(documents.locator('.business-summary__evidence-location strong')).to_have_text('5쪽')
+        await expect(documents.locator('.business-summary__evidence-info b')).to_have_text('사업 공고문')
+        await expect(documents.locator('blockquote')).to_have_count(0)
         await documents.get_by_role('button', name=re.compile('^사업계획서 원문 근거 (?:확인|접기)$')).click()
         OUT.mkdir(parents=True, exist_ok=True)
         for width in (1440, 768, 390, 320):
@@ -173,12 +175,15 @@ async def submission_guide_without_analysis(browser):
         await expect(table.locator('tbody tr')).to_have_count(2)
         await expect(table).to_contain_text('해당 시 제출')
         await expect(table.get_by_text('유형2: 제출 대상 아님', exact=True)).to_be_hidden()
-        await table.get_by_role('button', name=re.compile('최근 3년간.*해당 시 제출 조건 (?:보기|접기)$')).click()
+        recent = table.get_by_role('button', name=re.compile('최근 3년간.*원문 근거 (?:확인|접기)$'))
+        await recent.click()
         await expect(table.get_by_text('유형2: 제출 대상 아님', exact=True)).to_be_visible()
+        await recent.click()
         notes = h.page.get_by_role('complementary', name='제출 유의사항')
         await expect(notes).to_contain_text('1개월 이내')
-        await notes.get_by_role('button', name=re.compile(' 원문 근거 확인$')).click()
-        await expect(notes.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
+        await expect(notes.locator('a, details, blockquote')).to_have_count(0)
+        await table.get_by_role('button', name=re.compile('^EU 수출실적.*원문 근거 확인$')).click()
+        await expect(table.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/notice.pdf')
         for width in (1440, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
             assert await table.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
@@ -213,8 +218,8 @@ async def official_submission_fixtures(browser):
         await h.open(analysis_tab=False)
         table = h.page.get_by_role('table', name='제출서류 안내')
         await expect(table.locator('tbody tr')).to_have_count(11)
-        await table.get_by_role('button', name=re.compile('최근 3년간.*해당 시 제출 조건 (?:보기|접기)$')).click()
-        await expect(table.get_by_role('row', name='최근 3년간')).to_contain_text('유형2: 제출 대상 아님')
+        await table.get_by_role('button', name=re.compile('최근 3년간.*원문 근거 확인$')).click()
+        await expect(table.get_by_role('region', name=re.compile('최근 3년간.*제출 조건$'))).to_contain_text('유형2: 제출 대상 아님')
         await expect(h.page.get_by_role('complementary', name='제출 유의사항')).to_contain_text('1개월 이내')
         OUT.mkdir(parents=True, exist_ok=True)
         for width in (1440, 390, 320):
@@ -338,58 +343,44 @@ async def readable_submission_notes(browser):
                       excerpt='□ 중소기업(소상공인) 확인서\n* 신청일 기준 기간유효 必, 소상공인 명시 必')
         local = dict(text='신청일 기준으로 유효한 서류여야 합니다. ‘소상공인’임이 명시되어 있어야 합니다.', appliesTo='중소기업(소상공인) 확인서', source=source)
         common = dict(text='모든 서류는 PDF로 제출합니다.', source=dict(source, excerpt='모든 서류는 PDF로 제출합니다.'))
+        unmatched = dict(text='트랙 1 참가팀은 데이터 목록과 설명자료를 제출해 주세요.', appliesTo='트랙 1 참가팀',
+                         source=dict(origin='NOTICE_BODY', excerpt='트랙 1 참가팀은 데이터 목록 및 설명자료 제출'))
         data['submissionGuide'] = dict(documents=[dict(title='중소기업(소상공인) 확인서', source=source,
             documentNames=['중소기업(소상공인) 확인서'], requirementLevel='CONDITIONAL', conditions=[local['text'], common['text']]),
-            dict(title='사업계획서', source=dict(source, excerpt='사업계획서 제출'))], notes=[local, common])
+            dict(title='사업계획서', source=dict(source, excerpt='사업계획서 제출'))], notes=[local, common, unmatched])
         h.states[1] = data
         h.states[2] = dict(data, detectionId=2)
         await h.open(analysis_tab=False)
-        common_box = h.page.get_by_role('complementary', name='제출 유의사항', exact=True)
-        await expect(common_box.locator('li')).to_have_count(1)
-        await expect(common_box).to_contain_text(common['text'])
-        await expect(common_box).not_to_contain_text('소상공인')
+        memo = h.page.get_by_role('complementary', name='제출 유의사항', exact=True)
+        await expect(memo.locator('li')).to_have_text([
+            local['appliesTo'] + ' · ' + local['text'], common['text'], unmatched['text']])
+        await expect(memo.locator('li').nth(1).locator('strong')).to_have_text('PDF')
+        await expect(h.page.get_by_text('서류별 추가 안내')).to_have_count(0)
         row = h.page.get_by_role('row', name=re.compile('^중소기업'))
-        await expect(row.locator('.business-summary__document-details')).to_be_hidden()
-        await row.get_by_role('button', name=re.compile('해당 시 제출 조건 보기$')).click()
-        local_box = row.get_by_role('list', name='중소기업(소상공인) 확인서 유의사항')
-        await expect(local_box.locator('.business-summary__note-line > p')).to_have_text(local['text'])
-        await expect(row.get_by_role('button', name=re.compile('조건 (?:보기|접기)'))).to_have_count(1)
+        await expect(row.get_by_role('button', name=re.compile('조건 (?:보기|접기)'))).to_have_count(0)
         await expect(row.locator('.business-summary__requirement')).to_have_text('해당 시 제출')
         await expect(h.page.get_by_role('row', name=re.compile('^사업계획서'))).not_to_contain_text('소상공인')
-        button = local_box.get_by_role('button')
-        evidence = local_box.locator('.business-summary__note-source')
+        await expect(memo.get_by_role('switch')).to_have_count(0)
+        plane = memo.locator('.business-summary__note-plane')
+        await expect(plane).to_have_attribute('aria-hidden', 'true')
+        await expect(memo.locator('details, summary, button, a, blockquote, [aria-expanded]')).to_have_count(0)
         OUT.mkdir(parents=True, exist_ok=True)
         for width in (1440, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
-            await expect(evidence).to_be_hidden()
-            if width >= 768:
-                centered = await common_box.locator('.business-summary__note-line').evaluate("""el => {
-                    const p = el.querySelector('p').getBoundingClientRect();
-                    const b = el.querySelector('button').getBoundingClientRect();
-                    return Math.abs(p.y + p.height / 2 - b.y - b.height / 2) < 2;
-                }""")
-                assert centered, width
-            for box in (common_box, local_box):
-                assert await box.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
-            await common_box.screenshot(path=str(OUT / f'common-notes-{width}.png'))
-            await row.screenshot(path=str(OUT / f'document-notes-{width}.png'))
-            await button.focus()
-            await h.page.keyboard.press('Enter')
-            await expect(button).to_have_attribute('aria-expanded', 'true')
-            await expect(evidence.locator('blockquote')).to_have_text(source['excerpt'])
-            await expect(evidence.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/notice.pdf')
-            await h.page.keyboard.press('Space')
-            await expect(evidence).to_be_hidden()
-        await button.click()
+            await memo.locator('li').first.click()
+            await expect(memo).not_to_contain_text(source['excerpt'])
+            await expect(plane).to_be_visible()
+            assert await plane.evaluate('el => el.getBoundingClientRect().left > el.previousElementSibling.getBoundingClientRect().right'), width
+            assert await memo.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
+            await memo.screenshot(path=str(OUT / f'common-notes-{width}.png'))
         await h.page.locator('.document-row').filter(has_text='상세 갱신 공고 2').evaluate('el => el.click()')
         await h.wait_request(2, 1)
-        await expect(row.locator('.business-summary__document-details')).to_be_hidden()
-        await row.get_by_role('button', name=re.compile('해당 시 제출 조건 보기$')).click()
-        await expect(button).to_have_attribute('aria-expanded', 'false')
-        h.states[2]['submissionGuide']['notes'] = [local]
+        await expect(memo.locator('li')).to_have_count(3)
+        h.states[1]['submissionGuide'] = dict(documents=[], notes=[local])
         await h.page.reload()
         await h.open(analysis_tab=False)
-        await expect(h.page.get_by_role('complementary', name='제출 유의사항', exact=True)).to_have_count(0)
+        await expect(memo.locator('li')).to_have_count(1)
+        await expect(memo).to_contain_text(local['appliesTo'])
     finally:
         await h.close()
 
@@ -417,8 +408,12 @@ async def structured_submission_documents(browser):
         await h.open(analysis_tab=False)
         table = h.page.get_by_role('table', name='제출서류 안내')
         await expect(table.locator('.business-summary__document-row')).to_have_count(len(guide['documents']))
-        conditional = table.get_by_role('button', name=re.compile('^기업신용평가등급 확인서 해당 시 제출 조건 (?:보기|접기)$'))
-        condition = table.get_by_text('제출 대상: 민간기관', exact=True)
+        conditional = table.locator('.business-summary__document-row').filter(has_text='기업신용평가등급 확인서').locator('span.business-summary__requirement')
+        await expect(conditional).to_have_text('해당 시 제출')
+        await expect(conditional.locator('svg')).to_have_count(0)
+        await expect(table.get_by_role('button', name=re.compile('해당 시 제출'))).to_have_count(0)
+        assert await conditional.evaluate('el => el.tabIndex === -1 && !el.hasAttribute("aria-expanded")')
+        condition = table.get_by_text('민간기관이 제출합니다.', exact=True)
         evidence = table.get_by_role('button', name=re.compile('^기업신용평가등급 확인서 원문 근거 (?:확인|접기)$'))
         await expect(condition).to_be_hidden()
         await expect(table.locator('blockquote')).to_have_count(0)
@@ -432,34 +427,34 @@ async def structured_submission_documents(browser):
             await presentation.click()
         for width in (1440, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
-            await expect(conditional).to_have_attribute('aria-expanded', 'false')
+            await expect(conditional).to_be_visible()
             assert await table.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
             assert await table.locator('th, td').evaluate_all('cells => cells.every(el => el.scrollWidth <= el.clientWidth + 1)'), width
             await table.screenshot(path=str(OUT / f'documents-redesign-{width}.png'))
-            await conditional.focus()
-            await h.page.keyboard.press('Enter')
-            await expect(condition).to_be_visible()
+            await conditional.click()
+            await expect(condition).to_be_hidden()
             await expect(evidence).to_have_attribute('aria-expanded', 'false')
             await expect(evidence).to_have_accessible_name('기업신용평가등급 확인서 원문 근거 확인')
             await evidence.focus()
             await h.page.keyboard.press('Enter')
             await expect(evidence).to_have_accessible_name('기업신용평가등급 확인서 원문 근거 접기')
-            await expect(table.locator('blockquote')).to_have_text(guide['documents'][-1]['source']['excerpt'])
-            await expect(table.get_by_role('link', name='근거 문서 열기')).to_have_attribute('href', 'https://example.org/startup.hwpx')
+            await conditional.click()
+            await expect(condition).to_be_visible()
+            await expect(table.locator('.business-summary__evidence .business-summary__document-conditions')).to_be_visible()
+            await expect(table.locator('.business-summary__evidence-icon')).to_have_text('HWPX')
+            await expect(table.locator('.business-summary__evidence-location strong, blockquote')).to_have_count(0)
+            await expect(table.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/startup.hwpx')
             assert await table.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
             await table.screenshot(path=str(OUT / f'documents-redesign-open-{width}.png'))
             await evidence.focus()
             await h.page.keyboard.press('Space')
             await expect(evidence).to_have_attribute('aria-expanded', 'false')
-            await conditional.focus()
-            await h.page.keyboard.press('Space')
             await expect(condition).to_be_hidden()
         await evidence.click()
-        await conditional.click()
         await h.page.set_viewport_size(dict(width=1440, height=1100))
         await h.page.locator('.document-row').filter(has_text='상세 갱신 공고 2').evaluate('el => el.click()')
         await h.wait_request(2, 1)
-        await expect(conditional).to_have_attribute('aria-expanded', 'false')
+        await expect(conditional).to_be_visible()
         await expect(evidence).to_have_attribute('aria-expanded', 'false')
         await expect(table.locator('blockquote')).to_have_count(0)
         await expect(condition).to_be_hidden()
@@ -480,7 +475,7 @@ async def compact_submission_labels(browser):
             dict(title='사업계획서', documentNames=['사업계획서'], source=source,
                  requirementLevel='MANDATORY', stage='APPLICATION', formats=['HWPX', 'PDF'], conditions=[]),
             dict(title='(증빙서류) 개인정보 이용동의서', source=privacy,
-                 requirementLevel=None, stage='EVALUATION', conditions=[]),
+                 requirementLevel=None, stage='EVALUATION', conditions=['전담조직 전원의 동의서를 제출해야 합니다.']),
             dict(title=dirty_name, documentNames=[dirty_name], requirementLevel='CONDITIONAL', stage='EVALUATION',
                  conditions=['제출 대상: 민간기관'], formats=['PDF'], source=dict(source, excerpt=dirty_name + ' | 민간기관')),
             dict(title='4대 사회보험 가입자 명부', requirementLevel='OPTIONAL', stage='APPLICATION',
@@ -497,65 +492,47 @@ async def compact_submission_labels(browser):
         plan, consent, credit, optional, unknown = [rows.nth(i) for i in range(5)]
         await expect(table.locator('.business-summary__document-name')).to_have_text([
             '사업계획서', '개인정보 이용동의서', '기업신용평가등급 확인서', '4대 사회보험 가입자 명부', '사업실적 증명서'])
-        await expect(plan.locator('.business-summary__document-meta')).to_have_text('필수신청 시파일 형식')
+        await expect(plan.locator('.business-summary__document-meta')).to_have_text('필수신청 시')
         await expect(consent.locator('.business-summary__document-meta')).to_have_text('평가 시')
-        await expect(credit.locator('.business-summary__document-meta')).to_have_text('해당 시 제출평가 시파일 형식')
+        await expect(credit.locator('.business-summary__document-meta')).to_have_text('해당 시 제출평가 시')
         await expect(optional.locator('.business-summary__document-meta')).to_have_text('선택신청 시')
         await expect(unknown.locator('.business-summary__document-meta')).to_be_empty()
         await expect(table).not_to_contain_text('제출 여부 확인')
         await expect(table).not_to_contain_text('제출 시기 확인')
-        formats = plan.get_by_role('button', name=re.compile('파일 형식 (?:보기|접기)$'))
+        await expect(table).not_to_contain_text('파일 형식')
         await expect(table.locator('button.business-summary__document-name')).to_have_count(0)
-        condition_toggle = credit.get_by_role('button', name=re.compile('해당 시 제출 조건 (?:보기|접기)$'))
-        condition_panel = credit.locator('[role=region]').filter(has_text='제출 대상: 민간기관')
-        credit_formats = credit.get_by_role('button', name=re.compile('파일 형식 (?:보기|접기)$'))
-        credit_format_panel = credit.locator('[role=region]:has(.business-summary__document-formats)')
-        panel = plan.locator('.business-summary__document-details')
+        condition_toggle = credit.get_by_role('button', name=re.compile('원문 근거 (?:확인|접기)$'))
+        condition_panel = table.get_by_role('region', name='기업신용평가등급 확인서 제출 조건', exact=True)
         output = Path('backend/build/submission-controls-browser')
         output.mkdir(parents=True, exist_ok=True)
         for width in (1440, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1100))
-            await expect(panel).to_be_hidden()
-            await expect(consent.locator('.business-summary__document-details')).to_have_count(0)
+            await expect(table.locator('.business-summary__document-meta button')).to_have_count(0)
             assert 'HWPX' not in await table.inner_text()
             assert '전담조직' not in await table.inner_text()
             await table.screenshot(path=str(output / f'labels-{width}.png'))
-            await formats.focus()
-            await h.page.keyboard.press('Enter')
-            await expect(panel).to_be_visible()
-            await expect(panel.get_by_role('list', name='제출 파일 형식')).to_have_text('HWPXPDF')
-            await expect(panel.locator('.business-summary__document-conditions, .business-summary__document-notes')).to_have_count(0)
-            await expect(condition_panel).to_be_hidden()
-            for box in (table, plan, panel):
+            for box in (table, plan, credit):
                 assert await box.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
-            await table.screenshot(path=str(output / f'formats-open-{width}.png'))
-            await formats.focus()
-            await h.page.keyboard.press('Space')
-            await expect(panel).to_be_hidden()
             await condition_toggle.focus()
             await h.page.keyboard.press('Enter')
             await expect(condition_panel).to_be_visible()
-            await expect(credit_format_panel).to_be_hidden()
-            await credit_formats.click()
-            await expect(credit_format_panel).to_be_visible()
-            await expect(condition_panel).to_be_visible()
-            await credit_formats.click()
-            await expect(condition_panel).to_be_visible()
+            await expect(table).not_to_contain_text('파일 형식')
             await condition_toggle.click()
             await expect(condition_panel).to_be_hidden()
-        # Other verified guidance stays accessible with its source, without another label/title toggle.
+        # Suppressed duplicates point to the shared memo without repeating the note.
         consent_source = consent.get_by_role('button', name=re.compile('원문 근거 (?:확인|접기)$'))
         await consent_source.click()
-        await expect(table.locator('.business-summary__document-source .business-summary__note-line > p')).to_have_text('전담조직 전원의 동의서를 제출해야 합니다.')
+        await expect(table.locator('.business-summary__evidence-file a')).to_have_attribute('href', 'https://example.org/notice.pdf')
+        await expect(table.locator('.business-summary__conditions-empty')).to_have_text('제출 유의사항에서 확인해 주세요.')
+        await expect(table).not_to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
+        await expect(h.page.get_by_role('complementary', name='제출 유의사항')).to_contain_text('전담조직 전원의 동의서를 제출해야 합니다.')
         await consent_source.click()
         await credit.get_by_role('button', name='기업신용평가등급 확인서 원문 근거 확인', exact=True).click()
-        await expect(table.locator('.business-summary__document-source blockquote')).to_contain_text(dirty_name)
-        await formats.click()
+        await expect(table.locator('.business-summary__evidence .business-summary__document-conditions')).to_contain_text('민간기관이 제출합니다.')
         await h.page.locator('.document-row').filter(has_text='상세 갱신 공고 2').evaluate('el => el.click()')
         await h.wait_request(2, 1)
-        await expect(panel).to_be_hidden()
-        await expect(formats).to_have_attribute('aria-expanded', 'false')
-        await expect(table.locator('.business-summary__document-source')).to_have_count(0)
+        await expect(table).not_to_contain_text('파일 형식')
+        await expect(table.locator('.business-summary__evidence')).to_have_count(0)
     finally:
         await h.close()
 
@@ -581,8 +558,8 @@ async def resolved_category_table(browser, guide_path=Path("backend/build/submis
         await expect(table.get_by_text('평가 시', exact=True)).to_have_count(0)
         await expect(table).not_to_contain_text('금융거래')
         await expect(table).not_to_contain_text('결격사유')
-        toggle = table.get_by_role('button', name=re.compile('기업신용평가등급 확인서 해당 시 제출 조건 (?:보기|접기)$'))
-        condition = table.get_by_text('제출 대상: 민간기관', exact=True)
+        toggle = table.get_by_role('button', name=re.compile('기업신용평가등급 확인서 원문 근거 (?:확인|접기)$'))
+        condition = table.get_by_text('민간기관이 제출합니다.', exact=True)
         output = Path('backend/build/submission-actual/browser') / guide_path.stem
         output.mkdir(parents=True, exist_ok=True)
         for width in (1440, 768, 390, 320):
@@ -630,11 +607,155 @@ async def grouped_document_names(browser):
                     'el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1')
             await toggle.focus()
             await h.page.keyboard.press('Enter')
-            await expect(table.locator('blockquote')).to_have_text(quote)
-            await expect(table.locator('.business-summary__document-source > strong')).to_have_text(label + ' · 원문 근거')
+            await expect(table.locator('blockquote')).to_have_count(0)
+            await expect(table.locator('.business-summary__evidence-file')).not_to_contain_text(quote)
+            await expect(table.locator('.business-summary__evidence-file b')).to_have_text('공고 본문')
+            await expect(table.locator('.business-summary__evidence-file > strong')).to_have_text('원문 근거')
+            await expect(table.locator('.business-summary__evidence-file a')).to_have_count(0)
             await table.screenshot(path=str(OUT / f'grouped-documents-{width}.png'))
             await h.page.keyboard.press('Space')
             await expect(table.locator('blockquote')).to_have_count(0)
+    finally:
+        await h.close()
+
+
+async def submission_source_card(browser):
+    h = await refresh.Harness(browser).start()
+    try:
+        data = ready()
+        name = '중기부_공고_제2026_677호_2027년_제조기반기업_공정자동화_구축_지원사업_수정_공고.hwpx'
+        data['attachments'] = [dict(fileName=name, fileExtension='hwpx', fileSize=1024,
+                                    parseStatus='COMPLETED', downloadUrl='https://example.org/notice.hwpx')]
+        source = dict(origin='ATTACHMENT', attachmentName=name, sectionTitle='제출서류 표',
+                      location='변환본 5쪽 · 표의 2행', excerpt='사업계획서 1부 (지정양식)')
+        data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[dict(
+            title=source['excerpt'], documentNames=[source['excerpt']], requirementLevel='MANDATORY', stage='APPLICATION',
+            conditions=['제출 대상: 도입·공급기업', '- 과제유형(신규 설비 구축, 기존 설비 고도화)을 확인 후 양식 작성.',
+                        '- 견적서 1부 / 비교견적서 1부 이상.', '- 공정자동화 시스템 상세 사양서(자유양식).'], source=source),
+            dict(title='글로벌 강소기업 지정서', requirementLevel='MANDATORY', conditions=[],
+                 source=dict(source, excerpt='글로벌 강소기업 지정서', location='표의 3행'))])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        table = h.page.get_by_role('table', name='제출서류 안내')
+        await table.get_by_role('button', name=re.compile('^사업계획서.*원문 근거 확인$')).click()
+        await table.get_by_role('button', name='글로벌 강소기업 지정서 원문 근거 확인').click()
+        panel = table.get_by_role('region', name=source['excerpt'] + ' 원문 근거', exact=True)
+        empty = table.get_by_role('region', name='글로벌 강소기업 지정서 제출 조건', exact=True)
+        await expect(empty).to_contain_text('별도로 표시할 제출 조건이 없어요.')
+        await expect(empty.locator('svg[aria-hidden=true]')).to_be_visible()
+        await expect(empty.locator('ol')).to_have_count(0)
+        await expect(panel.locator('.business-summary__conditions-empty')).to_have_count(0)
+        empty_panel = table.get_by_role('region', name='글로벌 강소기업 지정서 원문 근거', exact=True)
+        await expect(empty_panel.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/notice.hwpx')
+        await expect(panel.locator('li')).to_have_text([
+            '도입·공급기업이 제출합니다.',
+            '과제 유형(신규 설비 구축, 기존 설비 고도화)을 확인한 후 양식을 작성해 주세요.',
+            '견적서 1부와 비교견적서 1부 이상을 준비해 주세요.',
+            '공정자동화 시스템 상세 사양서는 자유양식으로 작성해 주세요.',
+        ])
+        assert await panel.locator('li').first.evaluate("el => getComputedStyle(el).counterIncrement === 'condition 1'")
+        await expect(panel).not_to_contain_text('중기부 공고 제2026-677호')
+        await expect(empty_panel.locator('.business-summary__evidence-location')).to_have_text('쪽수를 찾지 못했어요')
+        await expect(empty_panel.locator('.business-summary__evidence-location svg')).to_have_count(1)
+        await expect(panel.locator('.business-summary__evidence-location svg')).to_have_count(0)
+        await expect(panel.locator('.business-summary__evidence-info b')).to_have_text('2027년 제조기반기업 공정자동화 구축 지원사업 수정 공고')
+        await expect(panel.locator('.business-summary__evidence-location strong')).to_have_text('5쪽')
+        await expect(panel.locator('.business-summary__evidence-location + b')).to_have_count(1)
+        await expect(panel).not_to_contain_text('표 2행')
+        await expect(panel.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/notice.hwpx')
+        OUT.mkdir(parents=True, exist_ok=True)
+        for width in (1440, 1120, 768, 390, 320):
+            await h.page.set_viewport_size(dict(width=width, height=1100))
+            for card in (panel, empty_panel):
+                assert await card.evaluate('el => [...el.querySelectorAll("div, a, li, p")].every(n => n.scrollWidth <= n.clientWidth + 1)'), width
+                left, right = await card.evaluate('el => Array.from(el.children, n => n.getBoundingClientRect())')
+                if width >= 1120:
+                    assert left['right'] <= right['left'] and abs(left['width'] - right['width']) <= 1
+                if width <= 390:
+                    assert left['bottom'] <= right['top']
+            await table.screenshot(path=str(OUT / f'evidence-card-{width}.png'))
+    finally:
+        await h.close()
+
+
+async def submission_pdf(browser, legacy=False):
+    h = await refresh.Harness(browser).start()
+    try:
+        data = ready()
+        data['attachments'] = [dict(fileName='안내.' + ext, fileExtension=ext, fileSize=512,
+                                    parseStatus='COMPLETED', downloadUrl='https://example.org/notice.' + ext)
+                               for ext in ('hwpx', 'pdf')]
+        if legacy:
+            data['attachments'][1].update(fileName='안내.hwpx', fileExtension='hwpx')
+        source = dict(origin='ATTACHMENT', attachmentName='안내.hwpx', sectionTitle='제출서류',
+                      location='표의 3행' if legacy else '변환본 5쪽', excerpt='지원신청서 1부',
+                      preferredPdf=dict(fileName='안내.pdf', downloadUrl='https://example.org/notice.pdf', location='3쪽'))
+        data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[
+            dict(title='지원신청서', documentNames=['지원신청서'], source=source)])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        table = h.page.get_by_role('table', name='제출서류 안내')
+        await table.get_by_role('button', name=re.compile('^지원신청서 원문 근거')).click()
+        await expect(table.locator('.business-summary__evidence-icon span')).to_have_text('PDF')
+        await expect(table.locator('.business-summary__evidence-location')).to_have_text('3쪽')
+        await expect(table.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', 'https://example.org/notice.pdf')
+    finally:
+        await h.close()
+
+
+async def same_name_submission_links(browser):
+    h = await refresh.Harness(browser).start()
+    try:
+        data = ready()
+        name = '대회 공고.hwpx'
+        url = 'https://example.org/file?fileOrd='
+        data['attachments'] = [dict(fileName=name, fileExtension='hwpx', fileSize=512,
+                                    parseStatus='COMPLETED', downloadUrl=url + i) for i in ('2', '1')]
+        source = dict(origin='ATTACHMENT', attachmentName=name, excerpt='ㅇ (사전심사 제출물) 연구계획서')
+        data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=[
+            dict(title='연구계획서', source=dict(source, attachmentUrl=url + '1', location='변환본 3쪽')),
+            dict(title='제안서', source=dict(source, excerpt='ㅇ (사전심사 제출물) 제안서'))])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        table = h.page.get_by_role('table', name='제출서류 안내')
+        for title in ('연구계획서', '제안서'):
+            await table.get_by_role('button', name=title + ' 원문 근거').click()
+        await expect(table.get_by_role('link', name='첨부파일 바로가기')).to_have_attribute('href', url + '1')
+        await expect(table.locator('.business-summary__evidence-location strong')).to_have_text('3쪽')
+        await expect(table.get_by_text('첨부파일 링크를 확인할 수 없어요.')).to_have_count(1)
+        await expect(table.locator('blockquote')).to_have_count(0)
+        await expect(table).not_to_contain_text('사전심사 제출물')
+    finally:
+        await h.close()
+
+
+async def evidence_file_colors(browser):
+    colors = {
+        'hwp': '#286bea', 'hwpx': '#286bea', 'pdf': '#cc3346',
+        'xls': '#137953', 'xlsx': '#137953', 'ppt': '#bd4c10', 'pptx': '#bd4c10', 'zip': '#59697c',
+    }
+    h = await refresh.Harness(browser).start()
+    try:
+        data = ready()
+        documents = []
+        for ext in colors:
+            name = f'공고문.{ext}'
+            data['attachments'].append(dict(fileName=name, fileExtension=ext, fileSize=512,
+                parseStatus='COMPLETED', downloadUrl='https://example.org/' + ext))
+            documents.append(dict(title='서류 ' + ext.upper(), documentNames=['서류 ' + ext.upper()],
+                source=dict(origin='ATTACHMENT', attachmentName=name, sectionTitle='제출서류 표', excerpt='발급 확인서')))
+        data['submissionGuide'] = dict(notesStatus='READY', notes=[], documents=documents)
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        table = h.page.get_by_role('table', name='제출서류 안내')
+        for ext, color in colors.items():
+            button = table.get_by_role('button', name=re.compile(f'^서류 {ext.upper()} 원문 근거'))
+            await button.click()
+            badge = table.locator('.business-summary__evidence-icon span')
+            await expect(badge).to_have_text(ext.upper())
+            rgb = tuple(bytes.fromhex(color[1:]))
+            await expect(badge).to_have_css('background-color', f'rgb{rgb}')
+            await button.click()
     finally:
         await h.close()
 
@@ -643,6 +764,11 @@ async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel=refresh.os.environ.get('BROWSER_CHANNEL', 'msedge'))
         try:
+            await submission_source_card(browser)
+            await submission_pdf(browser)
+            await submission_pdf(browser, legacy=True)
+            await same_name_submission_links(browser)
+            await evidence_file_colors(browser)
             await resolved_category_table(browser)
             await resolved_category_table(browser, Path("backend/build/submission-actual/fixture-guide.json"))
             await resolved_category_table(browser, Path("backend/build/submission-actual/revised-fixture-guide.json"))
@@ -659,7 +785,7 @@ async def main():
             await official_submission_fixtures(browser)
         finally:
             await browser.close()
-    print('PASS: structured document names, colored requirement/stage labels, independent condition/evidence disclosures, startup fixture, compact missing-organization disclosure, wrapping keyboard-accessible organization evidence with open/close labels, exact readable won amounts, removed redundant labels, summary fields, qualifiers, grounded documents, source links, four tabs, 1440/768/390/320px, legacy, live refresh and per-notice organization roles, independent submission guide, notes, conditional types and empty-guide switching')
+    print('PASS: structured document names, colored requirement/stage labels, static conditional labels and combined conditions/evidence, startup fixture, compact missing-organization disclosure, wrapping keyboard-accessible organization evidence with open/close labels, exact readable won amounts, removed redundant labels, summary fields, qualifiers, grounded documents, source links, four tabs, 1440/768/390/320px, legacy, live refresh and per-notice organization roles, independent submission guide, notes, conditional types and empty-guide switching')
 
 
 if __name__ == '__main__':

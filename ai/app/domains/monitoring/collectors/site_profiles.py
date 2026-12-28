@@ -12,9 +12,11 @@ class SiteProfile:
     document_id_query_keys: tuple[str, ...] = ()
     document_id_path_pattern: str | None = None
     list_ready_selector: str | None = None
+    dynamic_pager_selector: str | None = None
     list_link_selector: str = "a[href], a[onclick]"
     list_date_selector: str | None = None
     content_html_selector: str | None = None
+    body_image_selector: str | None = None
     attachment_name_selector: str | None = None
 
 # 전용 기관 프로필이 없는 사이트에 적용하는 공통 CSS 선택자
@@ -85,6 +87,7 @@ SITE_PROFILES = {
     "molit.go.kr": SiteProfile(
         title_selectors=(".bd_view h4",),
         content_selectors=(".bd_view_cont", ".bd_view_ul_lst"),
+        body_image_selector=".bd_view .bd_view_cont img[src]",
         date_selectors=(".bd_view_ul_info li:has-text('등록일') span",),
         document_id_query_keys=("idx", "ID"),
     ),
@@ -98,6 +101,10 @@ SITE_PROFILES = {
         ),
         document_id_query_keys=("contents_id",),
         list_ready_selector="#contentsList a[href*='contentsView']",
+        dynamic_pager_selector=(
+            ":is(.paging_area, .paging, .pagination, .paginate, .page_navi, #paging) "
+            ":is(a[href^='javascript:'], a[href='#'], button):visible"
+        ),
     ),
 
     # 중소벤처기업부 사업공고: 행 클릭 링크와 iframe 원본 HTML을 사용한다.

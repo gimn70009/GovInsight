@@ -34,6 +34,16 @@
 .settings-record-section [data-status="NEEDS_VERIFICATION"] { --record-accent: #c38b24; --record-tint: #fff7e7; --record-ink: #976109; }
 .settings-record-section [data-status="EXPIRED"] { --record-accent: #de6b73; --record-tint: #fff0f0; --record-ink: #b94b58; }
 .settings-certifications .settings-record-card__editor .settings-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (forced-colors: none) {
+  .settings-certifications .settings-form-grid select {
+    appearance: none;
+    padding: 12px 40px 12px 12px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23333d4b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+  }
+}
 .settings-record-card__expiry { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid #edf1f7; color: #738399; font-size: 13px; line-height: 1.6; }
 .settings-record-card__expiry svg { flex-shrink: 0; color: #8a9bb0; }
 .settings-record-card__expiry time { color: #465d77; font-weight: 500; font-variant-numeric: tabular-nums; }

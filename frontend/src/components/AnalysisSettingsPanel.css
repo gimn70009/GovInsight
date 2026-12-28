@@ -1,0 +1,26 @@
+.settings-page .settings-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.settings-page .settings-topline { flex-wrap: wrap; }
+.settings-page .settings-tabs > button { min-width: 0; }
+.analysis-preference__row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.analysis-preference .settings-section-heading { margin: 0; }
+.analysis-switch { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border: 0; background: transparent; color: #556579; font: inherit; font-weight: 700; font-size: 13px; min-height: 44px; gap: 10px; padding: 4px; cursor: pointer; }
+.analysis-switch > span { display: block; width: 48px; height: 28px; border-radius: 20px; background: #a8b4c5; padding: 3px; box-sizing: border-box; }
+.analysis-switch > span::before { content: ''; display: block; width: 22px; height: 22px; border-radius: 50%; background: white; box-shadow: 0 1px 4px #10294833; }
+.analysis-switch[aria-checked=true] { color: var(--blue-dark); }
+.analysis-switch[aria-checked=true] > span { background: var(--blue); }
+.analysis-switch[aria-checked=true] > span::before { transform: translateX(20px); }
+.analysis-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 9px; }
+.analysis-switch:disabled { opacity: .65; cursor: default; }
+.analysis-preference__mode, .analysis-preference__cost { display: flex; gap: 10px; font-size: 13px; color: #4e5968; line-height: 1.65; word-break: keep-all; }
+.analysis-preference__mode { margin: 20px 0 0; background: #f5f9ff; border-radius: 12px; padding: 15px 18px; }
+.analysis-preference__mode strong { color: var(--blue-dark); flex-shrink: 0; }
+.analysis-preference__cost { margin: 16px 0 0; color: #64748b; }
+.analysis-preference__cost svg { margin-top: 3px; flex-shrink: 0; }
+@media(max-width: 650px) {
+  .settings-page .settings-tabs > button { padding-inline: 2px; font-size: 13px; white-space: nowrap; }
+  .settings-page .settings-tabs > button > svg { display: none; }
+  .analysis-preference__row { align-items: flex-start; gap: 8px; }
+  .analysis-preference__mode { flex-direction: column; gap: 4px; }
+  .analysis-preference .settings-section-icon { display: none; }
+  .analysis-switch { flex-direction: column-reverse; gap: 5px; }
+}

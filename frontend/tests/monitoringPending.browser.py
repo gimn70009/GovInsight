@@ -203,7 +203,7 @@ async def main():
         await cancel.click()
         await expect(page.get_by_role("alert")).to_contain_text("대기 예약이 변경되었습니다")
         await expect(pending).to_have_count(0)
-        await expect(run).to_have_text("모니터링 진행 중")
+        await expect(run).to_have_accessible_name("모니터링 진행 중")
         await expect(page.locator(".toast")).to_have_count(0)
 
         # Another pending occurrence is refreshed but never cancelled by the old button.

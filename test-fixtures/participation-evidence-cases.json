@@ -1,4 +1,10 @@
 [
+  {"name":"unconfirmed applicant", "text":"신청 자격의 구체적인 요건을 확인할 수 없습니다.", "quote":"4-1. 신청자격", "kind":"ELIGIBILITY", "heading":"신청자격", "detail":false, "reason":"UNCONFIRMED_CONDITION"},
+  {"name":"unconfirmed sector", "text":"지원 대상 분야의 구체적인 범위를 확인할 수 없습니다.", "quote":"1-2. 지원대상분야", "kind":"ELIGIBILITY", "heading":"지원대상분야", "detail":false, "reason":"UNCONFIRMED_CONDITION"},
+  {"name":"unconfirmed detail", "text":"세부 기준은 확인되지 않습니다.", "quote":"신청 대상은 중소기업", "kind":"ELIGIBILITY", "heading":"신청 대상", "detail":true, "reason":"UNCONFIRMED_CONDITION"},
+  {"name":"heading does not establish a requirement", "text":"중소기업이어야 합니다.", "quote":"4-1. 신청 자격", "kind":"ELIGIBILITY", "heading":"신청자격", "detail":false, "reason":"HEADING_ONLY"},
+  {"name":"heading followed by a condition", "text":"지원 분야는 반도체입니다.", "quote":"1-2. 지원대상분야\n□ (지원분야) 반도체", "kind":"ELIGIBILITY", "heading":"지원대상분야", "detail":false, "reason":null},
+  {"name":"failure to verify triggers exclusion", "text":"투자 사실을 확인할 수 없는 기업은 신청할 수 없습니다.", "quote":"투자 사실을 확인할 수 없는 기업은 신청 불가", "kind":"EXCLUSION", "heading":"제외 대상", "detail":false, "reason":null},
   {"name":"different document", "text":"사업자등록증을 제출할 수 있어야 합니다.", "quote":"서약서 1부", "kind":"ELIGIBILITY", "heading":"신청서류", "detail":false, "reason":"DOCUMENT_QUOTE_MISMATCH"},
   {"name":"unsupported alternative", "text":"사업자등록증 또는 고유번호증을 제출합니다.", "quote":"사업자등록증 1부", "kind":"ELIGIBILITY", "heading":"신청서류", "detail":true, "reason":"DOCUMENT_QUOTE_MISMATCH"},
   {"name":"proof explanation", "text":"사업자등록증 또는 고유번호증으로 확인합니다.", "quote":"사업자등록증 또는 고유번호증 1부", "kind":"ELIGIBILITY", "heading":"신청서류", "detail":true, "reason":null},

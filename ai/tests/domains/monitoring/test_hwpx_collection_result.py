@@ -25,6 +25,7 @@ def test_collection_result_contains_extracted_hwpx_text() -> None:
                                 file_name="공고.hwpx",
                                 download_url="https://example.go.kr/files/1",
                                 extracted_text="추출된 HWPX 본문",
+                                page_texts_json='{"converted":true,"pages":[[""],["신청서"]]}',
                                 parse_status=AttachmentParseStatus.COMPLETED,
                             )
                         ],
@@ -38,4 +39,5 @@ def test_collection_result_contains_extracted_hwpx_text() -> None:
     attachment = body["sources"][0]["documents"][0]["attachments"][0]
 
     assert attachment["extractedText"] == "추출된 HWPX 본문"
+    assert attachment["pageTextsJson"] == '{"converted":true,"pages":[[""],["신청서"]]}'
     assert attachment["parseStatus"] == "COMPLETED"

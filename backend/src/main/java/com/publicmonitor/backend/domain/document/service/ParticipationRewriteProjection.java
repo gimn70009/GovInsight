@@ -99,18 +99,23 @@ final class ParticipationRewriteProjection {
                 ? new HashSet<>(result.irrelevantSourceIds()) : Set.<String>of();
         var displayedRules = new ArrayList<ParticipationRule>();
         var grounded = new ArrayList<Statement>();
+        boolean rejected = false;
         if (("READY".equals(result.status()) || "PARTIAL".equals(result.status())) && result.statements() != null) for (var item : result.statements()) {
             if (valid(item, input.evidence()) && ParticipationEvidenceQuality.rejection(item.text(),
                     String.join("\n", item.supportingQuotes()), item.kind(), item.sourceIds().stream()
                     .flatMap(id -> input.evidence().get(id).stream()).map(source -> Objects.toString(source.sectionTitle(), ""))
                     .collect(java.util.stream.Collectors.joining("\n")), false) == null) {
-                var details = item.details().stream().filter(detail -> validDetail(detail, input.evidence())).limit(6).toList();
+                var details = item.details().stream().filter(detail -> validDetail(detail, input.evidence())).limit(16).toList();
+                rejected |= details.size() < item.details().size();
                 grounded.add(new Statement(item.sourceIds(), item.criterion(), item.text(), item.groupLabel(),
                         item.supportingQuotes(), item.kind(), item.scope(), item.audience(), details, item.reviewRequired()));
             }
-            else if (item != null && item.sourceIds() != null) unresolved.addAll(item.sourceIds());
+            else if (item != null && item.sourceIds() != null) {
+                rejected = true;
+                unresolved.addAll(item.sourceIds());
+            }
         }
-        var displayItems = ParticipationDisplayStatements.prepare(input, grounded);
+        var displayItems = ParticipationDisplayStatements.prepare(input, grounded, result.programScopesResolved());
         var knownPrograms = displayItems.stream().map(item -> displayScope(item.scope(), null))
                 .filter(Objects::nonNull).flatMap(value -> Arrays.stream(value.split(" / "))).distinct().toList();
         for (var item : displayItems) {
@@ -150,16 +155,26 @@ final class ParticipationRewriteProjection {
             var notices = new ArrayList<String>();
             if (semanticReason != null) notices.add(ParticipationCompleteness.explanation(semanticReason));
             if (detailReview) notices.add(ParticipationPresentationQuality.DETAIL_REVIEW);
+            // Page labels are presentation metadata, not part of source identity or the paid request.
+            var locatedSources = currentInput.scopes() == null ? sources : currentInput.scopes().locatePages(sources, quotes);
+            String scope = result.programScopesResolved() ? displayScope(item.scope(), applicant)
+                    : ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
+                            item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms);
+            if (scope == null && item.scope() == null && currentInput.scopes() != null)
+                scope = displayScope(currentInput.scopes().explicitProgram(mainSources, item.supportingQuotes()), applicant);
             var rule = new ParticipationRule(procedure ? "APPLICATION_GUIDANCE"
                     : "EXCLUSION".equals(item.kind()) ? "EXCLUSION"
                     : "PREFERENCE".equals(item.kind()) ? "PREFERENCE" : "BASIC",
-                    criterion.label, item.text(), ParticipationNamedPrograms.expand(displayScope(ParticipationProgramScope.resolve(
-                            item.scope(), item, mainSources, currentInput.scopes()), applicant), knownPrograms), audience,
-                    semanticReason == null ? readableDetails : List.of(), List.of(), notices, List.of(), sources);
+                    criterion.label, item.text(), scope, audience,
+                    semanticReason == null ? readableDetails : List.of(), List.of(), notices, List.of(), locatedSources);
             entries.computeIfAbsent(criterion.name(), ignored -> new ArrayList<>()).add(
                     new ParticipationCriterionEntry(rule, null, null, List.of(), review ? "REVIEW_REQUIRED" : "VERIFIED", quotes));
             displayedRules.add(rule);
             for (String id : item.sourceIds()) displayedQuotes.computeIfAbsent(id, ignored -> new ArrayList<>()).addAll(item.supportingQuotes());
+        }
+        int beforeRecovery = displayedRules.size();
+        if (input == currentInput && !"PENDING".equals(status)) {
+            ParticipationSourceRecovery.supplement(input, applicabilitySources, entries, displayedRules);
         }
         for (var source : currentInput.availableSources()) {
             if (ParticipationRecruitmentScope.referenceOnly(currentInput, List.of(source.id()))) continue;
@@ -187,6 +202,9 @@ final class ParticipationRewriteProjection {
         // Old READY caches may contain only rejected/unresolved evidence. Do not report absence.
         String displayStatus = ("READY".equals(status) || "PARTIAL".equals(status)) && displayedRules.isEmpty() && !unresolved.isEmpty()
                 ? "UNAVAILABLE" : status;
+        if (rejected && "READY".equals(displayStatus)) displayStatus = "PARTIAL";
+        if ("UNAVAILABLE".equals(displayStatus) && displayedRules.size() > beforeRecovery)
+            displayStatus = "PARTIAL";
         return new ParticipationGuide(List.of(), displayedRules, raw.variants(),
                 List.of(new ParticipationCategory("COMPANY_REQUIREMENTS", "참여기업 조건", rows)), displayStatus);
     }
@@ -233,6 +251,7 @@ final class ParticipationRewriteProjection {
         // Compare headings without numbering, but preserve the original spelling of real programs.
         String heading = compact.replaceFirst("^(?:\\(?(?:[0-9]+(?:-[0-9]+)*|[가-힣]|[IVXⅠ-Ⅻ]+)[.)]|[①-⑳])", "");
         return compact.isEmpty() || ParticipationContextLabels.structural(value)
+                || ParticipationContextLabels.typeHeading(heading) || ParticipationContextLabels.description(value)
                 || compact.matches("(?:별표|별지|붙임)[0-9]+(?:호)?")
                 || compact.matches(".*(?:법률|시행령|시행규칙|운영요령|규정)제[0-9]+조(?:의[0-9]+)?(?:제[0-9]+항)?") || Set.of("상위구역", "원문구역", "적용유형", "유형명", "신청역할", "신청주체명",
                 "신청자격", "신청요건", "신청자격및신청요건", "지원대상", "지원내용", "사업개요",

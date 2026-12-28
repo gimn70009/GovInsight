@@ -42,13 +42,41 @@ const render = status => renderToStaticMarkup(createElement(ParticipationConditi
 test('partial eligibility keeps valid conditions visible alongside the incomplete notice', () => {
   const html = render('PARTIAL')
   assert.ok(html.includes(text))
-  assert.ok(html.includes('일부 신청 조건은 확인을 완료하지 못했습니다'))
+  assert.ok(html.includes('일부 신청 조건이 빠졌을 수 있으니'))
+  assert.ok(html.includes('<strong>공고 원문도 확인해 주세요.</strong>'))
+  assert.ok(!html.includes('신청 자격 항목 바로가기'))
   assert.ok(!html.includes('첨부 자격 확인'))
   assert.ok(!html.includes('신청 자격을 확인하고 있습니다'))
+})
+
+test('no verified conditions shows only the section notice without counts or expanders', () => {
+  for (const status of ['UNAVAILABLE', 'PARTIAL']) {
+    const data = detail(status)
+    data.participationGuide.categories[0].rows[0].entries[0].displayStatus = 'EVIDENCE_ONLY'
+    const html = renderToStaticMarkup(createElement(ParticipationConditions, { detail: data }))
+    assert.equal(html.match(/class="section-status /g)?.length, 1)
+    assert.doesNotMatch(html, /일부 신청 조건|조건 1개|펼치기|data-criterion|신청 요건<|항목 바로가기/)
+    if (status === 'UNAVAILABLE') assert.match(html, /신청 자격 확인을 완료하지 못했습니다/)
+  }
 })
 
 test('complete eligibility does not show the partial-result notice', () => {
   const html = render('READY')
   assert.ok(html.includes(text))
-  assert.ok(!html.includes('일부 신청 조건은 확인을 완료하지 못했습니다'))
+  assert.ok(!html.includes('일부 신청 조건이 빠졌을 수 있으니'))
+})
+
+test('eligibility shortcuts keep the four visible category labels and target their own sections', () => {
+  const data = detail('PARTIAL')
+  const category = data.participationGuide.categories[0]
+  const codes = ['BUSINESS_FORM', 'REVENUE', 'SECTOR', 'EXPERIENCE']
+  category.rows = codes.map(code => ({ ...category.rows[0], code }))
+  const html = renderToStaticMarkup(createElement(ParticipationConditions, { detail: data }))
+  const nav = html.match(/<nav .*?>(.*?)<\/nav>/s)?.[1] ?? ''
+  assert.equal(nav.replace(/<[^>]+>/g, ''), '신청 주체매출·수출업종·품목·서비스실적·수행 역량')
+  for (const code of codes) {
+    const id = html.match(new RegExp(`id="([^"]+-${code})"`))?.[1]
+    assert.ok(id && nav.includes(`href="#${id}"`))
+    assert.ok(nav.includes(`data-icon="${code}"`))
+  }
 })

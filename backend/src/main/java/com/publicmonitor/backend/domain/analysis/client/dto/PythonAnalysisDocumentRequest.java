@@ -19,7 +19,8 @@ public record PythonAnalysisDocumentRequest(
         PythonPreviousVersionRequest previousVersion,
         PythonPreviousAnalysisRequest previousAnalysis,
         String analysisScope,
-        List<String> legalReviewTypes
+        List<String> legalReviewTypes,
+        tools.jackson.databind.JsonNode scoringEvidence
 ) {
     public PythonAnalysisDocumentRequest(Long detectionId, Long documentId, Long versionId,
             DocumentChangeType changeType, String organizationName, String boardName,
@@ -28,6 +29,6 @@ public record PythonAnalysisDocumentRequest(
             PythonPreviousVersionRequest previousVersion, PythonPreviousAnalysisRequest previousAnalysis) {
         this(detectionId, documentId, versionId, changeType, organizationName, boardName, title,
                 contentText, publishedAt, originalUrl, attachments, previousVersion, previousAnalysis,
-                "FULL", null);
+                "FULL", null, null);
     }
 }

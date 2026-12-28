@@ -21,6 +21,7 @@ public class DocumentDetailSnapshotReader {
             var payload = mapper.readValue(row.getPayloadJson(), DocumentDetailPayload.class);
             if (payload == null || payload.participationGuide() == null || payload.submissionGuide() == null)
                 return DocumentDetailPayload.empty("UNAVAILABLE");
+            payload = payload.withoutPersonnelNames().withoutUnconfirmedConditions();
             if (row.getState() == State.FAILED) return payload.failed();
             return row.getState() == State.QUEUED || row.getState() == State.BUILDING ? payload.refreshing() : payload;
         } catch (RuntimeException invalid) { return DocumentDetailPayload.empty("UNAVAILABLE"); }

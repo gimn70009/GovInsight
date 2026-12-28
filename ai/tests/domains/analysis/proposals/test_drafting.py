@@ -10,6 +10,7 @@ from app.domains.analysis.context.company_profile import BISTELLIGENCE_PROFILE
 from app.domains.analysis.proposals.capabilities import company_capability_catalog
 from app.domains.analysis.proposals.drafting import (
     CORE_PROPOSAL_SECTION_TITLES,
+    AdvisoryOutput,
     LangChainProposalGenerationRunner,
     ProposalDraftOutput,
     ProposalModelOutput,
@@ -17,13 +18,17 @@ from app.domains.analysis.proposals.drafting import (
     _apply_strategy_eligibility_guardrails,
     _build_preparation_highlights,
     _build_proposal_source_context,
+    _compact_analysis_context,
     _is_international_requirement,
     _normalize_preparation_structure,
     _parse_model_response,
+    _plan_focus,
     _retain_verified_source_references,
     _safe_error,
-    apply_proposal_generation_reason,
+    _verify_plan_criteria,
+    generate_proposal,
 )
+from app.domains.analysis.schemas.proposal_plan import ProposalPlan
 from app.domains.analysis.schemas.request import AnalysisDocumentRequest
 from app.domains.analysis.schemas.result import (
     PREPARATION_SCHEMA_VERSION,
@@ -258,37 +263,25 @@ def test_generates_outline_then_draft_only_for_matching_proposal_request() -> No
     assert "build_proposal_preparation" in generated.used_tools
 
 
-def test_skips_second_stage_for_non_proposal_notice() -> None:
-    proposal_runner = ProposalRunner()
-    workflow = TwoStageAnalysisWorkflow(
-        BaseWorkflow(result(document_type="BUSINESS_NOTICE")),
-        proposal_runner,
-    )
-
-    generated = asyncio.run(workflow.analyze(document()))
-
-    assert proposal_runner.call_count == 0
-    assert generated.proposal.draft_status == ProposalDraftStatus.NOT_APPLICABLE
+@pytest.mark.parametrize("kind", ["BUSINESS_NOTICE", "GENERAL_NOTICE", "REVIEW_REQUIRED"])
+def test_generates_advisory_without_application_template(kind):
+    runner = ProposalRunner()
+    generated = asyncio.run(generate_proposal(document(), result(kind), runner))
+    assert runner.call_count == 1
+    assert generated.proposal.draft_status == ProposalDraftStatus.STRATEGY_READY
+    assert generated.proposal.template_sections == []
+    assert generated.proposal.source_attachment_names == []
+    assert generated.proposal.preparation
 
 
-def test_skips_second_stage_when_company_fit_is_below_generation_threshold() -> None:
-    proposal_runner = ProposalRunner()
-    workflow = TwoStageAnalysisWorkflow(
-        BaseWorkflow(result(company_fit=60)),
-        proposal_runner,
-    )
-
-    generated = asyncio.run(workflow.analyze(document()))
-
-    assert proposal_runner.call_count == 0
-    assert generated.proposal.draft_status == ProposalDraftStatus.REVIEW_REQUIRED
-    assert generated.proposal.draft_reason.startswith(
-        "회사 적합도는 60점으로 사업 제안 준비안 생성 기준인 61점에 미달했습니다."
-    )
-    assert "REVIEW_REQUIRED" not in generated.proposal.draft_reason
+def test_sixty_generates_direct_preparation():
+    runner = ProposalRunner()
+    generated = asyncio.run(generate_proposal(document(), result(company_fit=60), runner))
+    assert runner.call_count == 1
+    assert generated.proposal.draft_status == ProposalDraftStatus.READY
 
 
-@pytest.mark.parametrize("company_fit", [40, 60])
+@pytest.mark.parametrize("company_fit", [39, 40, 59])
 def test_low_fit_decision_is_current_without_generating_preparation(company_fit: int) -> None:
     base = result(company_fit=company_fit)
     before = base.opportunity.model_dump()
@@ -304,42 +297,120 @@ def test_low_fit_decision_is_current_without_generating_preparation(company_fit:
     assert serialized["preparationSchemaVersion"] == PREPARATION_SCHEMA_VERSION
 
 
-def test_ineligible_decision_is_current_before_delivery() -> None:
+@pytest.mark.parametrize("score,expected", [(39, 0), (40, 1), (59, 1), (60, 0)])
+def test_manual_generation_range(score, expected):
+    runner = ProposalRunner()
+    generated = asyncio.run(generate_proposal(
+        document(), result(company_fit=score), runner, manual=True,
+    ))
+    assert runner.call_count == expected
+    assert bool(generated.proposal.preparation) == bool(expected)
+
+
+@pytest.mark.parametrize("ineligible", [True, False])
+def test_advisory_keeps_decision_and_does_not_invent_sources(ineligible):
     base = result()
+    if ineligible:
+        base.eligibility = Eligibility.INELIGIBLE
+    runner = ProposalRunner()
+    generated = asyncio.run(generate_proposal(document(with_attachment=ineligible), base, runner))
+    assert generated.proposal.draft_status == ProposalDraftStatus.STRATEGY_READY
+    assert generated.proposal.template_sections == []
+    assert generated.proposal.source_attachment_names == []
+    assert generated.eligibility == base.eligibility
+    assert runner.call_count == 1
+
+
+def test_manual_advisory_api_uses_the_saved_profile_and_no_template_model(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.domains.analysis import api
+
+    base = result(company_fit=59)
+    base.opportunity.settings_revision = 7
     base.eligibility = Eligibility.INELIGIBLE
-    apply_proposal_generation_reason(base, document())
+    request = api.ManualProposalRequest.model_validate({
+        "document": document(False).model_dump(by_alias=True, mode="json"),
+        "analysis": base.model_dump(by_alias=True, mode="json"),
+        "evaluationSettings": {"revision": 7, "data": {
+            "company": {"name": "등록 테스트 회사", "type": "SME", "location": "서울",
+                        "description": "설비 분석", "industries": ["반도체"],
+                        "technologies": ["AI"], "projects": [], "certifications": []},
+            "criteria": {"industries": ["반도체"], "tasks": ["데이터 분석"], "roles": ["공급기업"],
+                         "businessTypes": ["연구개발"], "goals": ["실증"],
+                         "participationMode": "ANY", "urgencyDays": 7, "preset": "FIT"},
+        }},
+    })
+    runner = LangChainProposalGenerationRunner.__new__(LangChainProposalGenerationRunner)
+    runner._settings = SimpleNamespace(max_text_chars=20_000, proposal_timeout_seconds=5)
+    runner._draft_model = AsyncMock()
+    runner._advisory_model = AsyncMock()
+    draft = asyncio.run(ProposalRunner().generate(document(), result()))
+    strategy = draft.preparation.strategy.model_dump()
+    strategy.update(decision="GO", capability_matches=[], key_phrases={
+        "strategy": ["실증 파트너를 확보하는 조건", "생성된 본문에 없는 표현"],
+    })
+    runner._advisory_model.ainvoke.return_value = {"parsed": {"strategy": strategy}}
+    monkeypatch.setattr(api.AnalysisSettings, "from_env", lambda: runner._settings)
+    monkeypatch.setattr(api, "LangChainProposalGenerationRunner", lambda settings: runner)
+    proposal = asyncio.run(api.prepare_proposal(request))
+    assert proposal.draft_status == ProposalDraftStatus.STRATEGY_READY
+    assert proposal.preparation.strategy.decision.value == "HOLD"
+    assert proposal.preparation.strategy.key_phrases.strategy == ["실증 파트너를 확보하는 조건"]
+    assert not proposal.preparation.eligibility_checklist
+    assert not proposal.preparation.submission_documents
+    runner._draft_model.ainvoke.assert_not_called()
+    prompt = runner._advisory_model.ainvoke.call_args.args[0]
+    assert "strategy.keyPhrases" in prompt
+    assert "등록 테스트 회사" in prompt and "직접 지원 불가" in prompt
+    assert "한 안건에는 한 가지 결정" in prompt and "짧은 평서문" in prompt
+    assert "핵심 질문만" not in prompt
+    assert "단순 문의처는 actions에만" in prompt
+    assert "등록된 사례명" in prompt
+    with pytest.raises(HTTPException) as rejected:
+        asyncio.run(api.prepare_proposal(request))
+    assert rejected.value.status_code == 409
+    runner._advisory_model.ainvoke.assert_awaited_once()
 
-    assert base.proposal.preparation is None
-    assert base.proposal.preparation_schema_version == PREPARATION_SCHEMA_VERSION
-    assert "현재 회사가 신청할 수 없는" in base.proposal.draft_reason
 
+def test_partial_delivery_does_not_wait_for_slower_document():
+    from types import SimpleNamespace
+    from uuid import uuid4
 
-def test_missing_attachment_alone_keeps_upgrade_retry_available() -> None:
-    base = result()
-    apply_proposal_generation_reason(base, document(with_attachment=False))
-
-    assert base.proposal.preparation_schema_version == 1
-    assert "내용 분석이 완료된 첨부 양식이 없어" in base.proposal.draft_reason
-
-
-def test_skip_reason_lists_missing_attachment_and_eligibility_confirmation() -> None:
-    proposal_runner = ProposalRunner()
-    workflow = TwoStageAnalysisWorkflow(
-        BaseWorkflow(result(company_fit=55)),
-        proposal_runner,
+    from app.domains.analysis.schemas.request import AnalysisJobRequest
+    from app.domains.analysis.tasks import (
+        _generate_and_deliver_proposals,
+        _mark_generating_proposals,
     )
 
-    generated = asyncio.run(workflow.analyze(document(with_attachment=False)))
+    async def check():
+        fast_delivered = asyncio.Event()
+        sent = []
 
-    assert proposal_runner.call_count == 0
-    assert "회사 적합도는 55점" in generated.proposal.draft_reason
-    assert "내용 분석이 완료된 첨부 양식이 없어" in generated.proposal.draft_reason
-    assert "신청 자격은 회사의 공식 증빙으로 추가 확인해야 합니다." in (
-        generated.proposal.draft_reason
-    )
-    assert generated.proposal.draft_reason.endswith(
-        "따라서 현재 확인된 조건으로는 사업 제안 준비안을 생성할 수 없습니다."
-    )
+        class Runner(ProposalRunner):
+            async def generate(self, doc, base):
+                if doc.version_id == 3:
+                    await fast_delivered.wait()
+                return await super().generate(doc, base)
+
+        class Client:
+            async def send_proposals(self, request):
+                sent.append((request.partial, [item.version_id for item in request.results]))
+                if request.partial:
+                    fast_delivered.set()
+                data = SimpleNamespace(updated_proposal_count=len(request.results))
+                return SimpleNamespace(data=data)
+
+        docs = [document(), document().model_copy(update={"version_id": 4})]
+        results = [result(), result().model_copy(update={"version_id": 4})]
+        _mark_generating_proposals(results, docs)
+        await asyncio.wait_for(_generate_and_deliver_proposals(
+            uuid4(), AnalysisJobRequest(run_id=5, documents=docs), results, Runner(), Client(), 2,
+        ), 3)
+        assert sent == [(True, [4]), (False, [3])]
+        assert results[0].proposal.draft_status == ProposalDraftStatus.GENERATING
+
+    asyncio.run(check())
 
 
 def test_proposal_stage_failure_preserves_base_analysis() -> None:
@@ -407,6 +478,31 @@ def test_builds_bounded_proposal_context_with_relevant_evidence() -> None:
     assert "붙임2. 제출서류 양식.zip" in context
 
 
+def test_plan_evidence_keeps_late_evaluation_and_scope_in_bounded_context():
+    request = document()
+    request.attachments[0].extracted_text = (
+        "사업계획서 제출과 신청 자격 확인 안내입니다. " * 1_000
+        + "지원 분야\n현장 작업자의 위험 탐지 시스템 실증\n"
+        + "추가 안내 " * 500
+        + "선정평가 지표\n기술 활용성\t실증 성과지표의 적정성\n"
+    )
+    context = _build_proposal_source_context(request, 8_000)
+    assert len(context) < 8_500
+    assert "사업계획서 제출" in context
+    assert "위험 탐지 시스템" in context
+    assert "실증 성과지표의 적정성" in context
+    plan = ProposalPlan.model_validate({"writing": [
+        {"title": "오탐 검증", "detail": "도입 전후 오탐률을 비교합니다.",
+         "evaluationCriterion": "실증 성과 지표의 적정성"},
+        {"title": "재구매 검토", "detail": "재구매 의사를 조사합니다.",
+         "evaluationCriterion": "재구매율 30점"},
+    ]})
+    _verify_plan_criteria(plan, context)
+    assert plan.writing[0].evaluation_criterion == "실증 성과 지표의 적정성"
+    assert plan.writing[1].evaluation_criterion is None
+    assert plan.writing[1].detail == "재구매 의사를 조사합니다."
+
+
 def test_removes_repeated_notice_blocks_from_attachment_model_context() -> None:
     request = document()
     repeated = "신청기관은 기업부설연구소 인정서를 보유하여야 합니다."
@@ -444,6 +540,173 @@ def test_model_output_schema_excludes_deterministic_calculation_fields() -> None
     assert "targetDate" not in schema
     assert "scheduleBasis" not in schema
     assert "scoreBasis" not in schema
+
+
+@pytest.mark.parametrize(("kind", "activity", "expected"), [
+    ("DEMAND_SURVEY", "RND", "수요"),
+    ("OPERATOR", "WORKFORCE", "운영"),
+    ("SUPPORT", "WORKFORCE", "채용"),
+    ("SUPPORT", "EXPORT", "현지"),
+    ("SUPPORT", "RND", "성능 측정"),
+    ("SUPPORT", "ADOPTION", "공급기업"),
+    ("SUPPORT", "FINANCE", "조달 방식별 선택 기준"),
+    ("SUPPORT", "COMMERCIALIZATION", "구매 판단 지표"),
+])
+def test_plan_uses_current_recruitment_before_broader_activity(kind, activity, expected):
+    analysis = result()
+    analysis.comparison_summary = SimpleNamespace(
+        business_type_review=SimpleNamespace(notice_kind=kind),
+        business_type=SimpleNamespace(primary_type=activity, explanation="공고 근거"),
+        required_partner="단독 지원 가능",
+    )
+    focus = _plan_focus(analysis, document())
+    assert expected in focus and "단독 지원 가능" in focus
+    if kind == "OPERATOR":
+        assert "채용" not in focus
+
+
+def test_operator_recruitment_does_not_require_explicit_notice_kind():
+    request = document()
+    request.title = "2027년 일경험 지원사업 멘토기관 모집 공고"
+    assert "운영·멘토 기관" in _plan_focus(result(), request)
+
+
+@pytest.mark.parametrize("advisory", [True, False])
+def test_decision_and_validation_questions_use_existing_storage_contract(advisory):
+    payload = asyncio.run(ProposalRunner().generate(document(), result())).model_dump()
+    preparation = payload["preparation"]
+    preparation["meeting_agenda"] = [
+        "시범 운영을 한 공정으로 한정할 것인가?",
+        "시범 운영을 한 공정으로 한정할지 결정합니다.",
+        "납품 단위를 결정할까요?",
+        "실증 예산을 확정합니다.",
+        "기타 사항을 정합니다.",
+    ]
+    preparation["strategy"]["plan"] = {
+        "goal": {
+            "problem": "설비 점검자가 고장 전후 기록을 수작업으로 대조할 수 있습니다.",
+            "approach": "장비별 로그와 정비 내역을 한 화면에서 비교하는 기능을 제안합니다.",
+        },
+        "outcome": {
+            "comparison": "같은 장애의 원인 파악 시간을 수작업과 비교합니다.",
+            "decision": "시간 단축 효과를 근거로 적용 설비의 확대 여부를 정합니다.",
+        },
+    }
+    if advisory:
+        saved = AdvisoryOutput.model_validate(preparation).model_dump(by_alias=True)
+        schema = AdvisoryOutput.model_json_schema()
+        fields = schema["properties"]
+    else:
+        draft, _ = _parse_model_response(payload, company_capability_catalog(BISTELLIGENCE_PROFILE))
+        saved = draft.preparation.model_dump(by_alias=True)
+        schema = ProposalModelOutput.model_json_schema()
+        fields = schema["$defs"]["ProposalPreparationModelOutput"]["properties"]
+    assert fields["meetingAgenda"]["maxItems"] == 3
+    assert fields["meetingAgenda"]["items"]["maxLength"] == 100
+    assert set(schema["$defs"]["ProposedUse"]["required"]) == {"problem", "approach"}
+    assert set(schema["$defs"]["OutcomeCheck"]["required"]) == {"comparison", "decision"}
+    assert saved["meetingAgenda"] == [
+        "시범 운영을 한 공정으로 한정할지 결정합니다.",
+        "납품 단위를 결정합니다.",
+        "실증 예산을 확정합니다.",
+    ]
+    plan = ProposalPlan.model_validate(saved["strategy"]["plan"])
+    assert "수 있습니다. 장비별" in plan.goal
+    assert "비교합니다. 시간 단축" in plan.outcome
+
+
+def test_key_phrases_are_scoped_to_retained_prose_without_modifying_text():
+    payload = asyncio.run(ProposalRunner().generate(document(), result())).model_dump()
+    prep = payload["preparation"]
+    prep["meeting_agenda"] = ["납품 범위를 결정합니다."]
+    strategy = prep["strategy"]
+    strategy["plan"] = {
+        "goal": {"problem": "현장 설비가 멈춥니다.", "approach": "원인 분석표를 만듭니다."},
+        "steps": [{"title": "실증", "detail": "현장 설비의 경보 기록을 수집합니다."}],
+        "roles": [{"participant": "주관기관", "responsibility": "설비를 제공합니다.",
+                   "discussion": "로그 접근 권한을 정합니다."}],
+        "writing": [{"title": "검증", "detail": "평균 정비 시간을 비교합니다."}],
+        "actions": [{"title": "잘못된 항목", "detail": "버려질 내용입니다."},
+                    {"title": "확인", "detail": "견적을 받아 봅니다.", "suggestedOwner": "구매",
+                     "material": "견적서", "completionCriterion": "단가 합의서를 받습니다."}],
+    }
+    condition = "필수 실증 파트너를 확보하지 못합니다"
+    strategy["key_phrases"] = {
+        "strategy": ["실증 파트너를 확보", "실증 파트너", "실증 파트너를 확보", "평균 정비 시간"],
+        "idea": ["현장 설비", "원인 분석표", "경보 기록", "거짓 정보"],
+        "roles": ["로그 접근 권한", "설비를 제공"],
+        "materials": ["평균 정비 시간", 123, "가" * 41],
+        "actions": ["버려질 내용", "단가 합의서"],
+        "agenda": ["납품 범위"],
+        "stops": [condition],
+    }
+    draft, _ = _parse_model_response(payload, company_capability_catalog(BISTELLIGENCE_PROFILE))
+    saved = draft.preparation.model_dump(by_alias=True)
+    assert saved["strategy"]["keyPhrases"] == {
+        "strategy": ["실증 파트너를 확보"], "idea": ["원인 분석표", "경보 기록"],
+        "roles": ["로그 접근 권한"], "materials": ["평균 정비 시간"],
+        "actions": ["단가 합의서"], "agenda": ["납품 범위"], "stops": [condition],
+    }
+    assert saved["strategy"]["decisionReason"] == strategy["decision_reason"]
+    saved["strategy"]["decisionReason"] = "사업비가 15억 원이고 분담률은 12.5%입니다."
+    saved["strategy"]["keyPhrases"]["strategy"] = ["5억 원", "분담률은 12"]
+    assert not ProposalPreparation.model_validate(saved).strategy.key_phrases.strategy
+    saved["strategy"]["plan"] = None
+    assert not ProposalPreparation.model_validate(saved).strategy.key_phrases.idea
+    strategy["key_phrases"] = "invalid"
+    assert not ProposalModelOutput.model_validate(payload).preparation.strategy.key_phrases.idea
+
+
+def test_invalid_suggestion_row_does_not_discard_other_actions_or_writing():
+    payload = asyncio.run(ProposalRunner().generate(document(), result())).model_dump()
+    payload["preparation"]["strategy"]["plan"] = {
+        "goal": {"problem": "불완전한 제안입니다."},
+        "actions": [
+            {"title": "확인"},
+            {"title": "견적 확보", "detail": "공급사에 납품 단가를 요청합니다.",
+             "suggestedOwner": "구매 담당", "material": "견적서"},
+        ],
+        "writing": [{"title": "비용 산정", "detail": "견적과 구매 수량을 대조합니다."}],
+    }
+    output = ProposalModelOutput.model_validate(payload)
+    plan = output.preparation.strategy.plan
+    assert plan.goal is None and plan.writing[0].title == "비용 산정"
+    assert [action.title for action in plan.actions] == ["견적 확보"]
+
+
+def test_plan_round_trip_and_safe_fallback_without_losing_existing_strategy():
+    payload = asyncio.run(ProposalRunner().generate(document(), result())).model_dump()
+    strategy = payload["preparation"]["strategy"]
+    strategy["decision"] = "HOLD"
+    strategy["plan"] = {
+        "goal": "해외 유통 경로를 검증합니다.",
+        "steps": [{"title": "시장 조사", "detail": "현지 수요를 파악합니다."}],
+        "writing": [{"title": "시범 판매", "detail": "거래처의 구매 의사를 확인합니다.",
+                     "evaluationCriterion": "시장 진입 가능성"}],
+        "actions": [{"title": "협력사 확인", "detail": "협력사에 판매 의사를 확인합니다.",
+                     "completionCriterion": "판매 조건에 동의한 회신을 받습니다.",
+                     "suggestedOwner": "해외영업", "material": "협의 기록"}],
+    }
+    catalog = company_capability_catalog(BISTELLIGENCE_PROFILE)
+    draft, _ = _parse_model_response(payload, catalog)
+    saved = draft.preparation.model_dump(by_alias=True)
+    plan = saved["strategy"]["plan"]
+    assert plan["actions"][0]["suggestedOwner"] == "해외영업"
+    assert plan["actions"][0]["completionCriterion"] == "판매 조건에 동의한 회신을 받습니다."
+    assert plan["writing"][0]["evaluationCriterion"] == "시장 진입 가능성"
+    assert ProposalPreparation.model_validate(saved) == draft.preparation
+    strategy["decision"] = "NO_GO"
+    assert _parse_model_response(payload, catalog)[0].preparation.strategy.plan is None
+    strategy["decision"] = "HOLD"
+    strategy["plan"]["actions"] *= 5
+    assert len(_parse_model_response(payload, catalog)[0].preparation.strategy.plan.actions) == 5
+    strategy["plan"]["actions"].append(strategy["plan"]["actions"][0])
+    fallback, _ = _parse_model_response(payload, catalog)
+    assert fallback.preparation.strategy.plan is None
+    assert fallback.preparation.strategy == draft.preparation.strategy.model_copy(
+        update={"plan": None},
+    )
+    assert fallback.preparation.eligibility_checklist == draft.preparation.eligibility_checklist
 
 
 def test_compact_model_output_restores_api_defaults() -> None:
@@ -555,6 +818,68 @@ def test_supplements_submission_forms_omitted_by_model() -> None:
         if item.title == "참여확인서"
     )
     assert supplemented.source.location == "붙임2. 제출서류 양식.zip"
+
+
+def test_supplemented_requirements_respect_saved_certificates_and_age() -> None:
+    from tests.domains.analysis.proposals.test_attachment_fields import configured
+
+    request = document(with_attachment=False)
+    request.evaluation_settings = configured()
+    cert = request.evaluation_settings.data.company.certifications[0]
+    cert.name = "기업부설연구소 인정서"
+    cert.expires_on = None
+    request.content_text = (
+        "신청기관은 기업부설연구소 인정서를 보유해야 합니다. "
+        "국내기업은 창업 1년 이상 경과하여야 합니다. "
+        "공동기관은 별도 인증서를 보유해야 합니다."
+    )
+    proposal = asyncio.run(ProposalRunner().generate(request, result()))
+    _retain_verified_source_references(proposal, request)
+    items = proposal.preparation.eligibility_checklist
+    confirmed = [
+        i for i in items if i.company_evidence_level == CompanyEvidenceLevel.USER_CONFIRMED
+    ]
+    assert len(confirmed) == 2
+    assert all(i.condition_score == 100 for i in confirmed)
+    assert any("기업부설연구소 인정서" in i.detail for i in confirmed)
+    assert any("2021-07-27" in i.detail for i in confirmed)
+    _build_preparation_highlights(proposal.preparation)
+    gaps = proposal.preparation.strategy.critical_gaps
+    assert all("운영 기간" not in gap.gap for gap in gaps)
+
+
+def test_proposal_uses_project_date_and_does_not_flag_optional_joint_role() -> None:
+    request = document(with_attachment=False)
+    quote = "공동연구개발기관은 선택 사항입니다."
+    request.content_text = quote
+    base = result()
+    from app.domains.analysis.schemas.result import Favorability
+    from tests.domains.analysis.workflow.test_graph import analysis
+
+    summary = analysis(Favorability.NOT_APPLICABLE).draft.comparison_summary
+    summary.application_deadline = (
+        "과제 신청은 2027년 1월 11일까지, 투자심사는 2027년 1월 18일까지입니다."
+    )
+    summary.required_partner = quote
+    base.comparison_summary = summary
+    context = json.loads(_compact_analysis_context(base))
+    assert context["applicationDeadline"] == summary.application_deadline
+    assert context["supportScale"] == summary.support_scale
+    assert context["applicantRequirements"] == summary.eligibility
+    assert all("breakdown" not in row for row in context["opportunityDimensions"])
+    proposal = asyncio.run(ProposalRunner().generate(request, base))
+    proposal.preparation.application_deadline = "2027-01-18"
+    item = proposal.preparation.eligibility_checklist[0]
+    item.title = "공동연구개발기관 참여"
+    item.source = RequirementSource(
+        origin=EvidenceOrigin.NOTICE_BODY, section_title="신청자격", excerpt=quote,
+    )
+    _retain_verified_source_references(proposal, request, base)
+    assert proposal.preparation.application_deadline == "2027-01-11"
+    level = proposal.preparation.eligibility_checklist[0].requirement_level
+    assert level == RequirementLevel.OPTIONAL
+    _build_preparation_highlights(proposal.preparation)
+    assert all("공동연구" not in g.gap for g in proposal.preparation.strategy.critical_gaps)
 
 
 def test_supplements_high_confidence_eligibility_requirements_from_source() -> None:
@@ -758,6 +1083,8 @@ def test_proposal_generation_uses_actual_profile_and_clears_model_demo_flag() ->
         workflow = TwoStageAnalysisWorkflow(BaseWorkflow(result()), runner)
         generated = await workflow.analyze(document())
         prompt = runner._draft_model.ainvoke.call_args.args[0]
+        runner._draft_model.ainvoke.assert_awaited_once()
+        assert "strategy.keyPhrases" in prompt
         assert "BISTelligence" in prompt
         assert "SYNTHETIC_DEMO" not in prompt and "DEMO-NEED-GPU" not in prompt
         assert generated.proposal.uses_demo_profile is False

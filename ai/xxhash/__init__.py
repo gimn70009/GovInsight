@@ -8,6 +8,7 @@ the required API available with the Python standard library.
 from __future__ import annotations
 
 from hashlib import blake2b
+
 type Buffer = bytes | bytearray | memoryview
 
 __version__ = "pure-python-compat"

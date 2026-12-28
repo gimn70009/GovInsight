@@ -180,16 +180,104 @@ class Harness:
         assert not self.unexpected, self.unexpected
 
 
+async def manual_proposal(browser, score):
+    h = await Harness(browser).start()
+    gate = Gate()
+    calls = []
+
+    async def prepare(route):
+        calls.append(route.request.method)
+        gate.started.set()
+        await gate.release.wait()
+        if len(calls) == 1:
+            await route.fulfill(status=502, json=dict(isSuccess=False, message="제안 생성에 실패했습니다."))
+            return
+        result["proposal"].update(draftStatus="STRATEGY_READY", preparation=dict(
+            meetingAgenda=[], submissionDocuments=[], eligibilityChecklist=[],
+            strategy=dict(decision="HOLD", decisionReason="직접 신청 대신 공급 조건을 확인합니다.",
+                          recommendedProject="공정 실증 협의", capabilityMatches=[], criticalGaps=[],
+                          stopCriteria=[])))
+        await route.fulfill(json=dict(isSuccess=True, data=True))
+
+    try:
+        result = analysis("NOT_RECOMMENDED")
+        result.update(eligibility="INELIGIBLE", opportunity=dict(score=80, priority="NORMAL",
+            dimensions=[dict(type="COMPANY_FIT", score=score, reason="기술이 일부 연결됩니다.")]))
+        h.states[1] = detail(pending=False, result=result)
+        await h.page.route("**/api/document-detections/1/proposal-prepare", prepare)
+        await h.page.set_viewport_size({"width": 390, "height": 980})
+        await h.open(analysis_tab=False)
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        button = h.page.get_by_role("button", name="사업 제안 생성", exact=True)
+        writer = await h.page.locator(".proposal-writer").element_handle()
+        await expect(h.page.locator(".proposal-writer__empty")).to_have_text("수집된 첨부파일이 없습니다.")
+        assert not calls
+        notice = h.page.locator(".brief-fit-notice")
+        if score >= 60:
+            await expect(notice).to_have_count(0)
+            await expect(h.page.locator(".brief-preview")).to_contain_text("제조 AI 역량")
+            await expect(button).to_have_count(0)
+            return
+        await expect(notice.locator("svg")).to_be_visible()
+        await expect(h.page.locator(".brief-preview, .proposal-draft-panel")).to_have_count(0)
+        await expect(h.page.get_by_text("우리 회사가 검토할 내용", exact=True)).to_have_count(0)
+        await expect(h.page.locator(".brief-fit-notice + .proposal-writer")).to_be_visible()
+        if score in (39, 40):
+            name = "proposal-notice" if score == 39 else "proposal-manual"
+            for width in (320, 390, 768, 1440):
+                await h.page.set_viewport_size({"width": width, "height": 980})
+                assert await notice.evaluate("el => el.scrollWidth <= el.clientWidth")
+                await notice.screenshot(path=str(OUT / f"{name}-{width}.png"))
+        if score < 40:
+            await expect(notice).to_contain_text("이 공고는 사업 제안을 생성하지 않습니다")
+            await expect(notice).to_contain_text("40점 미만")
+            await expect(button).to_have_count(0)
+            return
+        await expect(notice).to_contain_text(f"적합도는 {score}점입니다")
+        await expect(notice.get_by_role("button", name="사업 제안 생성", exact=True)).to_be_visible()
+        await button.click()
+        await asyncio.wait_for(gate.started.wait(), 4)
+        await expect(h.page.locator(".brief-progress")).to_be_visible()
+        await expect(h.page.locator(".brief-preview, .brief-fit-notice")).to_have_count(0)
+        await expect(button).to_have_count(0)
+        assert await h.page.locator(".drawer--detail").evaluate("el => el.scrollWidth <= el.clientWidth")
+        gate.release.set()
+        await expect(notice.get_by_role("alert")).to_contain_text("실패")
+        await button.click()
+        strategy = h.page.locator("#proposal-strategy")
+        await expect(strategy).to_contain_text("직접 신청 대신 공급 조건")
+        await expect(notice).to_have_count(0)
+        await expect(strategy.locator("header .badge")).to_have_text("AI 제안")
+        await expect(h.page.locator(".brief-progress")).to_have_count(0)
+        await expect(h.page.locator(".proposal-preparation + .proposal-writer h3")).to_have_text("제안서 초안")
+        assert await writer.evaluate("el => el.isConnected")
+        await expect(h.page.locator(".detail-tabs button.active")).to_have_text("사업 제안")
+        assert calls == ["POST", "POST"]
+    finally:
+        gate.release.set()
+        await h.close()
+
+
 async def waiting_to_ready(browser):
     h = await Harness(browser).start()
     try:
         await h.open()
         await expect(h.page.get_by_text(WAITING, exact=True)).to_be_visible()
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        await expect(h.page.locator(".brief-progress svg")).to_be_visible()
+        await expect(h.page.locator(".proposal-writer")).to_be_visible()
         h.states[1] = detail(result=analysis())
         await h.tick()
+        await expect(h.page.locator(".brief-preview")).to_be_visible()
+        await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.locator(".summary-text")).to_have_text(SUMMARY)
         await h.page.get_by_role("button", name="사업 제안", exact=True).click()
-        await expect(h.page.locator(".proposal-draft-empty")).to_contain_text("별도로 준비")
+        await expect(h.page.locator(".brief-progress svg")).to_have_css("animation-name", "brief-spin")
+        await expect(h.page.locator(".brief-progress")).to_have_text("")
+        await expect(h.page.locator(".brief-preview")).to_contain_text("제조 AI 역량을 검토합니다.")
+        await expect(h.page.locator(".brief-progress")).to_be_visible()
+        OUT.mkdir(parents=True, exist_ok=True)
+        await h.page.locator(".brief-preview").screenshot(path=str(OUT / "proposal-loading.png"))
         h.states[1] = detail(pending=False, result=analysis("READY"))
         await h.tick()
         await expect(h.page.locator(".proposal-draft-panel")).to_contain_text(READY_TEXT)
@@ -249,8 +337,13 @@ async def retry_errors(browser):
         await h.tick()
         await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.get_by_text(WAITING, exact=True)).to_be_visible()
+        await h.page.get_by_role("button", name="사업 제안", exact=True).click()
+        await expect(h.page.locator(".brief-progress svg")).to_be_visible()
+        await expect(h.page.locator(".proposal-writer")).to_be_visible()
         h.states[1] = detail(result=analysis())
         await h.tick()
+        await expect(h.page.locator(".brief-preview")).to_be_visible()
+        await h.page.get_by_role("button", name="공고 분석", exact=True).click()
         await expect(h.page.locator(".summary-text")).to_have_text(SUMMARY)
         h.replies[1].append(Reply(status=503))
         await h.tick()
@@ -441,14 +534,197 @@ async def list_refreshes_until_analysis_finishes(browser):
         await h.close()
 
 
+async def legacy_company_wording(browser, width):
+    h = Harness(browser)
+    result = analysis("READY", "회사 프로필에는 지원 이력이 없습니다.")
+    connections = [
+        "이번 공고의 반도체 분야는 우리 회사의 제조 데이터 분석 경험과 연결됩니다.",
+        "OEE 시스템에서 로그 분석을 자동화했습니다. 이 경험은 설비 가동 분석 역량을 보여줍니다.",
+        "진행 중인 예지보전 과제의 성능은 아직 검증되지 않았습니다.",
+        "사업화 평가에서 현장 구축 경험은 강점입니다. 반복 판매 실적은 별도 근거가 필요합니다.",
+    ]
+    result["proposal"]["sections"][0]["body"] = "\n\n".join(connections)
+    result["proposal"]["sections"][1]["body"] = (
+        "회사 프로필에는 해당 1단계 지원 이력이 없어 현재 회사 정보에서 확인되지 않습니다.\n\n"
+        "사업자등록 정보와 기업부설연구소 인정서를 확인합니다."
+    )
+    h.states[1] = detail(pending=False, result=result)
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 1000})
+        await h.open()
+        await expect(h.page.locator(".summary-text")).to_have_text("우리 회사 정보에는 지원 이력이 없습니다.")
+        company_card = h.page.locator(".notice-insights .proposal-step").first
+        await expect(company_card.locator("h4")).to_have_text("우리 회사와 연결되는 부분")
+        await expect(company_card.locator("p")).to_have_text(connections)
+        gaps = await company_card.locator("p").evaluate_all(
+            "ps => ps.slice(1).map((p, i) => p.getBoundingClientRect().top - ps[i].getBoundingClientRect().bottom)"
+        )
+        assert gaps == [4] * (len(connections) - 1)
+        assert await company_card.evaluate("el => el.scrollWidth <= el.clientWidth")
+        paragraphs = h.page.locator(".notice-insights .proposal-step").nth(1).locator("p")
+        await expect(paragraphs).to_have_text([
+            "우리 회사 정보에서 해당 1단계 지원 이력이 확인되지 않습니다.",
+            "사업자등록 정보와 기업부설연구소 인정서를 확인합니다.",
+        ])
+        await expect(h.page.locator(".insight-grid")).to_contain_text("우리 회사 정보와 공고의 신청 조건")
+        await h.stopped()
+    finally:
+        await h.close()
+
+
+async def reanalysis_with_existing_result(browser, width, success):
+    h = Harness(browser)
+    h.list_rows[0].update(changeType="UNCHANGED_DOCUMENT", analysisStatus="COMPLETED", analysisAction="CHECKING")
+    h.list_rows[1].update(changeType="UNCHANGED_DOCUMENT", analysisStatus="COMPLETED", analysisAction="REUSED")
+    h.states[1] = dict(detail(pending=False, result=analysis("READY")), changeType="UNCHANGED_DOCUMENT",
+                       analysisStatus="COMPLETED", analysisAction="REANALYZING")
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 1000})
+        rows = h.page.locator(".document-row")
+        await expect(rows.first).to_contain_text("변경 없음")
+        await expect(rows.first).to_contain_text("분석 대상 확인 중")
+        h.list_rows[0]["analysisAction"] = "REANALYZING"
+        await h.page.clock.run_for(5001)
+        await expect(rows.first).to_contain_text("재분석 중")
+        await expect(rows.last).to_contain_text("기존 분석 활용")
+        await h.open()
+        meta = h.page.locator(".document-meta")
+        await expect(meta).to_contain_text("재분석 중")
+        await expect(meta).to_contain_text("변경 없음")
+        await expect(h.page.get_by_text(SUMMARY, exact=True)).to_be_visible()
+        h.states[1]["analysisAction"] = "REANALYZED" if success else "REANALYSIS_FAILED"
+        if success:
+            h.states[1]["analysis"] = analysis("READY", "새 분석 결과입니다.")
+        await h.tick()
+        await expect(meta).to_contain_text("재분석 완료" if success else "재분석 실패")
+        await expect(h.page.get_by_text("새 분석 결과입니다." if success else SUMMARY, exact=True)).to_be_visible()
+        if not success:
+            await expect(h.page.get_by_text("재분석에 실패해 이전 분석 결과를 표시합니다.")).to_be_visible()
+        await h.stopped()
+    finally:
+        await h.close()
+
+
+async def opportunity_prose(browser, width):
+    h = Harness(browser)
+    priority, score = ("LOW", 43) if width == 390 else ("NORMAL", 72)
+    h.list_rows[0].update(opportunityPriority=priority, opportunityScore=score)
+    await h.start()
+    try:
+        await h.page.set_viewport_size({"width": width, "height": 920})
+        result = analysis("READY", "공동연구 과제 발굴을 위한 기술협력 수요조사입니다.\n\n"
+                                   "국내기관은 2027년 1월 25일까지 국문 수요조사서를 제출합니다.")
+        result["keyPoints"] = [f"공고의 주요 조건 {i}입니다." for i in range(1, 8)]
+        insight = "국내기관은 2027년 1월 25일까지 국문 수요조사서를 제출합니다."
+        result["proposal"]["sections"][1]["body"] = insight
+        result["opportunity"] = dict(
+            settingsRevision=2, totalScore=score, priority=priority,
+            dimensions=[
+                dict(type="COMPANY_FIT", score=100,
+                     reason="관심 산업 중 반도체가 공고의 지원 대상에 포함됩니다.",
+                     breakdown=[
+                         dict(label="관심 산업", score=40, maximum=40, description="반도체가 포함됩니다.",
+                              quote="지원 분야는 반도체, 디스플레이입니다."),
+                         dict(label="기술·과업", score=40, maximum=40, description="과업이 일치합니다."),
+                         dict(label="참여 역할", score=20, maximum=20, description="역할이 일치합니다."),
+                     ]),
+                dict(type="BUSINESS_VALUE", score=45, reason="기존 사업 매력도 근거입니다."),
+                dict(type="FEASIBILITY", score=45, reason="중소기업 2개사가 필요합니다. 세부 점수의 합은 55점이지만 신청 자격 여부가 확인되지 않아 실행 가능성을 45점으로 제한했습니다."),
+                dict(type="URGENCY", score=35, reason="신청 마감은 2027년 1월 25일입니다. 마감까지 21일 남았습니다."),
+            ])
+        weights = [50, 20, 20, 10]
+        if width == 390:
+            weights = [40, 35, 20, 5]
+            result["opportunity"]["weights"] = weights
+        h.states[1] = detail(pending=False, result=result)
+        list_badge = h.page.locator(".document-row__importance .badge").first
+        colors = "node => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor]"
+        list_colors = await list_badge.evaluate(colors)
+        await h.open()
+        paragraphs = h.page.locator(".analysis-hero .summary-text p")
+        await expect(paragraphs).to_have_count(2)
+        await expect(paragraphs.last).to_contain_text("2027년 1월 25일")
+        await expect(h.page.locator(".key-points li")).to_have_text([
+            f"{i}공고의 주요 조건 {i}입니다." for i in range(1, 8)
+        ])
+        await expect(h.page.locator(".proposal-step p").last).to_have_text(insight)
+        await expect(h.page.locator(".proposal-step p strong")).to_have_text("2027년 1월 25일까지")
+        intro = await paragraphs.first.bounding_box()
+        icon = await h.page.locator(".analysis-hero h3 svg").bounding_box()
+        assert abs(intro["x"] - icon["x"]) < 1
+        gap = await paragraphs.evaluate_all(
+            "(p) => p[1].getBoundingClientRect().top - p[0].getBoundingClientRect().bottom"
+        )
+        assert abs(gap - 4) < 0.5, gap
+        card = h.page.locator(".opportunity-card")
+        assert await card.locator(".opportunity-total .badge").evaluate(colors) == list_colors
+        await expect(card).to_contain_text("기존 사업 매력도 근거입니다.")
+        await expect(card).not_to_contain_text("설정 버전")
+        await expect(card).to_contain_text("관심 산업 중 반도체가 공고의 지원 대상에 포함됩니다.")
+        await expect(card.locator(".opportunity-row p")).to_have_count(4)
+        await expect(card.locator(".opportunity-row__label strong")).to_have_text(
+            ["회사 적합도", "사업 매력도", "실행 가능성", "긴급도"]
+        )
+        await expect(card.locator(".opportunity-row__label span")).to_have_text(["100", "45", "45", "35"])
+        await expect(card.locator(".opportunity-days")).to_have_text("21일")
+        for row_element in await card.locator(".opportunity-row").all():
+            metric = await row_element.locator(".opportunity-row__metric").bounding_box()
+            reason = await row_element.locator("p").bounding_box()
+            if width == 1440:
+                assert reason["x"] > metric["x"] + metric["width"]
+                # Single-line reasons are vertically centered next to the bar.
+                assert abs(reason["y"] - metric["y"] - max(0, metric["height"] - reason["height"]) / 2) < 1
+            else:
+                assert reason["y"] > metric["y"] + metric["height"]
+                assert abs(reason["x"] - metric["x"]) < 1
+        await expect(card.locator("summary, details")).to_have_count(0)
+        for text in ("근거 확인", "40/40", "20/20", "세부 점수", "45점으로 제한"):
+            await expect(card).not_to_contain_text(text)
+        toggle = card.get_by_role("button", name="점수 산정 기준")
+        button = await toggle.bounding_box()
+        badge = await card.locator(".opportunity-total .badge").bounding_box()
+        assert button["height"] == badge["height"] == 24
+        assert abs(button["y"] - badge["y"]) < 1
+        first, second = [await item.bounding_box() for item in await card.locator(".insight-card").all()]
+        assert abs(first["width"] - second["width"]) < 1
+        if width == 1440:
+            assert first["y"] == second["y"] and first["x"] < second["x"]
+        else:
+            assert first["x"] == second["x"] and first["y"] < second["y"]
+        await expect(card.locator(".score-guide")).to_be_hidden()
+        await toggle.click()
+        await expect(card.locator(".score-guide")).to_be_visible()
+        await expect(card.locator(".score-guide dd")).to_have_text([f"{value}%" for value in weights])
+        assert await card.locator(".score-guide__bar span").evaluate_all(
+            "segments => segments.map(node => Number(getComputedStyle(node).flexGrow))"
+        ) == weights
+        await expect(card.locator(".score-guide__limit")).to_contain_text("최대 49점")
+        await expect(card).not_to_contain_text("관심 산업 40/40")
+        assert await card.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+        await toggle.click()
+        await expect(card.locator(".score-guide")).to_be_hidden()
+    finally:
+        await h.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL", "msedge"))
         try:
             await list_refreshes_until_analysis_finishes(browser)
+            await opportunity_prose(browser, 1440)
+            await opportunity_prose(browser, 390)
+            await legacy_company_wording(browser, 1440)
+            await legacy_company_wording(browser, 390)
+            await reanalysis_with_existing_result(browser, 1440, True)
+            await reanalysis_with_existing_result(browser, 390, False)
             await failure_labels_and_readable_reason(browser, 1440)
             await failure_labels_and_readable_reason(browser, 390)
             await waiting_to_ready(browser)
+            for score in (0, 39, 40, 59, 60):
+                await manual_proposal(browser, score)
             await terminal_without_result(browser, False)
             await terminal_without_result(browser, True)
             await initial_terminal(browser)

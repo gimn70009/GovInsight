@@ -6,11 +6,11 @@ import java.util.regex.Pattern;
 
 /** Lists within a cell, with explicit row scope and item-specific notes. No filename rules. */
 final class GroupedSubmissionTable {
-    private static final String DOCUMENT = "체크리스트|계획서|신청서|공적조서|동의서|확인서|증명서|증명원|확약서|서약서|추천서|제안서|보고서|재무제표|등록증|등기부등본|등본|초본|증빙서류|증빙자료|증빙서|이력서|공문|발표자료|계약서|협약서|검토서|신고증";
-    private static final Pattern BULLET = Pattern.compile("(?:^|(?<=\\s)|(?<=⏎))(?:[-–—•▪◦●○·]|[①-⑳]|\\d{1,2}[.)])\\s*");
+    private static final String DOCUMENT = "체크리스트|계획서|신청서|공적조서|동의서|확인서|증명서|증명원|확약서|서약서|추천서|제안서|보고서|재무제표|등록증|등기부등본|등본|초본|증빙서류|증빙자료|증빙서|이력서|공문|발표자료|계약서|협약서|검토서|신고증|고유번호증|운영규정|허가증|검토표|점검표|인감계";
+    private static final Pattern BULLET = Pattern.compile("(?:^|(?<=\\s)|(?<=⏎))(?:[-–—•▪◦●○·]|[①-⑳\\x{F02B1}-\\x{F02C4}]|\\d{1,2}[.)])\\s*");
     private static final Pattern NEGATIVE = Pattern.compile("제출\\s*(?:불필요|면제|생략)|제출하지|미제출|대체|대신");
     private static final Pattern CONDITIONAL = Pattern.compile("해당|경우|한함|한하여|한해|필요\\s*시|기관만|기업만|과제만|또는|택\\s*1");
-    private static final Pattern GROUP = Pattern.compile("공통|필수(?:제출)?|선택(?:제출)?|해당시(?:제출)?|.*(?:기관|기업|법인|개인|신청자|사업자|연구|과제|대상)(?:만)?(?:제출|의경우)?");
+    private static final Pattern GROUP = Pattern.compile("공통|필수(?:제출)?|선택(?:제출)?|해당시(?:제출)?|.*(?:기관|기업|법인|개인|신청자|사업자|연구|과제|대상|대학|업체|단체|학생)(?:[(（][^()（）]{1,30}[)）])?(?:만)?(?:제출|의경우)?");
     private record Item(String title, String quote, String condition, String context) {}
     private GroupedSubmissionTable() {}
 
@@ -27,7 +27,7 @@ final class GroupedSubmissionTable {
         int name = names.getFirst(), group = groups.getFirst();
         // A numeric 구분 column is a row number, not a recipient/obligation group.
         if (Arrays.stream(rows).skip(1).noneMatch(row ->
-                GROUP.matcher(row.split("\\t", -1)[group].replaceAll("\\s+", "")).matches())) return null;
+                GROUP.matcher(SubmissionMatrix.compact(row.split("\\t", -1)[group])).matches())) return null;
         boolean listed = Arrays.stream(rows).skip(1).anyMatch(row -> items(row.split("\\t", -1)[name]).size() > 1);
         if (!listed) return null;
         if (!headers.get(name).startsWith("제출") && !context.matches("(?s).*(?:제출|신청|접수|구비)\\s*(?:서류|자료).*")) return null;
@@ -35,7 +35,7 @@ final class GroupedSubmissionTable {
         var result = new ArrayList<SubmissionDocument>();
         for (int r = 1; r < rows.length; r++) {
             String[] row = rows[r].split("\\t", -1);
-            String target = row[group].strip(), compact = target.replaceAll("\\s+", "");
+            String target = row[group].replace('⏎', ' ').replaceAll("\\h+", " ").strip(), compact = target.replaceAll("\\s+", "");
             if (!GROUP.matcher(compact).matches() || NEGATIVE.matcher(target).find()) continue;
             var extras = new ArrayList<String>();
             for (int c = 0; c < row.length; c++) if (c != name && c != group && !row[c].isBlank()) extras.add(row[c].strip());
@@ -65,6 +65,11 @@ final class GroupedSubmissionTable {
         return result;
     }
 
+    // Hancom exports may encode circled list numbers as private-use characters.
+    static String comparisonQuote(String quote) {
+        return quote.replaceFirst("^[①-⑳\\x{F02B1}-\\x{F02C4}]\\h*", "");
+    }
+
     private static List<Item> items(String cell) {
         var boundaries = new TreeSet<Integer>();
         boundaries.add(0); boundaries.add(cell.length());
@@ -77,6 +82,7 @@ final class GroupedSubmissionTable {
             String part = cell.substring(positions.get(i - 1), positions.get(i)).replaceAll("^[ ⏎]+|[ ⏎]+$", "");
             if (part.isBlank()) continue;
             if (!part.startsWith("·") && !part.startsWith("※")) parent = "";
+            if (part.matches("^(?:ㅇ\\h*)?(?:접수|신청|제출)\\h*(?:마감|기한|기간|방법|문의).*")) break;
             String[] noteParts = part.split("※", 2);
             String note = noteParts.length == 2 ? noteParts[1].strip() : "";
             String value = BULLET.matcher(noteParts[0]).replaceFirst("").strip();
@@ -96,6 +102,7 @@ final class GroupedSubmissionTable {
             String title = Pattern.compile("또는|택\\s*1").matcher(value).find() ? value
                     : value.split("\\s+(?:원본|사본)(?=\\s|$)|\\s+(?:각\\s*)?\\d+\\s*(?:부|매)(?=\\W|$)|[:：]", 2)[0];
             title = title.replaceFirst("^[(（]해당\\s*시[)）]\\s*", "").strip().replaceFirst("\\s*[(（]해당\\s*시[)）]$", "");
+            if (part.matches("^(?:ㅇ|☞)\\h*.*(?:홈페이지|온라인|https?://).*")) continue;
             if (title.length() > 150 || !Pattern.compile("(?:" + DOCUMENT + ")(?=$|\\s|[(（])").matcher(title).find()) {
                 if (!result.isEmpty() && !BULLET.matcher(part).lookingAt()) {
                     Item old = result.removeLast();

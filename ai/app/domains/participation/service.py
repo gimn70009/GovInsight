@@ -279,7 +279,7 @@ async def rewrite(
     model=None,
     on_progress: Callable[[RewriteResponse], Awaitable[None]] | None = None,
 ) -> RewriteResponse:
-    """Use one source-extraction call for the four-field company conditions contract."""
+    """Use focused extraction for the seven company criteria and the older four-field format."""
     if is_focused(request):
         return await extract_focused(request, model, on_progress)
     unavailable = RewriteResponse(

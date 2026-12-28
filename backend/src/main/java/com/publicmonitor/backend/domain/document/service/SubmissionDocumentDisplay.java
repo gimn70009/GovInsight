@@ -60,7 +60,9 @@ final class SubmissionDocumentDisplay {
             if (target.equals(item.detail()) || target.contains("\n")) {
                 for (String line : target.split("\\R")) if (CONDITION.matcher(line).find()) conditions.add(readable(line));
             } else if (!target.equals("원문에 명시된 제출 대상") && !target.equals("신청기관")) {
-                conditions.add(CONDITION.matcher(target).find() ? readable(target) : "제출 대상: " + target);
+                if (target.endsWith(" 경우") && "CONDITIONAL".equals(item.requirementLevel())) {
+                    conditions.add(target + "에 제출합니다.");
+                } else conditions.add(CONDITION.matcher(target).find() ? readable(target) : "제출 대상: " + target);
             }
         }
         if (item.detail() != null) for (String raw : item.detail().split("\\R")) {

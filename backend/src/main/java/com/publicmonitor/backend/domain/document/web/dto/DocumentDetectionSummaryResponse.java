@@ -23,7 +23,9 @@ public record DocumentDetectionSummaryResponse(
         OpportunityPriority opportunityPriority,
         @Schema(description = "마지막 확인 시각") LocalDateTime lastCheckedAt,
         @Schema(description = "분석 상태. 같은 버전의 저장 결과와 최신 실행 기준: PENDING/COMPLETED/FAILED")
-        com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus analysisStatus
+        com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus analysisStatus,
+        @Schema(description = "이번 감지에서 수행한 분석 작업. 과거 기록은 null")
+        com.publicmonitor.backend.domain.document.entity.AnalysisAction analysisAction
 ) {
     public DocumentDetectionSummaryResponse(
             Long detectionId,
@@ -41,7 +43,7 @@ public record DocumentDetectionSummaryResponse(
                 null, detectionId, documentId, versionId, organizationName, boardName, title,
                 changeType, attachmentCount, importance, null, null, lastCheckedAt,
                 importance == null ? com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus.PENDING
-                        : com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus.COMPLETED
+                        : com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus.COMPLETED, null
         );
     }
 }

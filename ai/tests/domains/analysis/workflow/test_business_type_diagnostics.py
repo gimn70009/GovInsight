@@ -6,8 +6,9 @@ import pytest
 from app.domains.analysis.schemas.request import AnalysisAttachmentRequest
 from app.domains.analysis.workflow.business_type import (
     diagnose_business_type,
-    validated_business_type,
+    reviewed_business_type,
 )
+from app.domains.analysis.workflow.business_type_retry import _passages
 from tests.domains.analysis.workflow.test_business_type import TEXT, assessment
 from tests.domains.analysis.workflow.test_graph import document
 
@@ -89,15 +90,45 @@ def test_future_and_negative_support_remain_rejected():
         assert diagnose_business_type(value, current).reason == "UNSUPPORTED_EVIDENCE"
 
 
-def test_all_quotes_must_pass_and_failure_index_is_reported():
+def test_discard_invalid_supplement_only_when_first_quote_proves_type():
     value = assessment(sources=[
         dict(origin="NOTICE_BODY", excerpt=TEXT),
         dict(origin="NOTICE_BODY", excerpt="원문에 없는 근거 문장입니다."),
     ])
     result = diagnose_business_type(value, document().model_copy(update={"content_text": TEXT}))
-    assert result.reason == "QUOTE_MISMATCH"
+    assert result.reason == "VALIDATED_PRIMARY"
     assert result.source_index == 1
-    assert result.assessment is None
+    assert result.assessment.sources == value.sources[:1]
+    assert result.assessment.details == []
+    assert result.assessment.explanation == TEXT
+    assert len(value.sources) == 2
+    missing = document().model_copy(update={"content_text": value.sources[1].excerpt})
+    assert diagnose_business_type(value, missing).reason == "QUOTE_MISMATCH"
+    wrong = value.model_copy(update={"primary_type": "RND"})
+    current = document().model_copy(update={"content_text": TEXT})
+    assert diagnose_business_type(wrong, current).reason == "TYPE_ACTIVITY_MISMATCH"
+
+
+@pytest.mark.parametrize("flat", [True, False])
+def test_repeated_first_heading_preserves_actual_table_but_not_appendix(flat):
+    table = "1-3. 사업비 지원 규모 및 기간\n[표]\n구분\tR&D\n지원규모\t총 10억원 내외"
+    if flat:
+        table = table.replace("\n[표]\n", " * 규모는 변경 가능 ")
+        table = table.replace("\t", " ").replace("\n", " ")
+    text = (
+        "< 목 차 >\n1. 사업개요\n2. 지원내용\n[별첨1] 작성 안내\n1\n사업 개요\n"
+        + "일반 안내 " * 200 + "\n□ 지원내용: " + TEXT + "\n" + table
+        + "\n[별첨1] 신청서\n연구개발 예시 지원금"
+    )
+    if flat:
+        text = text.replace("\n", " ")
+    current = document().model_copy(update={"content_text": text})
+    passages = [item.excerpt for item in _passages(current, 10000)]
+    assert table in passages
+    assert any(TEXT in item for item in passages)
+    assert all(item in text and "예시 지원금" not in item for item in passages)
+    value = assessment(primaryType="RND", sources=[dict(origin="NOTICE_BODY", excerpt=table)])
+    assert diagnose_business_type(value, current).reason == "VALIDATED"
 
 
 def test_logging_correlates_ids_without_source_text_or_file_names(caplog):
@@ -111,7 +142,8 @@ def test_logging_correlates_ids_without_source_text_or_file_names(caplog):
     logger.addHandler(caplog.handler)
     try:
         with caplog.at_level(logging.INFO, logger=logger.name):
-            assert validated_business_type(value, current) is None
+            result, _ = reviewed_business_type(value, current)
+            assert result is None
     finally:
         logger.removeHandler(caplog.handler)
     assert "detection_id=10 version_id=30 reason=SOURCE_TEXT_UNAVAILABLE" in caplog.text

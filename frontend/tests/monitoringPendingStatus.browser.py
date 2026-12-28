@@ -101,6 +101,9 @@ async def main():
         await screenshot("idle")
         activity.update(running=True, runId=4, status="COLLECTED")
         await refresh(RUNNING)
+        await expect(run).to_have_accessible_name("모니터링 진행 중")
+        await expect(run).to_have_accessible_description("완료 후 대기 중인 예약이 먼저 실행돼요")
+        await expect(run).to_be_disabled()
         await screenshot("running")
 
         # Poll source configuration, without a reload or changing an unsaved draft.

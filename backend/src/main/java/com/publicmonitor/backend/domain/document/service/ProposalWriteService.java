@@ -20,6 +20,7 @@ public class ProposalWriteService {
     private final ProposalSourceService sources;
     private final PythonProposalWriterClient writer;
     private final ProposalDraftStore drafts;
+    private final ProposalInspectionService inspections;
     private final ConcurrentHashMap<JobKey, Job> running = new ConcurrentHashMap<>();
 
     public ProposalWriteResponse write(Long userId, Long detectionId, ProposalWriteRequest request) {
@@ -35,7 +36,16 @@ public class ProposalWriteService {
             String generationId = userId + ":" + request.attachmentId() + ":" + request.partIndex() + ":" + id;
             var input = sources.prepare(detectionId, request.source()).regeneration(
                     generationId, request.feedback(), previous.result());
+            if (request.selectedTitles() != null) {
+                input = inspections.select(input, request.selectedTitles());
+            } else {
+                var original = input.templateText();
+                if (input.previousSections().stream().anyMatch(section -> !original.contains(section.sourceQuote()))) {
+                    input = inspections.withOriginalSupplement(input);
+                }
+            }
             var next = writer.write(input);
+            checkSelection(request.source(), next);
             if (!completed(next)) return "COMPLETED".equals(next.status()) ? ProposalWriteResponse.unavailable() : next;
             return drafts.replace(userId, detectionId, request.source(), request.expectedRevision(), id, next);
         });
@@ -89,7 +99,7 @@ public class ProposalWriteService {
     }
 
     public ProposalTemplateResponse inspect(Long detectionId, ProposalWriteRequest source) {
-        return writer.inspect(sources.prepare(detectionId, source));
+        return inspections.inspect(sources.prepare(detectionId, source), source.forceRefresh()).summary();
     }
 
     private boolean completed(ProposalWriteResponse response) {
@@ -98,10 +108,22 @@ public class ProposalWriteService {
 
     private ProposalWriteResponse generate(Long userId, Long detectionId, ProposalWriteRequest request) {
         var saved = drafts.reuse(userId, detectionId, request);
-        if (saved.isPresent()) return saved.get();
-        var response = writer.write(sources.prepare(detectionId, request));
-        if (completed(response)) return drafts.save(userId, detectionId, request, response);
+        if (saved.isPresent()) return checkSelection(request, saved.get());
+        var input = sources.prepare(detectionId, request);
+        if (request.selectedTitles() != null) input = inspections.select(input, request.selectedTitles());
+        var response = checkSelection(request, writer.write(input));
+        if (completed(response)) return checkSelection(request, drafts.save(userId, detectionId, request, response));
         return "COMPLETED".equals(response.status()) ? ProposalWriteResponse.unavailable() : response;
+    }
+
+    private ProposalWriteResponse checkSelection(ProposalWriteRequest request, ProposalWriteResponse result) {
+        if (request.selectedTitles() != null && completed(result)) {
+            var actual = result.sections().stream().map(ProposalWriteResponse.Section::title).toList();
+            if (actual.size() != request.selectedTitles().size() || !actual.containsAll(request.selectedTitles())) {
+                throw new DocumentDetectionException(DocumentDetectionResponseCode.PROPOSAL_DRAFT_CONFLICT);
+            }
+        }
+        return result;
     }
 
     private record JobKey(Long userId, Long versionId, Long attachmentId, int partIndex) {}

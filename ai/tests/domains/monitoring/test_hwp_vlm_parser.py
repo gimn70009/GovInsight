@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,6 +47,10 @@ def test_hwp_converts_original_and_uses_same_ocr_contract():
     ocr = FakeOcr()
     parsed = HwpVlmParser(Local(), ocr, converter).parse(Path("sample.hwp"))
     assert called == [Path("sample.hwp")] and ocr.calls == 2
+    index = json.loads(parsed.page_texts_json)
+    assert index["converted"] is True
+    assert index["pages"][0][0] == "제출서류\n신청서\n필수"
+    assert "[표]" in index["pages"][0][1]
     assert "[표]" in parsed.text and "신청자격\n중소기업" in parsed.text
     assert parsed.warning is None
 
@@ -84,6 +89,7 @@ def test_partial_visual_reading_keeps_full_local_text():
     assert result.text.endswith(Local().parse(None).text)
     assert "[PDF 2페이지 시각 판독]" not in result.text
     assert result.warning == "다른 페이지 한도"
+    assert json.loads(result.page_texts_json)["pages"][1] == ["신청자격\n중소기업"]
 
 
 @pytest.mark.parametrize("state", ["disabled", "missing-key", "budget", "files"])
@@ -110,6 +116,21 @@ def test_no_visual_result_keeps_native_table_structure():
         Local(), ocr, SimpleNamespace(convert=lambda p: converted()),
     ).parse(Path("a.hwp"))
     assert result.text == Local().parse(None).text and result.warning is None
+    assert json.loads(result.page_texts_json)["pages"] == [[p] for p in converted().page_texts]
+
+
+def test_conversion_page_text_survives_ocr_failure():
+    ocr = FakeOcr()
+
+    def fail(*args):
+        raise TimeoutError()
+
+    ocr.enhance = fail
+    result = HwpVlmParser(Local(), ocr, SimpleNamespace(convert=lambda p: converted())).parse(
+        Path("sample.hwpx")
+    )
+    assert result.text == Local().parse(None).text
+    assert json.loads(result.page_texts_json)["pages"] == [[p] for p in converted().page_texts]
 
 
 @pytest.mark.parametrize("body", [

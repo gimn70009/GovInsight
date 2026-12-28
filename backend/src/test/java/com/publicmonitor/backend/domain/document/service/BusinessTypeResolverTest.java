@@ -27,17 +27,67 @@ class BusinessTypeResolverTest {
         "MARKET,전시회 참가와 해외진출을 지원합니다.",
         "FINANCE,운영 자금 융자를 지원합니다.",
         "WORKFORCE,신규 채용지원 및 직무교육을 제공합니다.",
-        "ADVISORY,시장조사 및 컨설팅을 수행합니다.",
+        "ADVISORY,기업 경영 컨설팅을 수행합니다.",
+        "SURVEY,시장조사 및 컨설팅을 수행합니다.",
+        "EXPORT,수출 상담회 참가를 지원합니다.",
+        "INVESTMENT,투자유치와 투자자 매칭을 지원합니다.",
+        "IP,해외 특허 출원 비용을 지원합니다.",
+        "STARTUP,창업 보육 프로그램을 제공합니다.",
+        "SAFETY,작업환경 개선을 지원합니다.",
+        "TRANSFER,공공 기술 이전을 지원합니다.",
         "SPACE,기업 입주 공간을 제공합니다.",
         "CERTIFICATION,수출기업에 해외 인증 취득비를 지원합니다.",
-        "WORKFORCE,생산설비 운영 인력의 직무교육을 지원합니다.",
+        "EDUCATION,생산설비 운영 인력의 직무교육을 지원합니다.",
         "RND,특허 보유 기업의 연구개발을 지원합니다."
     })
-    void 현재_지원_활동으로_10개_유형을_분류한다(String code, String text) {
+    void 현재_지원_활동으로_18개_유형을_분류한다(String code, String text) {
         var result = BusinessTypeResolver.resolve("기업 지원사업 모집", "□ 지원내용: " + text, List.of(), null, mapper);
         assertThat(result.code()).isEqualTo(code);
         assertThat(result.sources()).hasSize(1);
         assertThat(result.sources().getFirst().excerpt()).contains(text);
+    }
+
+    @Test
+    void 먼저_언급된_부가교육보다_핵심_설비구축을_우선한다() {
+        String education = "부가 지원: 사용자 교육을 제공합니다.";
+        String body = "□ 지원내용\n" + education + "\n핵심 지원: 공정자동화 시스템 구축을 지원합니다.";
+        String saved = mapper.writeValueAsString(Map.of("businessType", Map.of(
+                "primaryType", "EDUCATION", "explanation", education, "details", List.of(),
+                "sources", List.of(Map.of("origin", "NOTICE_BODY", "excerpt", education)))));
+        for (String analysis : List.of("", saved)) {
+            var result = BusinessTypeResolver.resolve("교육 연계 참여기업 모집", body, List.of(), analysis, mapper);
+            assertThat(result.code()).isEqualTo("ADOPTION");
+            assertThat(result.sources().getFirst().excerpt()).contains("공정자동화");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "QUALIFICATION,검증 개요,기량검증을 통과한 신청자의 체류자격 변경 지원",
+        "COST_RELIEF,시행 목적,고정비용에 사용이 가능한 바우처를 지원하여 경영부담을 완화",
+        "DATA,지원 내용,학습용 데이터를 구축하고 제공합니다.",
+        "WORK_EXPERIENCE,사업 개요,청년들이 직접 과업을 수행하면서 실전형 직무 역량을 강화하도록 지원",
+        "INTERNATIONAL,사업 목적,해외기관과 교류 프로그램을 운영합니다.",
+        "NETWORKING,지원 내용,기업 교류회 개최를 지원합니다."
+    })
+    void 실제_지원이_있는_구역에서만_보완한다(String code, String heading, String text) {
+        String body = "1. " + heading + "\n□ " + text;
+        var result = BusinessTypeResolver.resolve("사업 공고", body, List.of(), null, mapper);
+        assertThat(result.code()).isEqualTo(code);
+        assertThat(BusinessTypeResolver.resolve("사업 공고", "1. 신청자격\n" + text,
+                List.of(), null, mapper).code()).isNull();
+    }
+
+    @Test
+    void 이전_분류도_원문_인용으로_세분화한다() {
+        String quote = "직무교육을 제공합니다.";
+        String saved = mapper.writeValueAsString(Map.of("businessType", Map.of(
+                "primaryType", "WORKFORCE", "explanation", quote, "details", List.of(),
+                "sources", List.of(Map.of("origin", "NOTICE_BODY", "excerpt", quote)))));
+        assertThat(BusinessTypeResolver.resolve("기업 모집", quote, List.of(), saved, mapper).code())
+                .isEqualTo("EDUCATION");
+        assertThat(BusinessTypeResolver.resolve("기업 모집", "변경된 내용입니다.", List.of(), saved, mapper).code())
+                .isNull();
     }
 
     @Test
@@ -107,7 +157,7 @@ class BusinessTypeResolverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"clean-structured.txt,ADOPTION", "certification-hwpx.txt,CERTIFICATION", "certification-pdf.txt,CERTIFICATION"})
+    @CsvSource({"clean-structured.txt,SAFETY", "certification-hwpx.txt,CERTIFICATION", "certification-pdf.txt,CERTIFICATION"})
     void 실제_공고_원문을_유형별_하드코딩_없이_분류한다(String name, String code) throws Exception {
         String text = Files.readString(Path.of("src/test/resources/participation-conditions", name));
         var result = BusinessTypeResolver.resolve("참여기업 모집 공고", null, List.of(file("공고.pdf", text, AttachmentParseStatus.COMPLETED)), null, mapper);

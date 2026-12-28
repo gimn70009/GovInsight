@@ -72,6 +72,9 @@ public class MonitoringRun extends BaseEntity {
     @Column(name = "trigger_type", nullable = false, length = 20)
     private MonitoringTriggerType triggerType;
 
+    @Column(name = "reanalysis_enabled", nullable = false, columnDefinition = "NUMBER(1) DEFAULT 0")
+    private boolean reanalysisEnabled;
+
     @Column(name = "python_job_id", length = 100)
     private String pythonJobId;
 
@@ -117,6 +120,13 @@ public class MonitoringRun extends BaseEntity {
             LocalDateTime requestedAt
     ) {
         return new MonitoringRun(triggerType, totalSourceCount, requestedAt);
+    }
+
+    public static MonitoringRun create(MonitoringTriggerType triggerType, int totalSourceCount,
+                                       LocalDateTime requestedAt, boolean reanalysisEnabled) {
+        MonitoringRun run = create(triggerType, totalSourceCount, requestedAt);
+        run.reanalysisEnabled = reanalysisEnabled;
+        return run;
     }
 
     public void accept(String pythonJobId, LocalDateTime acceptedAt) {

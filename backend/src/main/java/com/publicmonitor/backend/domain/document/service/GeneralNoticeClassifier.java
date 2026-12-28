@@ -30,19 +30,20 @@ final class GeneralNoticeClassifier {
 
 
     enum Nature {
-        RESULT("일반 공고 · 결과 발표"), REGULATION("일반 공고 · 규정 고시"),
+        RESULT("일반 공고 · 결과 발표"), REGULATION("지침·규정 안내"),
+        DEMAND_SURVEY("사전 수요조사"), ADMINISTRATIVE("행정처분·승인"), BRIEFING("설명회·행사 안내"),
         AWARD("포상·표창 모집"), CONTEST("공모전·경진대회"), DESIGNATION_RECRUITMENT("지정 모집"), GENERAL("일반 공고");
         private final String label;
         Nature(String label) { this.label = label; }
         String label() { return label; }
     }
     private static final Pattern RESULT_ACTION = Pattern.compile(
-            "(?:선정|평가|심사|합격).{0,12}결과(?:를|을).{0,25}(?:공고|알립|안내|발표|통보)|(?:입상작|입상자|수상작|수상자|당선작|당선자)(?:을|를|은|는)?(?:다음|아래|붙임)?(?:(?:과|와)같이)?(?:발표합니다|공고합니다|알립니다|발표하였습니다|선정하였습니다)");
+            "(?:선정|평가|심사|합격).{0,12}결과(?:를|을).{0,25}(?:공고|알립|안내|발표|통보)|(?:합격자|입상작|입상자|수상작|수상자|당선작|당선자)(?:을|를|은|는)?(?:다음|아래|붙임)?(?:(?:과|와)같이)?(?:발표합니다|공고합니다|알립니다|발표하였습니다|선정하였습니다)");
     private static final Pattern SELECTION_PUBLICATION_TITLE = Pattern.compile("(?:선정|선발|확정)(?:결과)?(?:공고|공개|알림|안내)$");
     private static final Pattern SELECTION_PUBLICATION_ACTION = Pattern.compile("(?:선정|선발|확정)결과(?:를|을).{0,25}(?:공고합니다|공고하였습니다|공개합니다|발표합니다|알려드립니다)");
     private static final Pattern REGULATION_TITLE = Pattern.compile("규정|규칙|지침|고시");
     private static final Pattern REGULATION_ACTION = Pattern.compile(
-            "(?:규정|규칙|지침|고시).{0,40}(?:제정|개정)하여고시|(?:제정|개정)(?:하여)?고시합니다");
+            "(?:규정|규칙|지침|고시).{0,40}(?:제정|개정)하여고시|(?:제정|개정)(?:하여)?고시합니다|(?:개정|제정)[·ㆍ,]?(?:하여)?(?:배포|안내|알려드)");
     private static final Pattern AWARD_TITLE = Pattern.compile("(?:포상|표창)(?:후보자|대상자|유공자)?(?:모집|신청|추천|안내|공고|계획|추가|수정|연장)");
     private static final Pattern AWARD_PROOF = Pattern.compile("장관표창|포상(?:대상|목적|계획|훈격|규모)|훈격");
     private static final Pattern DESIGNATION_RECRUITMENT_TITLE = Pattern.compile("선정계획|지정.{0,20}(?:모집|공모|신청)");
@@ -66,31 +67,36 @@ final class GeneralNoticeClassifier {
                         && FILED_APPLICATION.matcher(text).find() && OPINION_REQUEST.matcher(text).find());
     }
 
-    private static final Pattern CONTEST_TITLE = Pattern.compile("(?:공모전|경진대회|챌린지)(?:참가자|참가팀|참여자|참여팀)?(?:모집|접수|공고|개최|안내)(?:수정|연장|추가)?(?:공고)?$");
+    private static final Pattern CONTEST_TITLE = Pattern.compile("(?:공모전|대회|챌린지)(?:참가자|참가팀|참여자|참여팀)?(?:모집|접수|공고|개최|안내)(?:수정|연장|추가)?(?:공고)?$");
     private static final Pattern CONTEST_ACTION = Pattern.compile("(?:공모전|경진대회|대회)(?:를|을)?(?:(?:다음|아래)과같이)?(?:개최합니다|개최하오니|개최하고자|공고하오니|진행합니다)");
     private static final Pattern CONTEST_PRIZE = Pattern.compile("시상(?:내역|계획|규모)|(?:상금|장관상|상품)(?:을|은|의|과|\\(|형태|지급)|상금\\s*$");
 
     private static boolean contestNotice(String title, List<String> introductions) {
-        if (!CONTEST_TITLE.matcher(title).find()) return false;
-        return introductions.stream().anyMatch(text -> affirmative(text, CONTEST_ACTION)
-                && CONTEST_PRIZE.matcher(compact(text)).find());
+        if (!CONTEST_TITLE.matcher(title).find() || title.matches(".*(?:운영기관|수행기관|대행용역).*")) return false;
+        return introductions.stream().anyMatch(text -> affirmative(text, CONTEST_ACTION))
+                && introductions.stream().anyMatch(text -> affirmative(text, CONTEST_PRIZE));
     }
 
+    private static final Pattern PRE_APPLICATION = Pattern.compile("(?:수요|희망분야|참여의향|참여의사).{0,50}(?:사전가신청|가신청(?:공고|접수|조사))|(?:사전가신청|가신청).{0,50}(?:수요파악|수요조사|희망분야조사)");
+    private static final Pattern ADMIN_ACTION = Pattern.compile("(?:허가|승인)(?:를|을)?취소(?:합니다|하였)|(?:특례|허가)(?:를)?부여한내용|허가(?:[(]변경[)])?내용을공고|(?:승인|허가|처분)(?:을|를)?(?:하였|되었|하여|하고|하였으므로|합니다)|(?:승인|허가취소|취소처분).{0,35}(?:공고합니다|고시합니다|공고하오니|알립니다)");
     private static final Pattern PLANNING_SURVEY_PROOF = Pattern.compile("(?:본|금번|이번)?수요조사는.{0,100}선정(?:하는것이|이)?(?:아닌|아니라).{0,100}의견(?:을)?수렴");
     private static final Pattern SURVEY_OPERATOR_TITLE = Pattern.compile("수요조사.{0,15}(?:용역|수행기관|조사기관|운영기관)");
-    private static final Pattern SURVEY_MIXED_RECRUITMENT = Pattern.compile("(?:지원대상|수혜|수행)(?:기업|기관|과제)(?:을|를)?(?:신규|추가)?모집|(?:이번|본)수요조사(?:참여|응답)(?:기업|기관).{0,80}(?:제공|지원)");
+    private static final Pattern SURVEY_MIXED_RECRUITMENT = Pattern.compile("(?:지원대상|수혜|수행)(?:기업|기관|과제)(?:을|를)?(?:신규|추가)?모집|(?:이번|본)수요조사(?:참여|응답)(?:기업|기관).{0,80}(?:제공|지원)|(?:참여기업|수혜자|지원대상자?|신청기업|참여기관|주관기관)(?:을|를)?(?:신규|추가)?모집(?:합니다|하오니|공고)|본신청(?:을|도)?(?:동시|함께)?(?:받습니다|접수합니다)");
     private static final Pattern NEGATED_OPINION_ONLY = Pattern.compile("의견(?:을)?수렴.{0,12}(?:아니|아님|아닙|않)");
 
     private static final Pattern HISTORICAL_SURVEY = Pattern.compile("전년도|지난해|과거|예시|견본");
 
     private static boolean planningDemandSurvey(String title, List<String> sources) {
-        if (!title.contains("수요조사") || SURVEY_OPERATOR_TITLE.matcher(title).find()) return false;
+        if (!title.contains("수요조사") || SURVEY_OPERATOR_TITLE.matcher(title).find()
+                || ADDITIONAL_RECRUITMENT.matcher(title).find()) return false;
         if (sources.stream().anyMatch(text -> SURVEY_MIXED_RECRUITMENT.matcher(compact(text)).find())) return false;
         for (String text : sources) {
             String introduction = text.substring(0, Math.min(6000, text.length()));
             for (String sentence : introduction.split("[。!?]|(?<=\\.)\\s+|\\n\\s*\\n")) {
                 String value = compact(sentence);
                 if (HISTORICAL_SURVEY.matcher(value).find()) continue;
+                if (title.contains("가신청") && PRE_APPLICATION.matcher(value).find()
+                        && !value.matches(".*가신청(?:이|은)?(?:아닌|아니|없).*")) return true;
                 if (PLANNING_SURVEY_PROOF.matcher(value).find() && !NEGATED_OPINION_ONLY.matcher(value).find()) return true;
             }
         }
@@ -101,7 +107,13 @@ final class GeneralNoticeClassifier {
         String heading = compact(title);
         var introductions = sources.stream().map(text -> text.substring(0, Math.min(6000, text.length()))).toList();
         boolean currentTitle = recruitmentTitle(heading);
-        if (planningDemandSurvey(heading, sources)) return Nature.GENERAL;
+        if (planningDemandSurvey(heading, sources)) return Nature.DEMAND_SURVEY;
+        if (!currentTitle && heading.matches(".*(?:승인|허가|처분).*")
+                && introductions.stream().anyMatch(text -> affirmative(text, ADMIN_ACTION))
+                && sources.stream().noneMatch(GeneralNoticeClassifier::recruitmentBody)) return Nature.ADMINISTRATIVE;
+        if (!hasBusinessType && BRIEFING_TITLE.matcher(heading).find()
+                && !ADDITIONAL_RECRUITMENT.matcher(heading).find()
+                && introductions.stream().anyMatch(text -> text.contains("참석") || text.contains("설명회"))) return Nature.BRIEFING;
         if (contestNotice(heading, introductions)) return Nature.CONTEST;
         if (filedApplicationOpinion(heading, sources, introductions)) return Nature.GENERAL;
         if (AWARD_TITLE.matcher(heading).find() && !CLOSED_TITLE.matcher(heading).find()

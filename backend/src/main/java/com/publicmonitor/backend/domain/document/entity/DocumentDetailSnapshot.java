@@ -34,6 +34,10 @@ public class DocumentDetailSnapshot implements org.springframework.data.domain.P
         if (state == State.BUILDING) return !availableAt.isAfter(now);
         return !policy.equals(policyVersion) || ((state == State.QUEUED || state == State.READY) && !availableAt.isAfter(now));
     }
+    public void supplementDisplay(String json) {
+        if (state != State.READY) throw new IllegalStateException("Only completed displays can be supplemented");
+        payloadJson = json;
+    }
     public String claim(LocalDateTime now, String policy) {
         if (!due(now, policy)) return null;
         if (!policy.equals(policyVersion)) attemptCount = 0;

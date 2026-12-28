@@ -69,10 +69,10 @@
     "quote": "",
     "expectedStatus": "NOT_APPLICABLE",
     "expectedCode": null,
-    "expectedNature": "GENERAL",
-    "expectedAiReason": "MODEL_UNCLASSIFIED",
+    "expectedNature": "ADMINISTRATIVE",
+    "expectedAiReason": "NOTICE_ADMINISTRATIVE",
     "documentType": "GENERAL_NOTICE",
-    "expectedAiNature": null
+    "expectedAiNature": "ADMINISTRATIVE"
   },
   {
     "id": "motir-public-24",
@@ -83,7 +83,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "ADVISORY",
+    "expectedCode": "SURVEY",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED",
     "attachmentName": "(공고 제2026-633호)산업통상협력개발지원(ODA) 사전타당성조사 공고.hwpx",
@@ -144,7 +144,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "MARKET",
+    "expectedCode": "EXPORT",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED",
     "attachmentName": "2026년 2차 산업협력분야 절충교역 추천대상 수요조사 공고문.hwpx",
@@ -243,7 +243,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "WORKFORCE",
+    "expectedCode": "EDUCATION",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED"
   },
@@ -328,7 +328,7 @@
     "candidateType": null,
     "quote": "",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "MARKET",
+    "expectedCode": "EXPORT",
     "expectedNature": null,
     "expectedAiReason": "MODEL_UNCLASSIFIED"
   },
@@ -337,10 +337,10 @@
     "sourceGroup": "synthetic-motir-box-support-saved",
     "title": "수출 추천대상 수요조사 공고",
     "body": "지원 내용\n□ 선정기업에 수출기회를 제공합니다.",
-    "candidateType": "MARKET",
+    "candidateType": "EXPORT",
     "quote": "선정기업에 수출기회를 제공합니다.",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "MARKET",
+    "expectedCode": "EXPORT",
     "expectedNature": null,
     "expectedAiReason": "VALIDATED"
   },

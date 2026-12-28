@@ -29,6 +29,26 @@ def _compact(text):
     return re.sub(r"\s+", "", text)
 
 
+def heading_parts(line):
+    """Project a tabular row to labels and instructions without changing its source ID."""
+    if line.strip() in {"[표]", "[/표]"}:
+        return "", ""
+    if "\t" not in line:
+        return line.strip(), ""
+    cells = []
+    for raw in line.split("\t"):
+        cell = re.sub(r"\s+", " ", raw.replace("⏎", " ")).strip()
+        if cell and (not cells or cell != cells[-1]):
+            cells.append(cell)
+    if not cells or all(_compact(cell) in {"구분", "항목", "내용", "비고", "작성내용", "순번"}
+                        for cell in cells):
+        return "", ""
+    for index, cell in enumerate(cells[1:], 1):
+        if re.match(r"^[○◦●※*•-]", cell) and ("※" in cell or _GUIDANCE.search(cell)):
+            return " ".join(cells[:index]), " ".join(cells[index:])
+    return " ".join(cells), ""
+
+
 def heading_candidates(text):
     """Keep original line IDs; remove only structural duplicates and obvious non-headings."""
     lines = text.splitlines()
@@ -54,18 +74,21 @@ def heading_candidates(text):
 
     candidates = {}
     for index, line in enumerate(lines):
-        title = line.strip()
+        title, instruction = heading_parts(line)
         following = lines[index + 1] if index + 1 < len(lines) else ""
         scalar_title = re.sub(r"^(?:\d+[.)]\s*|[가-힣][.)]\s*)|[:：]\s*$", "", title).strip()
         if (
             index in aggregate
             or not 2 <= len(title) <= 180
-            or (_SCALAR_FIELD.fullmatch(scalar_title) and not _NARRATIVE_GUIDANCE.search(following))
+            or (
+                _SCALAR_FIELD.fullmatch(scalar_title)
+                and not _NARRATIVE_GUIDANCE.search(instruction or following)
+            )
             or _ANNOTATION.search(title)
             or _FORM_HEADER.fullmatch(title)
         ):
             continue
-        guided = bool(_GUIDANCE.search(following))
+        guided = bool(instruction or _GUIDANCE.search(following))
         # A label followed by scalar value cells belongs to the basic-information table.
         following_cells = [value.strip() for value in lines[index + 1 : index + 3]]
         if (
@@ -77,11 +100,16 @@ def heading_candidates(text):
         key = _compact(title).casefold()
         previous = candidates.get(key)
         # The table's summary cell may repeat a label before its actual narrative field.
-        if previous is None or (guided and not previous["has_writing_guidance"]):
-            candidates[key] = {"line": index + 1, "text": line, "has_writing_guidance": guided}
+        if previous is None or (instruction and not previous["context"]) or (
+            guided and not previous["has_writing_guidance"]
+        ):
+            candidates[key] = {"line": index + 1, "text": title, "has_writing_guidance": guided,
+                               "context": instruction[:1000]}
 
     result = sorted(candidates.values(), key=lambda item: item["line"])
     for index, candidate in enumerate(result):
+        if candidate["context"]:
+            continue
         start = candidate["line"]
         end = result[index + 1]["line"] - 1 if index + 1 < len(result) else len(lines)
         candidate["context"] = "\n".join(
