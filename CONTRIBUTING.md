@@ -1,4 +1,27 @@
-# GovInsight 개발 규칙
+# GovInsight 기여 가이드
+
+[프로젝트](README.md) · [개발 환경](docs/SETUP.md) · [현재 계획](docs/PLAN.md) · [PR 템플릿](.github/pull_request_template.md)
+
+## 작업 시작
+
+1. [현재 계획](docs/PLAN.md)과 [설계](docs/DESIGN.md)에서 변경할 동작을 확인합니다.
+2. `git status -sb`로 기존 변경 사항을 확인합니다. 새 작업은 업데이트한 `develop`에서 목적별로 분리합니다.
+3. 수정할 모듈의 README와 테스트를 확인하고 구현과 관련 문서를 함께 갱신합니다.
+
+```powershell
+git switch develop
+git pull --ff-only origin develop
+git switch -c docs/refine-project-guide
+```
+
+브랜치 이름은 저장소에서 사용하는 `유형/영문-설명` 형식을 권장합니다. 아래는 예시입니다.
+
+| 작업 | 브랜치 예시 |
+| --- | --- |
+| 기능 | `feat/notice-comparison` |
+| 오류 수정 | `fix/attachment-page-index` |
+| 문서 | `docs/refine-project-guide` |
+| 개발 환경과 저장소 정리 | `chore/refine-project-docs` |
 
 ## 커밋 메시지 형식
 
@@ -52,9 +75,20 @@ test: 게시글 변경 감지 단위 테스트 추가
 build: Oracle JDBC 의존성 추가
 ```
 
+## 검증과 문서
+
+| 변경 영역 | 확인할 곳 |
+| --- | --- |
+| 웹 화면 | [린트·단위 테스트·빌드](frontend/README.md#검증), 데스크톱과 모바일의 사용자 흐름 |
+| API·저장 구조 | [Gradle 테스트](backend/README.md#실행과-테스트), 응답 호환성과 기존 데이터 영향 |
+| AI·문서 처리 | [pytest](ai/README.md#테스트와-문제-해결), 원문 근거와 미확인 상태, 모델 호출 범위 |
+| 문서 | 상대 경로, 제목 링크, 다이어그램, 설치 명령과 설정 기본값 |
+
+변경한 영역에 맞는 검증을 수행합니다. 테스트용 데이터, 기존 저장 결과 재확인, 실제 모델 실행은 구분해 기록합니다. 운영 데이터와 비밀정보는 예시나 캡처에 넣지 않습니다.
+
 ## Pull Request 작성
 
-PR 제목은 커밋과 같은 `type: 한글 설명` 형식을 사용합니다. 본문은 [PR 템플릿](.github/pull_request_template.md)에 따라 개요, 주요 변경 사항, 검증, 적용 및 참고 사항을 작성합니다.
-
-- 최종 구현을 기준으로 변경 이유와 결과를 설명합니다.
-- 실제 수행한 검증 방법과 결과를 기록하고, 미검증 항목은 사유를 명시합니다.
+- 제목은 커밋과 같은 `type: 한글 설명` 형식을 사용합니다. [본문 템플릿](.github/pull_request_template.md)의 네 영역을 유지합니다.
+- 대상 브랜치와 전체 차이를 확인합니다. 기본 비교 예시는 `git diff --stat origin/develop...HEAD`입니다.
+- 최종 동작과 변경 이유, 수행한 검증과 미검증 사유를 간결하게 적습니다.
+- 설정·DB·서비스 간 계약에 영향이 있으면 적용 순서와 기존 데이터에 미치는 영향을 설명합니다.

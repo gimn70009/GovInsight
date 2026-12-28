@@ -8,11 +8,20 @@
 
 ## 프로젝트 문서
 
-- 구현 전에 `docs/DESIGN.md`에서 관련 설계를 확인한다.
-- 작업 시작 전에 `docs/PLAN.md`에서 현재 단계와 다음 작업을 확인한다.
+- 구현 전에 [docs/DESIGN.md](docs/DESIGN.md)에서 관련 설계를 확인한다.
+- 작업 시작 전에 [docs/PLAN.md](docs/PLAN.md)에서 현재 단계와 다음 작업을 확인한다.
 - 설계 또는 기능 동작이 변경되면 `docs/DESIGN.md`를 함께 수정한다.
-- 계획된 작업을 완료하면 `docs/PLAN.md`의 진행 상태를 갱신한다.
-- 커밋 메시지는 `CONTRIBUTING.md`의 규칙을 따른다.
+- 계획된 작업을 완료하면 [docs/PLAN.md](docs/PLAN.md)의 진행 상태를 갱신한다.
+- 커밋 메시지는 [CONTRIBUTING.md](CONTRIBUTING.md)의 규칙을 따른다.
+
+변경 유형에 따라 아래 문서도 함께 확인한다.
+
+| 변경 | 관련 문서 |
+| --- | --- |
+| 화면과 사용 흐름, 점수 기준 | [기능](docs/FEATURES.md) |
+| 모델, 에이전트, 원문 검증 | [AI 동작](docs/AI.md) |
+| 엔티티, 관계, 저장·복구 | [데이터 모델](docs/DATABASE.md) |
+| 설치·설정·테스트 | [개발 환경](docs/SETUP.md), 해당 모듈 README |
 
 ## 공통 원칙
 
