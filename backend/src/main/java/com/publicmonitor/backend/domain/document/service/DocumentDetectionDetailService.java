@@ -5,6 +5,7 @@ import com.publicmonitor.backend.domain.analysis.service.OpportunitySettingsMeta
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisTaskRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.analysis.service.AnalysisKeyPoints;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityDimensionType;
 import com.publicmonitor.backend.domain.analysis.service.OpportunityScoreCalculator;
 import com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus;
@@ -17,7 +18,6 @@ import com.publicmonitor.backend.domain.document.repository.DocumentDetectionRep
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionDetailResponse;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRun;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -119,7 +119,7 @@ public class DocumentDetectionDetailService {
         }
         return new DocumentDetectionDetailResponse.Analysis(
                 analysis.getSummary(),
-                parseKeyPoints(analysis.getKeyPoints()),
+                AnalysisKeyPoints.parse(analysis.getKeyPoints(), objectMapper),
                 analysis.getImportance(),
                 analysis.getReason(),
                 analysis.getEligibility(),
@@ -267,12 +267,5 @@ public class DocumentDetectionDetailService {
                 attachment.getParseStatus(),
                 attachment.getDownloadUrl()
         );
-    }
-
-    private List<String> parseKeyPoints(String keyPoints) {
-        if (keyPoints == null || keyPoints.isBlank()) {
-            return List.of();
-        }
-        return Arrays.asList(objectMapper.readValue(keyPoints, String[].class));
     }
 }

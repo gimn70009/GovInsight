@@ -64,6 +64,7 @@ class ReportPreparationServiceTest {
         when(attachments.findAllByDocumentVersionId(2L)).thenReturn(List.of(good, failed));
         var request = new ReportPreparationService(runs, detections, analyses, reports, new ObjectMapper(), attachments, tasks, java.time.Clock.systemUTC())
                 .prepare(10L).orElseThrow().documents().getFirst();
+        assertThat(request.keyPoints()).isEmpty();
         var proposal = new ObjectMapper().readTree(request.proposal().toString());
         assertThat(proposal.path("preparation").path("submissionDocuments").size()).isEqualTo(2);
         assertThat(proposal.path("preparation").path("submissionDocuments").get(0).path("title").asText())
