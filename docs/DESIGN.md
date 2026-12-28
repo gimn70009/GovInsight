@@ -54,7 +54,7 @@ flowchart LR
 - 실패했던 파일을 다시 받으면 같은 문서·파일명·주소에서 마지막으로 확인한 해시와 비교한다. 다르면 수정으로 분류한다. 같은 값이거나 이전 해시가 전혀 없으면 해당 버전의 첨부 정보와 비교 해시를 보완한다. 실패했던 첨부의 본문을 새로 읽은 경우 재분석이 꺼져 있어도 해당 회차에 전체 분석을 요청한다. 재분석만으로 새 문서 버전을 만들지 않으며 이미 발송한 보고서는 유지한다.
 - 목록과 상세는 감지 회차별 분석 작업을 원문 변경 구분과 함께 표시한다. 분석 내용은 해당 문서 버전의 최신 저장 결과를 공유한다. 재분석 중이거나 실패하면 이전 성공 결과를 계속 표시한다. 같은 회사 설정·채점 정책이라도 재분석을 요청한 회차의 성공 결과는 한 번 반영하며 더 최신 설정이나 정책으로 저장된 결과를 되돌리지 않는다.
 
-저장 구조는 [Oracle 변경 스크립트](../backend/schema/analysis-reanalysis.sql)를 따른다. `analysis_settings`의 단일 행에 설정과 동시 수정 검사용 버전을 저장한다. 행이 없으면 꺼짐으로 읽는다. `monitoring_runs.reanalysis_enabled`는 실행 시점의 선택을, `document_detections.analysis_action`은 감지별 작업을 기록한다. 기존 이력에는 작업 값을 추정해 채우지 않는다.
+[AnalysisSettings](../backend/src/main/java/com/publicmonitor/backend/domain/settings/entity/AnalysisSettings.java)는 `analysis_settings`의 단일 행에 설정과 동시 수정 검사용 버전을 저장한다. 행이 없으면 꺼짐으로 읽는다. `monitoring_runs.reanalysis_enabled`는 실행 시점의 선택을, `document_detections.analysis_action`은 감지별 작업을 기록한다. 기존 이력에는 작업 값을 추정해 채우지 않는다.
 
 기본 게시판과 수집 설정은 [MonitoringSourceDefaults](../backend/src/main/java/com/publicmonitor/backend/domain/monitoring/service/MonitoringSourceDefaults.java), 기관별 수집 방식은 [collectors](../ai/app/domains/monitoring/collectors)에서 관리한다. 수집 건수와 목록 탐색 범위가 정해져 있으므로 수집 완료가 기관의 모든 공고 수집을 뜻하지는 않는다.
 
@@ -78,7 +78,7 @@ flowchart LR
 
 수집 결과의 첨부별 `pageTextsJson`은 쪽수 대조용 선택 필드다. PDF 원본과 변환에 성공한 HWP·HWPX에서 빈 쪽까지 순서대로 보존한다. 각 쪽에 로컬 추출문과 기존 OCR 판독문이 다르면 둘 다 저장한다. 기존 OCR 한도와 파일별 변환 크기·시간 제한을 유지한다. 이 필드는 모델 입력, 분석용 `extractedText`, 문서 버전 해시에 포함하지 않는다. 파일별 JSON이 200만 UTF-16 코드 단위를 초과하면 일부만 남기지 않고 생략한다.
 
-Oracle `document_attachments.page_texts_json`은 NULL을 허용하는 CLOB이다. 재수집 시 같은 파일의 쪽별 정보를 갱신하고, 새 정보가 없으면 동일 해시에서만 이전 쪽별 정보를 유지한다. 기존 DB의 수동 변경은 [컬럼 추가 SQL](../backend/schema/attachment-page-texts.sql)을 사용한다.
+[DocumentAttachment](../backend/src/main/java/com/publicmonitor/backend/domain/document/entity/DocumentAttachment.java)는 쪽별 정보를 NULL을 허용하는 CLOB 컬럼 `document_attachments.page_texts_json`에 저장한다. 재수집 시 같은 파일의 쪽별 정보를 갱신하고, 새 정보가 없으면 동일 해시에서만 이전 쪽별 정보를 유지한다.
 
 PDF·HWP·HWPX·DOCX·XLSX와 ZIP 내부 문서에서 텍스트와 표 구조를 읽는다. 파일별 크기·시간·압축 해제 제한을 적용하고, 일부 첨부 실패는 가능한 한 해당 파일의 실패로 격리한다. 읽기 실패를 빈 원문이나 조건 없음으로 바꾸지 않는다.
 
@@ -448,7 +448,7 @@ Python에서 모델에 제공한 문맥과 실제 원문을 대조하고 Spring 
 
 표 행에서는 반복된 병합 셀과 셀 내부 줄바꿈 기호를 정리하고 열 머리글을 제외한다. 같은 행의 작성 지침은 별도 문맥으로 전달하고 항목명에만 180자 제한을 적용한다. 모델은 원문 줄 번호를 선택한다. 정리된 제목은 원문 인용에서 같은 규칙으로 재현할 수 있어야 한다. 탭이 있는 양식은 별도 판독 버전으로 저장해 이전 표 판독 결과를 재사용하지 않는다.
 
-[ProposalInspectionService](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalInspectionService.java)는 동일 입력의 동시 요청을 합치고 `WRITABLE`·`NOT_WRITABLE` 판독 결과를 [proposal_template_snapshots](../backend/schema/proposal-template-snapshots.sql)에 저장한다. 이 테이블에는 사용자 회사 설정과 초안 본문을 넣지 않는다. `forceRefresh`는 작성란을 찾지 못한 결과를 건너뛰며 실패는 저장하지 않는다. 서버는 `selectedTitles`를 검증된 제목과 대조하고, 원문 인용과 작성 언어를 다시 확인한다.
+[ProposalInspectionService](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalInspectionService.java)는 동일 입력의 동시 요청을 합치고 [ProposalTemplateSnapshot](../backend/src/main/java/com/publicmonitor/backend/domain/document/entity/ProposalTemplateSnapshot.java)을 통해 `WRITABLE`·`NOT_WRITABLE` 판독 결과를 `proposal_template_snapshots`에 저장한다. 이 테이블에는 사용자 회사 설정과 초안 본문을 넣지 않는다. `forceRefresh`는 작성란을 찾지 못한 결과를 건너뛰며 실패는 저장하지 않는다. 서버는 `selectedTitles`를 검증된 제목과 대조하고, 원문 인용과 작성 언어를 다시 확인한다.
 
 [추가 OCR](../ai/app/domains/monitoring/parsers/proposal_ocr.py)은 수집 프로세스에 원본이 남아 있고 VLM을 사용할 수 있을 때 필요한 HWP·HWPX·PDF를 대상으로 한다. 원본은 메모리에 최대 1시간, 파일당 20MiB, 전체 128개·64MiB 이내로 보관한다. ZIP 내부 파일, 원본 만료, 서버 재시작 또는 판독 실패 시에는 저장된 추출문을 사용한다. 외부 파일을 다시 다운로드하지 않는다.
 

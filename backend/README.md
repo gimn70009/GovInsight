@@ -76,7 +76,7 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 ## 모니터링 시 AI 재분석
 
-기존 Oracle DB에서 스키마 자동 갱신을 사용하지 않는 경우 시작 전에 [analysis-reanalysis.sql](schema/analysis-reanalysis.sql)을 한 번 적용합니다. `analysis_settings`에 공통 설정을 보관하고 `monitoring_runs.reanalysis_enabled`에 수동·예약 실행 생성 시점의 값을 저장합니다. 과거 실행은 꺼짐으로 처리하고 과거 감지 기록의 `document_detections.analysis_action`은 비워 둡니다.
+`AnalysisSettings` 엔티티는 `analysis_settings`에 공통 설정을 보관합니다. 수동·예약 실행을 생성할 때의 설정값은 `monitoring_runs.reanalysis_enabled`에 저장합니다. 과거 실행은 꺼짐으로 처리하고 과거 감지 기록의 `document_detections.analysis_action`은 비워 둡니다.
 
 - 관리자용 `GET /api/evaluation-settings/analysis`의 초기 응답 데이터는 `{"revision":0,"reanalysisEnabled":false}`입니다. 같은 경로에 `PUT`으로 조회한 revision과 원하는 값을 전달합니다. 다른 관리자가 먼저 변경했으면 409로 응답하므로 다시 조회합니다.
 - 설정은 회사 정보 및 점수 기준의 revision과 독립적입니다. 켜면 매 실행에서 분석 가능한 변경 없는 문서도 전체 분석합니다. 끄면 기존 재사용 및 필요한 갱신 규칙을 따릅니다. 저장만으로 모니터링을 시작하지 않습니다.
@@ -270,7 +270,7 @@ GET /api/document-detections/{id} 응답의 participationGuide.categories는 8�
 
 ## 첨부 쪽수 저장
 
-수집 결과의 선택 필드 [pageTextsJson](../ai/README.md#첨부파일의-쪽별-텍스트)을 `document_attachments.page_texts_json`에 저장합니다. `ddl-auto=none/validate` 환경에서는 [컬럼 추가 SQL](schema/attachment-page-texts.sql)을 먼저 적용합니다. 로컬 `update` 환경은 다음 백엔드 시작 시 추가합니다. 이전 공고는 재수집과 상세 안내 갱신 후 쪽별 대조를 사용합니다. 원본 문서나 기존 분석을 삭제할 필요는 없습니다.
+`DocumentAttachment` 엔티티는 수집 결과의 선택 필드 [pageTextsJson](../ai/README.md#첨부파일의-쪽별-텍스트)을 `document_attachments.page_texts_json`에 저장합니다. 이전 공고는 재수집과 상세 안내 갱신 후 쪽별 대조를 사용합니다. 원본 문서나 기존 분석을 삭제할 필요는 없습니다.
 
 ## 제출 유의사항 문맥 정리 (2026-11-04)
 
