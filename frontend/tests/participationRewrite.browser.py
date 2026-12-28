@@ -178,6 +178,44 @@ async def check(browser):
         await h.close()
 
 
+async def legacy_categories(browser):
+    """Cached categories can include unrelated fields and unverified or obsolete wording."""
+    h = await summary.refresh.Harness(browser).start()
+    try:
+        data = summary.ready()
+        value = guide()
+        rows = value["categories"][0]["rows"]
+        credit = entry("신청일 기준 신용등급이 B 이상이어야 합니다.")
+        rows[-1]["entries"].append(credit)
+        rows[0]["entries"].append(entry("노출하면 안 되는 미검증 신청 주체", verified=False))
+        value["rules"] = [entry("예전 화면의 요약 조건")["rule"]]
+        value["categories"] = [
+            dict(code="FINANCIAL", label="재무 요건", rows=[rows[2], rows[-1]]),
+            dict(code="COMPANY", label="기업 기본 요건", rows=[
+                dict(code="LOCATION", label="소재지", status="STATED", entries=[entry("이전 분류의 소재지 조건")]),
+                *rows[:2], *rows[3:-1],
+            ]),
+        ]
+        data["participationGuide"] = value
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        region = h.page.get_by_role("region", name="신청 자격", exact=True)
+        await expect(region.locator("[data-criterion]")).to_have_count(7)
+        await expect(region.locator(".participation-guide__group-heading h4")).to_have_text([
+            "신청 주체", "업력", "매출·수출", "특허·인증·지정", "업종·품목·서비스", "실적·수행 역량", "신용·재무 요건", "지원 제외 대상",
+        ])
+        await expect(region.locator('[data-criterion="CREDIT"]')).to_contain_text(credit["rule"]["text"])
+        await expect(region.locator('[data-criterion="CREDIT"] [data-condition-kind="exclusion"]')).to_have_count(0)
+        for hidden in ("노출하면 안 되는 미검증 신청 주체", "예전 화면의 요약 조건", "이전 분류의 소재지 조건"):
+            await expect(region).not_to_contain_text(hidden)
+        for width in (1440, 768, 390, 320):
+            await h.page.set_viewport_size(dict(width=width, height=1000))
+            await assert_responsive_condition_groups(region, width)
+        assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
+    finally:
+        await h.close()
+
+
 async def source_only_states(browser):
     for status in ("READY", "UNAVAILABLE", None):
         h = await summary.refresh.Harness(browser).start()
@@ -645,6 +683,7 @@ async def main():
             await parent_explanations(browser)
             await long_detail_notes(browser)
             await check(browser)
+            await legacy_categories(browser)
             await exclusions_only(browser)
             await cached_business_labels(browser)
             await mixed_recruitment_scopes(browser)
