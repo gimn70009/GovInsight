@@ -4,6 +4,7 @@ import com.publicmonitor.backend.domain.report.web.dto.*;
 import com.publicmonitor.backend.domain.telegram.repository.TelegramDeliveryRepository;
 import com.publicmonitor.backend.domain.telegram.web.dto.TelegramRecipientDeliveryResponse;
 import com.publicmonitor.backend.domain.email.repository.EmailDeliveryRepository;
+import com.publicmonitor.backend.domain.email.EmailBrand;
 import com.publicmonitor.backend.domain.email.web.dto.EmailRecipientDeliveryResponse;
 import com.publicmonitor.backend.domain.email.exception.*;
 import com.publicmonitor.backend.global.response.PageResponse;
@@ -35,6 +36,7 @@ public class ReportDeliveryQueryService {
         var report = reports.findTelegramDetail(id).orElseThrow(() -> new EmailException(EmailResponseCode.REPORT_NOT_FOUND));
         var tg = telegram.findByReportIdOrderById(id); var mail = email.findByReportIdOrderById(id);
         return new ReportDeliveryDetailResponse(ReportDeliveryResponse.from(report, tg, mail), report.getSummary(),
+            EmailBrand.previewHtml(report.getDeliveryHtml()),
             tg.stream().map(TelegramRecipientDeliveryResponse::from).toList(), mail.stream().map(EmailRecipientDeliveryResponse::from).toList());
     }
 }

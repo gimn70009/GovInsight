@@ -76,6 +76,8 @@ class EmailPersistenceIntegrationTest {
     @Test void channelsAndRecipientsReuseOnePersistedContentEvenAfterBuilderChanges() {
         recipients(person("a@example.com", true), person("b@example.com", true));
         Long id = report();
+        assertThat(query.detail(id).emailPreviewHtml()).isNull();
+        verifyNoInteractions(contentService);
         var telegramText = String.join("", com.publicmonitor.backend.domain.report.ReportTelegramTemplate.split(sharedContent.getOrCreate(id).plainText()));
         when(contentService.build(any())).thenReturn(new EmailMessageContent("새로 바뀐 분석", "<p>새 분석</p>"));
         service.deliver(query.detail(id).report().runId());
@@ -86,7 +88,22 @@ class EmailPersistenceIntegrationTest {
         var saved = reports.findById(id).orElseThrow();
         assertThat(saved.getDeliveryText()).isEqualTo(CONTENT.plainText());
         assertThat(saved.getDeliveryHtml()).isEqualTo(CONTENT.html());
+        assertThat(query.detail(id).emailPreviewHtml()).isEqualTo(CONTENT.html());
         verify(contentService, times(1)).build(any());
+    }
+
+    @Test void previewResolvesOnlyTheInlineLogoAndPreservesStoredHtml() {
+        Long id = report();
+        String html = EmailBrand.html() + "<p>’27년 신규 7건</p>";
+        when(contentService.build(any())).thenReturn(new EmailMessageContent("신규 7건", html));
+        sharedContent.getOrCreate(id);
+        var detail = query.detail(id);
+        assertThat(detail.body()).isEqualTo("저장된 본문");
+        assertThat(detail.emailPreviewHtml()).contains("src=\"data:image/png;base64,iVBOR", "’27년 신규 7건")
+                .doesNotContain("cid:govinsight-brand");
+        assertThat(reports.findById(id).orElseThrow().getDeliveryHtml()).isEqualTo(html);
+        verify(contentService, times(1)).build(any());
+        verifyNoInteractions(client);
     }
 
     @Test void concurrentFirstReadsBuildContentOnlyOnce() throws Exception {
