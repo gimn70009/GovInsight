@@ -80,7 +80,10 @@ def heading_candidates(text):
         if (
             index in aggregate
             or not 2 <= len(title) <= 180
-            or (_SCALAR_FIELD.fullmatch(scalar_title) and not _NARRATIVE_GUIDANCE.search(instruction or following))
+            or (
+                _SCALAR_FIELD.fullmatch(scalar_title)
+                and not _NARRATIVE_GUIDANCE.search(instruction or following)
+            )
             or _ANNOTATION.search(title)
             or _FORM_HEADER.fullmatch(title)
         ):

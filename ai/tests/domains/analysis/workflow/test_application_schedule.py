@@ -5,8 +5,8 @@ from datetime import date, datetime
 import pytest
 
 from app.domains.analysis.proposals.drafting import (
-    _retain_verified_source_references,
     _advisory_focus,
+    _retain_verified_source_references,
 )
 from app.domains.analysis.schemas.result import (
     DocumentAnalysisResult,

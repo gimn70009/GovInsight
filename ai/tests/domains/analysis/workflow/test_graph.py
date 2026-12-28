@@ -281,7 +281,9 @@ def test_graph_retries_transient_failure_and_returns_new_document_result() -> No
     result = asyncio.run(workflow.analyze(document()))
 
     assert runner.call_count == 2
-    assert runner.feedbacks[1] == "이전 분석 시도가 실패했습니다: AI 모델 응답 시간이 초과되었습니다."
+    assert (
+        runner.feedbacks[1] == "이전 분석 시도가 실패했습니다: AI 모델 응답 시간이 초과되었습니다."
+    )
     assert result.detection_id == 10
     assert result.importance == DocumentImportance.HIGH
     assert result.favorable_or_not == Favorability.NOT_APPLICABLE
@@ -672,12 +674,17 @@ def test_settings_name_is_consistent_in_analysis_without_changing_evidence() -> 
     draft = candidate.draft
     draft.summary = "회사 프로필은 신청 조건을 확인하는 데 사용했습니다."
     draft.reason = "우리 회사 프로필이 공고의 신청 요건과 일치합니다."
-    draft.key_points = ["회사 프로필과 공고를 비교합니다.", "사업자등록 정보와 기관소개 자료(기업 프로필)",
-                        "등록 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요."]
+    draft.key_points = [
+        "회사 프로필과 공고를 비교합니다.",
+        "사업자등록 정보와 기관소개 자료(기업 프로필)",
+        "등록 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요.",
+    ]
     draft.opportunity.dimensions[0].reason = "회사 프로필을 참고해 사용자 등록 정보로 확인했습니다."
     draft.comparison_summary.purpose = "회사 프로필을 제출하는 사업입니다."
     runner = SequencedRunner([candidate])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=1).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=1).analyze(document())
+    )
     assert runner.call_count == 1
     assert result.summary.startswith("우리 회사 정보는 ")
     assert result.reason.startswith("우리 회사 정보가 ")
@@ -685,9 +692,13 @@ def test_settings_name_is_consistent_in_analysis_without_changing_evidence() -> 
         "우리 회사 정보와 공고를 비교합니다.", "사업자등록 정보와 기관소개 자료(기업 프로필)",
         "우리 회사 정보에는 실적이 없습니다. 사업자 등록 정보에서 확인하세요.",
     ]
-    assert result.opportunity.dimensions[0].reason == "우리 회사 정보를 참고해 우리 회사 정보로 확인했습니다."
+    assert (
+        result.opportunity.dimensions[0].reason
+        == "우리 회사 정보를 참고해 우리 회사 정보로 확인했습니다."
+    )
     assert result.proposal.sections[1].body == (
-        "우리 회사 정보에서 1단계 지원 이력이 확인되지 않습니다. 우리 회사 정보에서 투자 금액을 확인할 수 없습니다."
+        "우리 회사 정보에서 1단계 지원 이력이 확인되지 않습니다. "
+        "우리 회사 정보에서 투자 금액을 확인할 수 없습니다."
     )
     assert result.comparison_summary.purpose == "회사 프로필을 제출하는 사업입니다."
 
@@ -831,9 +842,13 @@ def test_notice_insights_remove_unknowns_section_and_preserve_order(include_unkn
     candidate = analysis(Favorability.NOT_APPLICABLE, proposal_titles=list(reversed(input_titles)))
     original_bodies = {section.title: section.body for section in candidate.draft.proposal.sections}
     runner = SequencedRunner([candidate])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document())
+    )
     assert [section.title for section in result.proposal.sections] == titles
-    assert all(section.body == original_bodies[section.title] for section in result.proposal.sections)
+    assert all(
+        section.body == original_bodies[section.title] for section in result.proposal.sections
+    )
     assert runner.call_count == 1
 
 
@@ -841,7 +856,9 @@ def test_notice_insights_do_not_relabel_legacy_strategy() -> None:
     candidate = analysis(Favorability.NOT_APPLICABLE, proposal_titles=["핵심 판단", "즉시 실행"])
     legacy_bodies = {section.body for section in candidate.draft.proposal.sections}
     runner = SequencedRunner([candidate])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document())
+    )
     assert all(section.body not in legacy_bodies for section in result.proposal.sections)
     assert len(result.proposal.sections) == 2
 
@@ -850,19 +867,28 @@ def test_notice_insights_preserve_detailed_explanations_without_summary() -> Non
     candidate = analysis(Favorability.NOT_APPLICABLE)
     detailed = (
         "회사에서 확인된 제조 데이터 분석 역량은 공고의 현장 데이터 처리 요구와 관련됩니다. "
-        "반도체 설비 로그 분석 경험은 설비별 이벤트를 수집하고 결측 구간을 찾는 데 활용할 수 있습니다. "
+        "반도체 설비 로그 분석 경험은 설비별 이벤트를 "
+        "수집하고 결측 구간을 찾는 데 활용할 수 있습니다. "
         "웨이퍼 공정 이력 관리 경험은 장비별 생산성과 품질 지표를 함께 비교하는 과업과 연결됩니다. "
         "기존 대시보드 개발 실적은 분석 결과를 작업자에게 전달하는 화면 구성에 도움이 됩니다. "
-        "신규 장비의 통신 규격에 맞춰 데이터를 변환하는 기능과 장애 발생 시 복구 절차는 추가로 필요합니다."
+        "신규 장비의 통신 규격에 맞춰 데이터를 변환하는 "
+        "기능과 장애 발생 시 복구 절차는 추가로 필요합니다."
     )
     detailed += "\n\n다만 현장 적용 경험과 신청 자격은 별도로 확인해야 합니다."
     candidate.draft.proposal.sections[0].body = detailed
-    candidate.draft.proposal.sections.append(ProposalSection(title="공고 해석", body="과거 형식의 상단 요약 문장입니다."))
+    candidate.draft.proposal.sections.append(
+        ProposalSection(title="공고 해석", body="과거 형식의 상단 요약 문장입니다.")
+    )
     runner = SequencedRunner([candidate])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document())
+    )
     assert len(detailed) > 260
     assert result.proposal.sections[0].body == detailed
-    assert [section.title for section in result.proposal.sections] == ["우리 회사와 연결되는 부분", "이 공고에서 중요하게 볼 점"]
+    assert [section.title for section in result.proposal.sections] == [
+        "우리 회사와 연결되는 부분",
+        "이 공고에서 중요하게 볼 점",
+    ]
 
 
 def test_notice_insights_deduplicate_complete_sentences_only_without_retry() -> None:
@@ -876,7 +902,9 @@ def test_notice_insights_deduplicate_complete_sentences_only_without_retry() -> 
     first.body = f"{shared} {shared}"
     second.body = f"{lead} {shared}\n\n{contract} {exception}\n\n{contract}\n\n{deadlines}"
     runner = SequencedRunner([candidate])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document())
+    )
     assert runner.call_count == 1
     assert result.proposal.sections[0].body == shared
     assert result.proposal.sections[1].body == f"{lead}\n\n{contract} {exception}\n\n{deadlines}"
@@ -893,7 +921,9 @@ def test_notice_insights_retry_incomplete_or_labeled_text(bad_body: str) -> None
     invalid.draft.proposal.sections[1].body = bad_body
     valid = analysis(Favorability.NOT_APPLICABLE)
     runner = SequencedRunner([invalid, valid])
-    result = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document()))
+    result = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=2).analyze(document())
+    )
     assert runner.call_count == 2
     assert "공고 포인트" in runner.feedbacks[1]
     assert result.proposal.sections[1].body == valid.draft.proposal.sections[1].body
@@ -1263,28 +1293,39 @@ def test_ten_document_batch_retains_notice_with_repeated_narrative_failure(
 
 def test_updated_attachment_evidence_and_change_focus_reach_model_and_saved_insight() -> None:
     payload = document("UPDATED_DOCUMENT").model_dump(by_alias=True)
-    payload["contentText"] = payload["previousVersion"]["contentText"] = "자세한 조건은 첨부를 확인합니다."
+    payload["contentText"] = payload["previousVersion"]["contentText"] = (
+        "자세한 조건은 첨부를 확인합니다."
+    )
     payload["previousVersion"]["attachments"] = [
         {"attachmentId": 1, "fileName": "공고문.pdf", "extractedText": "필수 서류는 신청서입니다."}
     ]
     payload["attachments"] = [
-        {"attachmentId": 2, "fileName": "공고문.pdf", "extractedText": "필수 서류는 신청서와 납세증명서입니다."}
+        {
+            "attachmentId": 2,
+            "fileName": "공고문.pdf",
+            "extractedText": "필수 서류는 신청서와 납세증명서입니다.",
+        }
     ]
     request = AnalysisDocumentRequest.model_validate(payload)
     runner = LangChainAnalysisRunner.__new__(LangChainAnalysisRunner)
-    runner._settings = SimpleNamespace(max_text_chars=20_000, timeout_seconds=5, model_name="mock-model")
+    runner._settings = SimpleNamespace(
+        max_text_chars=20_000, timeout_seconds=5, model_name="mock-model"
+    )
     runner._evidence_agent = SimpleNamespace(collect=collect_all_evidence)
     draft = analysis(Favorability.REVIEW_REQUIRED).draft
     insight = (
         "이전에는 신청서만 요구했지만 수정 공고에는 납세증명서가 추가되었습니다. "
-        "제출 증빙의 범위가 늘어났으며 현재 회사 정보에서는 해당 증명서의 유효성이 확인되지 않습니다."
+        "제출 증빙의 범위가 늘어났으며 현재 회사 정보에서는 "
+        "해당 증명서의 유효성이 확인되지 않습니다."
     )
     draft.proposal.sections[1].body = insight
     runner._assess_legal_risks = AsyncMock(return_value=draft.comparison_summary.legal_risks)
     runner._analysis_model = AsyncMock()
     runner._analysis_model.ainvoke.return_value = draft.model_dump()
 
-    generated = asyncio.run(DocumentAnalysisWorkflow(runner=runner, max_attempts=1).analyze(request))
+    generated = asyncio.run(
+        DocumentAnalysisWorkflow(runner=runner, max_attempts=1).analyze(request)
+    )
 
     prompt = runner._analysis_model.ainvoke.call_args.args[0][1]["content"]
     assert "변경 전 → 변경 후 → 우리 회사에 미치는 영향" in prompt
@@ -1292,7 +1333,9 @@ def test_updated_attachment_evidence_and_change_focus_reach_model_and_saved_insi
     assert "+필수 서류는 신청서와 납세증명서입니다." in prompt
     assert "attachmentComparison" in prompt
     assert runner._analysis_model.ainvoke.await_count == 1
-    assert generated.proposal.sections[1].body == insight.replace("현재 회사 정보", "우리 회사 정보")
+    assert generated.proposal.sections[1].body == insight.replace(
+        "현재 회사 정보", "우리 회사 정보"
+    )
 
 
 @pytest.mark.parametrize("source_limit", [40_000, 16_000])
@@ -1336,9 +1379,16 @@ def test_retry_shrinks_sources_and_guides_complete_output_only_for_timeouts(
     assert len(calls) == 2
     prompts = [call.args[0] for call in calls]
     assert COMPACT_RETRY_INSTRUCTIONS not in prompts[0][0]["content"]
-    assert (COMPACT_RETRY_INSTRUCTIONS in prompts[1][0]["content"]) == (failure_kind != "validation")
+    assert (COMPACT_RETRY_INSTRUCTIONS in prompts[1][0]["content"]) == (
+        failure_kind != "validation"
+    )
+
     def input_body(messages):
-        data = messages[1]["content"].split("<current_document>\n", 1)[1].split("\n</current_document>", 1)[0]
+        data = (
+            messages[1]["content"]
+            .split("<current_document>\n", 1)[1]
+            .split("\n</current_document>", 1)[0]
+        )
         return json.loads(data)["contentText"]
     assert 0 < len(input_body(prompts[0])) <= source_limit
     retry_limit = source_limit if failure_kind == "validation" else min(source_limit, 24_000)
@@ -1378,7 +1428,9 @@ def test_future_deadline_removes_stale_closure_before_eligibility_normalization(
     generated = asyncio.run(DocumentAnalysisWorkflow(
         runner=SequencedRunner([candidate]), max_attempts=1, analysis_date=date(2026, 9, 11),
     ).analyze(document()))
-    urgency = next(item for item in generated.opportunity.dimensions if item.type.value == "URGENCY")
+    urgency = next(
+        item for item in generated.opportunity.dimensions if item.type.value == "URGENCY"
+    )
     assert urgency.reason == "신청 마감일은 2026년 10월 1일이며 분석일 기준 남은 20일입니다."
     assert generated.eligibility == expected_eligibility
     assert generated.eligibility != Eligibility.INELIGIBLE
