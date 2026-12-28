@@ -6,7 +6,7 @@ import pytest
 
 from app.domains.participation.preprocess import clean, preprocess
 from app.domains.participation.schemas import Draft, Review, RewriteRequest, Source, Statement
-from app.domains.participation.service import rewrite
+from app.domains.participation.service import merge_identical, rewrite
 from app.domains.participation.validation import validate
 
 FIXTURE = json.loads(Path(__file__).with_name("cases.json").read_text(encoding="utf-8"))
@@ -329,6 +329,26 @@ def test_api_route_uses_the_typed_pipeline_without_other_analysis(monkeypatch):
     assert result.json()["evidence_only_ids"] == [req.sources[0].id]
     assert received == [req]
     assert client.post("/internal/monitoring/participation-rewrite", json={}).status_code == 422
+
+
+def test_identical_conditions_keep_distinct_evidence_without_merging_other_limits_or_kinds():
+    original = Statement(
+        criterion="BUSINESS_AGE",
+        kind="ELIGIBILITY",
+        text="창업 후 3년 이내 기업이어야 합니다.",
+        group_label="",
+        source_ids=["notice"],
+        supporting_quotes=["창업 후 3년 이내"],
+    )
+    repeated = original.model_copy(update={
+        "source_ids": ["notice", "attachment"],
+        "supporting_quotes": ["창업 후 3년 이내", "업력 3년 이내"],
+    })
+    other_limit = original.model_copy(update={"text": "창업 후 7년 이내 기업이어야 합니다."})
+    preference = original.model_copy(update={"kind": "PREFERENCE"})
+    merged = merge_identical([original, repeated, other_limit, preference])
+    assert merged == [repeated, other_limit, preference]
+    assert original.source_ids == ["notice"]
 
 
 def test_one_document_call_merges_duplicate_facts_and_preserves_omitted_evidence(monkeypatch):

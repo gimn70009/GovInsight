@@ -129,7 +129,7 @@ class AttachmentDownloader:
                     "page_texts_json": getattr(parsed, "page_texts_json", None),
                     "archive_entries_json": json.dumps(parsed.archive_entries, ensure_ascii=False)
                     if parsed is not None and parsed.archive_entries else None,
-                    "parse_status": _successful_parse_status(attachment.file_name, parsed),
+                    "parse_status": _successful_parse_status(parsed),
                     "error_message": "ZIP 내부에서 읽을 수 있는 문서를 찾지 못했습니다."
                     if parsed is not None and parsed.archive_entries and not parsed.text
                     else getattr(parsed, "warning", None),
@@ -191,7 +191,7 @@ class AttachmentDownloader:
             )
 
 
-def _successful_parse_status(file_name: str, parsed: object | None) -> AttachmentParseStatus:
+def _successful_parse_status(parsed: object | None) -> AttachmentParseStatus:
     if parsed is not None:
         if getattr(parsed, "archive_entries", ()) and not parsed.text:
             return (AttachmentParseStatus.FAILED

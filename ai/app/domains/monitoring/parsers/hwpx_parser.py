@@ -7,7 +7,6 @@ from app.domains.monitoring.parsers.base import AttachmentParseError, ParsedAtta
 from app.domains.monitoring.parsers.table_text import Cell, render_table
 from app.domains.monitoring.parsers.xml_package import (
     local_name,
-    parse_xml,
     read_xml,
     text_blocks,
     validate_package,
@@ -15,7 +14,6 @@ from app.domains.monitoring.parsers.xml_package import (
 
 SECTION_PATH = re.compile(r"^Contents/section(\d+)\.xml$", re.IGNORECASE)
 MAX_SECTION_COUNT = 1_000
-MAX_XML_SIZE_BYTES = 50 * 1024 * 1024
 
 
 class HwpxParseError(AttachmentParseError):
@@ -48,9 +46,6 @@ class HwpxParser:
         if len(entries) > MAX_SECTION_COUNT:
             raise HwpxParseError("HWPX 본문 섹션 수가 너무 많습니다.")
         return [entry for _, entry in sorted(entries, key=lambda item: item[0])]
-
-    def _parse_section(self, xml_bytes: bytes) -> list[str]:
-        return text_blocks(parse_xml(xml_bytes), _table)
 
 
 def _table(node: ElementTree.Element) -> str | None:
