@@ -45,7 +45,6 @@ ERROR_PAGE_TITLE = re.compile(
     re.IGNORECASE,
 )
 TITLE_SELECTORS = ("h1", ".board-view-title", ".view-title", ".title")
-CONTENT_SELECTORS = ("article", "main", ".board-view-content", ".view-content", ".content")
 DATE_SELECTORS = ("time", "[datetime]", ".date", ".write-date", ".view-date")
 ATTACHMENT_EXTENSIONS = ("pdf", "hwp", "hwpx", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip")
 DATE_PATTERN = re.compile(r"(20\d{2})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})")

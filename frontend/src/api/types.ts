@@ -480,12 +480,9 @@ export interface TelegramConnection {
   chatTitle: string | null; chatType: string | null
   message: string; checkedAt: string
 }
-export type TelegramDeliveryStatus = 'SENT' | 'PARTIAL' | 'FAILED' | 'SENDING' | 'NOT_SENT' | 'PREPARING' | 'REPORT_FAILED'
-export interface TelegramReport {
-  reportId: number; runId: number; title: string | null
-  triggerType: 'MANUAL' | 'SCHEDULED'
-  createdAt: string; generatedAt: string | null
-  status: TelegramDeliveryStatus
+export type DeliveryStatus = 'SENT' | 'PARTIAL' | 'FAILED' | 'SENDING' | 'NOT_SENT' | 'PREPARING' | 'REPORT_FAILED'
+export interface ChannelDeliverySummary {
+  status: DeliveryStatus
   recipientCount: number; sentCount: number; failedCount: number
   errorMessage: string | null
 }
@@ -495,12 +492,6 @@ export interface TelegramRecipientDelivery {
   attemptCount: number; attemptedAt: string | null; sentAt: string | null
   errorMessage: string | null
 }
-export interface TelegramReportDetail {
-  report: TelegramReport
-  body: string | null
-  deliveries: TelegramRecipientDelivery[]
-}
-
 
 export interface EmailRecipient { address: string; name: string; enabled: boolean }
 export interface EmailSettings {
@@ -511,7 +502,6 @@ export interface EmailSettings {
 export type EmailSettingsPayload = Pick<EmailSettings, 'version' | 'enabled' | 'recipients'>
 export type EmailRecipientDelivery = Omit<TelegramRecipientDelivery, 'chatId'> & { address: string }
 export type DeliveryChannel = 'ALL' | 'TELEGRAM' | 'EMAIL'
-export type ChannelDeliverySummary = Pick<TelegramReport, 'status' | 'recipientCount' | 'sentCount' | 'failedCount' | 'errorMessage'>
 export interface ReportDelivery {
   reportId: number; runId: number; title: string | null; createdAt: string; generatedAt: string | null
   telegram: ChannelDeliverySummary; email: ChannelDeliverySummary

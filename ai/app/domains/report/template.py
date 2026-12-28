@@ -25,7 +25,6 @@ from app.domains.report.submission_documents import (
 from app.domains.report.summary import purpose_summary
 
 _MAX_STORAGE_UNITS = 20_000
-_LINK = re.compile(r"\[([^\[\]\r\n]+)\]\((https?://[^\s()<>\"]+)\)")
 _IMPORTANCE_ORDER = {
     DocumentImportance.HIGH: 0,
     DocumentImportance.NORMAL: 1,
@@ -57,10 +56,6 @@ class TemplateReportGenerator:
             title=f"[공공기관 모니터링] {report_date.month}월 {report_date.day}일 보고서",
             summary=_report_summary(documents, briefs or {}),
         )
-
-
-def display_units(value: str) -> int:
-    return _utf16_units(_LINK.sub(lambda match: match[1], value))
 
 
 def _utf16_units(value: str) -> int:

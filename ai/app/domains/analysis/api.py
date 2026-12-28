@@ -70,7 +70,7 @@ async def prepare_proposal(request: ManualProposalRequest) -> ProposalStrategy:
         or document.document_id != analysis.document_id
         or document.detection_id != analysis.detection_id
         or request.evaluation_settings.revision != analysis.opportunity.settings_revision
-        or not _requires_proposal_generation(analysis, document, manual=True)
+        or not _requires_proposal_generation(analysis, manual=True)
         or analysis.proposal.preparation is not None
     ):
         raise HTTPException(status_code=409, detail="사업 제안 선택 생성 대상이 아닙니다.")

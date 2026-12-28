@@ -10,7 +10,6 @@ from app.domains.monitoring.parsers.hwp_parser import (
     HwpParser,
     _extract_paragraphs,
 )
-from app.domains.monitoring.parsers.hwpx_parser import HwpxParser
 from app.domains.monitoring.parsers.table_text import Cell, render_table
 from tests.domains.monitoring.test_hwp_parser import (
     FakeOleDocument,
@@ -66,7 +65,7 @@ def test_invalid_hwp_cell_metadata_preserves_words_without_guessing_relations():
     )
 
 
-def test_hwpx_uses_addresses_not_xml_cell_order_and_only_explicit_row_merges():
+def test_hwpx_uses_addresses_not_xml_cell_order_and_only_explicit_row_merges(parse_hwpx_section):
     cells = [
         (0, 0, 1, "구분"),
         (0, 1, 1, "서류명"),
@@ -88,11 +87,11 @@ def test_hwpx_uses_addresses_not_xml_cell_order_and_only_explicit_row_merges():
                 )
         rows.append("<tr>" + "".join(items) + "</tr>")
     xml = "<section><p><t>신청서류</t><tbl>" + "".join(rows) + "</tbl><t>끝</t></p></section>"
-    assert HwpxParser()._parse_section(xml.encode()) == [
+    assert parse_hwpx_section(xml) == "\n".join([
         "신청서류",
         "[표]\n구분\t서류명\n필수\t신청서\n필수\t사업계획서\n\t추천서\n[/표]",
         "끝",
-    ]
+    ])
 
 
 @pytest.mark.parametrize(
@@ -107,44 +106,44 @@ def test_invalid_or_excessive_grids_do_not_invent_cells(cells):
     assert render_table(cells) is None
 
 
-def test_official_startup_xml_matches_backend_submission_fixture():
+def test_official_startup_xml_matches_backend_submission_fixture(parse_hwpx_section):
     root = Path(__file__).resolve().parents[4]
     xml = (root / "test-fixtures/document-tables/startup-table.xml").read_bytes()
-    parsed = HwpxParser()._parse_section(xml)
+    parsed = parse_hwpx_section(xml)
     text = (
         root / "backend/src/test/resources/submission-documents/startup-structured.txt"
     ).read_text(
         encoding="utf-8",
     )
-    assert len(parsed) == 1 and parsed[0].replace(" ⏎ ", " ") in text
-    assert "필수\t사업계획서\t운영·지원 사업계획서\t기관장 직인본 ⏎ (HWP 또는 PDF)" in parsed[0]
-    assert "해당시\t기업신용평가등급 확인서" in parsed[0]
+    assert parsed.replace(" ⏎ ", " ") in text
+    assert "필수\t사업계획서\t운영·지원 사업계획서\t기관장 직인본 ⏎ (HWP 또는 PDF)" in parsed
+    assert "해당시\t기업신용평가등급 확인서" in parsed
 
 
-def test_official_cbam_xml_matches_backend_submission_fixture():
+def test_official_cbam_xml_matches_backend_submission_fixture(parse_hwpx_section):
     root = Path(__file__).resolve().parents[4]
     xml = (root / "test-fixtures/document-tables/cbam-table.xml").read_bytes()
-    parsed = HwpxParser()._parse_section(xml)
+    parsed = parse_hwpx_section(xml)
     text = (root / "backend/src/test/resources/submission-documents/cbam-structured.txt").read_text(
         encoding="utf-8"
     )
-    assert len(parsed) == 1 and parsed[0] in text
-    assert len(parsed[0].splitlines()) == 14  # Envelope, header, eleven documents.
-    assert "제출서류 목록\t유형1\t유형2" in parsed[0]
-    assert "EU 수출실적 증빙양식(해당 시)\t○\t○" in parsed[0]
-    assert "표준재무제표증명원 각 1부(‘23, ’24, ‘25년)\t○\tX" in parsed[0]
+    assert parsed in text
+    assert len(parsed.splitlines()) == 14  # Envelope, header, eleven documents.
+    assert "제출서류 목록\t유형1\t유형2" in parsed
+    assert "EU 수출실적 증빙양식(해당 시)\t○\t○" in parsed
+    assert "표준재무제표증명원 각 1부(‘23, ’24, ‘25년)\t○\tX" in parsed
 
 
-def test_official_smart_award_organization_merges_match_backend_fixture():
+def test_official_smart_award_organization_merges_match_backend_fixture(parse_hwpx_section):
     root = Path(__file__).resolve().parents[4]
     xml = (root / "test-fixtures/document-tables/smart-award-organizations.xml").read_bytes()
     text = (root / "backend/src/test/resources/organizations/smart-award-structured.txt").read_text(
         encoding="utf-8"
     )
-    parsed = HwpxParser()._parse_section(xml)
-    assert len(parsed) == 1 and parsed[0].replace(" ⏎ ", " ") == text.strip("\n")
-    assert "요건확인 ⏎ 심사평가" in parsed[0]
-    row = parsed[0].splitlines()[1].split("\t")
+    parsed = parse_hwpx_section(xml)
+    assert parsed.replace(" ⏎ ", " ") == text.strip("\n")
+    assert "요건확인 ⏎ 심사평가" in parsed
+    row = parsed.splitlines()[1].split("\t")
     assert row == ["주관기관"] * 5 + [""] + ["중소벤처기업부"] * 5
 
 

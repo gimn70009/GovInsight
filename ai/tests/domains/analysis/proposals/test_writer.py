@@ -307,7 +307,11 @@ def test_table_fields_keep_row_evidence_without_merged_cells_or_column_labels():
         for item in candidates
     ]}
     result = selected_outline(output, text)
-    assert [s.title for s in result] == ["총괄연구개발명 최종 목표", "연구장비의 활용성", "장비운영의 계획성"]
+    assert [s.title for s in result] == [
+        "총괄연구개발명 최종 목표",
+        "연구장비의 활용성",
+        "장비운영의 계획성",
+    ]
     assert all(s.source_quote in text and len(s.source_quote) <= 1000 for s in result)
     assert verify_outline({"is_writing_template": True, "sections": result}, text) == result
     changed = result[1].model_copy(update={"title": "연구장비의 경제성"})

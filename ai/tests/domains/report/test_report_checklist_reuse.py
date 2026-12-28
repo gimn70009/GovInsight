@@ -14,9 +14,9 @@ from app.domains.report import enrichment
 from app.domains.report.brief import BriefFactsModelOutput, build_context, validate_brief
 from app.domains.report.config import ReportBriefSettings
 from app.domains.report.submission_documents import reusable_submission_documents
-from app.domains.report.template import TemplateReportGenerator, display_units
+from app.domains.report.template import TemplateReportGenerator
 from tests.domains.report.test_report_brief import output, request, run
-from tests.domains.report.test_report_template import with_document
+from tests.domains.report.test_report_template import display_units, with_document
 
 
 @pytest.fixture(autouse=True)

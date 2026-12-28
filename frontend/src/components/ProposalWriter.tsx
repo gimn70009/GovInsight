@@ -59,7 +59,6 @@ export function ProposalWriter({ detectionId, active, expired }: { detectionId: 
   const displayedSections = (draft?.sections ?? []).map((section) => ({
     ...section,
     title: displayTemplateText(section.title),
-    sourceQuote: displayTemplateText(section.sourceQuote),
   }))
 
   useEffect(() => {

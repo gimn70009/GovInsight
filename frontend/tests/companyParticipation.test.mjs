@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   companyParticipationRows, companyParticipationExclusions, companyParticipationGuidance, companyConditionScope,
@@ -13,6 +14,53 @@ const entry = (text, section = 'BASIC', extra = {}) => ({
 const guide = rows => ({ rewriteStatus: 'READY', categories: [{ code: 'COMPANY_REQUIREMENTS', label: '참여기업 조건', rows }], conditions: [] })
 const row = (code, entries) => ({ code, label: '서버 라벨', entries, status: 'STATED' })
 const applicantRows = entries => companyParticipationRows(guide([row('BUSINESS_FORM', entries)]))[4]
+
+test('display fields match the codes, order and labels returned by the backend rewrite projection', () => {
+  const path = new URL('../../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ParticipationFocusCriterion.java', import.meta.url)
+  const fields = [...readFileSync(path, 'utf8').matchAll(/^\s+([A-Z_]+)\("([^"]+)",/gm)]
+    .map(([, code, label]) => [code, label])
+  assert.deepEqual(companyParticipationRows().map(({ code, label }) => [code, label]), fields)
+})
+
+test('legacy categories expose only supported fields with verified statements', () => {
+  const path = new URL('../../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ParticipationCriterion.java', import.meta.url)
+  const categories = new Map()
+  for (const [, code, category, label] of readFileSync(path, 'utf8').matchAll(/^\s+([A-Z_]+)\("([^"]+)", "([^"]+)",/gm)) {
+    if (!categories.has(category)) categories.set(category, { code: category, label, rows: [] })
+    categories.get(category).rows.push(row(code, [entry(code)]))
+  }
+  const data = { categories: [...categories.values()] }
+  assert.deepEqual(data.categories.map(group => group.rows.length), [6, 5, 5, 4, 3, 7, 4, 6])
+  assert.equal(new Set(data.categories.flatMap(group => group.rows.map(item => item.code))).size, 40)
+  const actual = companyParticipationRows(data)
+  assert.deepEqual(actual.flatMap(field => field.mandatory.map(item => item.rule.text)), actual.map(field => field.code))
+})
+
+test('legacy rules and unverified entries never become eligibility, exclusions or application instructions', () => {
+  const sections = ['BASIC', 'TARGETED', 'PREFERENCE', 'EXCLUSION', 'APPLICATION_GUIDANCE']
+  for (const displayStatus of [undefined, 'invalid', 'EVIDENCE_ONLY', 'REVIEW_REQUIRED']) {
+    const entries = sections.map(section => ({ ...entry('원문 확인이 필요한 문장', section), displayStatus }))
+    const data = { ...guide([row('BUSINESS_FORM', entries)]), rules: entries.map(value => value.rule) }
+    assert.ok(companyParticipationRows(data).every(field => !field.mandatory.length && !field.preference.length))
+    assert.deepEqual(companyParticipationExclusions(data), [])
+    assert.deepEqual(companyParticipationGuidance(data), [])
+  }
+})
+
+test('scoped applicant types preserve exceptions and outcomes without inventing restrictions', () => {
+  const condition = entry('기존 수요기업은 단독으로 신청할 수 있습니다.', 'TARGETED', {
+    scope: '혁신자금', audience: '기존 수요기업', exceptions: ['단, 다른 사업에 참여 중인 기업은 제외합니다.'],
+    outcomes: ['단독 신청 허용'],
+  })
+  const other = { ...condition, rule: { ...condition.rule, outcomes: ['별도 승인 필요'] } }
+  const visible = applicantRows([condition, other]).mandatory
+  assert.deepEqual(visible, [condition, other])
+  const display = companyConditionPresentation(visible[0])
+  assert.equal(display.sentence, condition.rule.text)
+  assert.equal(display.audience, condition.rule.audience)
+  assert.equal(display.scope, condition.rule.scope)
+  assert.deepEqual(display.notes, condition.rule.exceptions)
+})
 
 test('cached section titles and instructions do not become program chips or filter out conditions', () => {
   const item = entry('국내 제조기업이어야 합니다.', 'BASIC', {

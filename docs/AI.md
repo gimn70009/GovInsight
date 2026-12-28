@@ -60,7 +60,7 @@ flowchart TD
 | 제출 안내 | 빠진 서류 후보와 읽기 쉬운 제출 조건 | 원문 행과 서류 ID, 중복, 수량·시기·예외 보존 |
 | 기회 점수 | 관심 산업·과업·역할과 공고 사이의 근거 | 회사 설정과 대조, 일정 판정, 배점·상한, 백엔드의 가중 합계 |
 | 사업 제안 | 참여 방식, 추천 아이템, 협력 역할, 실행 계획 | 원문 평가 문구와 공식 중단 조건의 출처, 본문과 강조 구절의 일치 |
-| 신청서 초안 | 선택 항목의 국문·영문 문안 | 작성란, 원문 지침과 언어, 선택 제목, 응답 형식 |
+| 제안서 초안 | 선택 항목의 국문·영문 문안 | 작성란, 원문 지침과 언어, 선택 제목, 응답 형식 |
 
 ### 한 표에 두 마감이 있을 때
 
@@ -96,6 +96,8 @@ flowchart TD
 | `conditionAdditions` | 서류 ID·조건 순번·수량·기한을 대조한다. 기존 서류의 필수 여부와 제출 시기를 유지한다. |
 | `notes` | 여러 서류에 공통인 주의사항을 묶는다. |
 
+모델이 반환한 후보 수와 화면에 표시되는 서류 수는 다를 수 있다. 누락이 의심되면 원문 표의 행을 기준으로 [AI 응답](../ai/app/domains/submission/service.py), [백엔드 검증과 병합](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/SubmissionNotesProjection.java), [화면 표시 조건](../frontend/src/utils/businessSummary.ts)을 차례로 대조한다. [저장본 점검 사례](PLAN.md#저장본으로-재현할-문제)
+
 모델이 실패해도 기존 목록은 유지한다. 같은 입력과 정책의 결과를 재사용해 화면 조회마다 유료 검수를 반복하지 않는다.
 
 </details>
@@ -111,7 +113,7 @@ flowchart TD
 
 [추가 OCR](../ai/app/domains/monitoring/parsers/proposal_ocr.py)은 수집 프로세스에 원본이 남아 있고 VLM을 사용할 수 있을 때 필요한 HWP·HWPX·PDF를 대상으로 한다. 원본은 메모리에 최대 1시간, 파일당 20MiB, 전체 128개·64MiB 이내로 보관한다. ZIP 내부 파일, 원본 만료, 서버 재시작 또는 판독 실패 시에는 저장된 추출문을 사용한다. 외부 파일을 다시 다운로드하지 않는다.
 
-재작성 중에도 기존 저장본을 보존하며 새 결과가 검증된 경우 교체한다. 요청 식별자와 저장 버전으로 중복 요청·동시 덮어쓰기를 제어하고 직전 초안 복원을 제공한다. 생성 계약은 [proposals/writer.py](../ai/app/domains/analysis/proposals/writer.py), 저장은 [ProposalDraftStore](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalDraftStore.java)가 담당한다.
+재작성 중에도 기존 저장본을 보존하며 새 결과가 검증된 경우 교체한다. 요청 식별자와 저장 버전으로 중복 요청·동시 덮어쓰기를 제어하고 직전 초안 복원을 제공한다. [양식과 초안 스키마](../ai/app/domains/analysis/proposals/writing_models.py)가 생성 요청과 응답 형식을 정의한다. [본문 검증](../ai/app/domains/analysis/proposals/writing_validation.py)을 통과한 결과는 [ProposalDraftStore](../backend/src/main/java/com/publicmonitor/backend/domain/document/service/ProposalDraftStore.java)가 저장한다.
 
 </details>
 

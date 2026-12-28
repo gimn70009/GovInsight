@@ -33,6 +33,9 @@ JDK 21, Oracle, [로컬 설정](src/main/resources/application.properties.exampl
 | 공고·북마크 조회 | `GET /api/document-detections`, `GET /api/bookmarks/documents` | 기간·검색어·우선순위·정렬과 `priorityCounts` |
 | 상세 조회 | `GET /api/document-detections/{id}` | 원문 변경, 분석 상태, 제안, 신청 자격과 제출 안내 |
 | 제안 선택 생성 | `POST /api/document-detections/{id}/proposal-prepare` | 적합도 40~59점. 본문 없이 호출하고 성공 후 상세 재조회 |
+| 제안서 초안 생성 | `POST /api/document-detections/{id}/proposal-draft` | 선택한 첨부파일, ZIP 내부 항목과 작성할 제목을 전달 |
+| 초안 다시 작성 | `POST /api/document-detections/{id}/proposal-draft/regenerate` | 새 초안이 완성되면 교체하고 직전 초안을 보관 |
+| 이전 초안으로 복원 | `POST /api/document-detections/{id}/proposal-draft/restore` | 모델을 호출하지 않고 현재 초안과 직전 초안을 교환 |
 | 보고서 발송 상세 | `GET /api/report-deliveries/{id}` | 보고서 ID로 채널별 발송 결과와 `emailPreviewHtml` 조회. 저장된 HTML이 없으면 기존 요약문 `body` 사용 |
 
 `changeType`은 원문의 변경 여부, `analysisStatus`는 분석 결과의 이용 가능 상태, `analysisAction`은 해당 회차가 수행한 작업입니다. 재분석 중 이전 성공 결과가 표시될 수 있으므로 세 값을 각각 확인합니다.
@@ -71,4 +74,6 @@ Python에서 전달하는 경로의 공통 접두사는 `/internal/monitoring`�
 - [회사 설정 기본값](src/main/resources/opportunity-settings-defaults.json)과 [선택지 목록](src/main/resources/opportunity-settings-catalog.json)
 - [점수 계산](src/main/java/com/publicmonitor/backend/domain/analysis/service/OpportunityScoreCalculator.java)과 [우선순위 테스트](src/test/java/com/publicmonitor/backend/domain/analysis/service/OpportunityScoreCalculatorTest.java)
 - [상세 응답 DTO](src/main/java/com/publicmonitor/backend/domain/document/web/dto/DocumentDetectionDetailResponse.java)와 [웹 타입](../frontend/src/api/types.ts)
+- [게시글 상세와 보고서가 공유하는 핵심 내용 파싱](src/main/java/com/publicmonitor/backend/domain/analysis/service/AnalysisKeyPoints.java)과 [보고서 준비 테스트](src/test/java/com/publicmonitor/backend/domain/report/service/ReportPreparationServiceTest.java)
+- [초안 API](src/main/java/com/publicmonitor/backend/domain/document/web/controller/ProposalWriteController.java)와 [사용자별 저장 및 복원](../docs/DATABASE.md#분석-당시와-초안-작성-당시)
 - [신청 자격](src/test/resources/participation-conditions/README.md)과 [제출서류](src/test/resources/submission-documents/README.md) 회귀 자료

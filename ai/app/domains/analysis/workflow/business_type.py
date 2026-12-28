@@ -688,10 +688,3 @@ def reviewed_business_type(
         source_index=result.source_index,
         notice_kind=result.notice_kind,
     )
-
-
-def validated_business_type(
-    assessment: BusinessTypeAssessment | None,
-    document: AnalysisDocumentRequest,
-) -> BusinessTypeAssessment | None:
-    return reviewed_business_type(assessment, document)[0]

@@ -6,7 +6,7 @@ import pytest
 from app.domains.analysis.schemas.request import AnalysisAttachmentRequest
 from app.domains.analysis.workflow.business_type import (
     diagnose_business_type,
-    validated_business_type,
+    reviewed_business_type,
 )
 from app.domains.analysis.workflow.business_type_retry import _passages
 from tests.domains.analysis.workflow.test_business_type import TEXT, assessment
@@ -142,7 +142,8 @@ def test_logging_correlates_ids_without_source_text_or_file_names(caplog):
     logger.addHandler(caplog.handler)
     try:
         with caplog.at_level(logging.INFO, logger=logger.name):
-            assert validated_business_type(value, current) is None
+            result, _ = reviewed_business_type(value, current)
+            assert result is None
     finally:
         logger.removeHandler(caplog.handler)
     assert "detection_id=10 version_id=30 reason=SOURCE_TEXT_UNAVAILABLE" in caplog.text

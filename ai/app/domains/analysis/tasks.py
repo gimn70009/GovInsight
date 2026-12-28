@@ -76,11 +76,6 @@ async def run_analysis_job(job_id: UUID, request: AnalysisJobRequest) -> None:
     results = [item for item in outcomes if isinstance(item, DocumentAnalysisResult)]
     legal_results = [item for item in outcomes if isinstance(item, LegalReviewResult)]
     await _attach_similarity_embeddings(results, request.documents, settings)
-    documents_by_version = {document.version_id: document for document in request.documents}
-    for result in results:
-        document = documents_by_version.get(result.version_id)
-        if document is not None:
-            apply_proposal_generation_reason(result, document)
     _mark_generating_proposals(results, request.documents)
     for result in results:
         logger.info(
@@ -157,10 +152,12 @@ def _mark_generating_proposals(
     results: list[DocumentAnalysisResult],
     documents: list[AnalysisDocumentRequest],
 ) -> None:
-    documents_by_version = {document.version_id: document for document in documents}
+    versions = {document.version_id for document in documents}
     for result in results:
-        document = documents_by_version.get(result.version_id)
-        if document is None or not _requires_proposal_generation(result, document):
+        if result.version_id not in versions:
+            continue
+        if not _requires_proposal_generation(result):
+            apply_proposal_generation_reason(result)
             continue
         result.proposal = result.proposal.model_copy(
             update={

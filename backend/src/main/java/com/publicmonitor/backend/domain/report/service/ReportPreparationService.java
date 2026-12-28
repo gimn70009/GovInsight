@@ -7,6 +7,7 @@ import java.time.Clock;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisDocumentDetectionRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
+import com.publicmonitor.backend.domain.analysis.service.AnalysisKeyPoints;
 import com.publicmonitor.backend.domain.document.entity.DocumentDetection;
 import com.publicmonitor.backend.domain.document.repository.DocumentAttachmentRepository;
 import com.publicmonitor.backend.domain.document.service.PreparationCompatibility;
@@ -20,7 +21,6 @@ import com.publicmonitor.backend.domain.report.entity.MonitoringReportStatus;
 import com.publicmonitor.backend.domain.report.exception.ReportException;
 import com.publicmonitor.backend.domain.report.exception.ReportResponseCode;
 import com.publicmonitor.backend.domain.report.repository.MonitoringReportRepository;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -125,7 +125,7 @@ public class ReportPreparationService {
                 detection.getDocumentVersion().getPublishedAt(),
                 detection.getDocument().getOriginalUrl(),
                 analysis == null ? "분석 결과를 확인하지 못했습니다." : analysis.getSummary(),
-                analysis == null ? List.of() : parseKeyPoints(analysis.getKeyPoints()),
+                analysis == null ? List.of() : AnalysisKeyPoints.parse(analysis.getKeyPoints(), objectMapper),
                 analysis == null ? DocumentImportance.NORMAL : analysis.getImportance(),
                 analysis == null ? null : analysis.getReason(),
                 analysis == null ? null : analysis.getEligibility(),
@@ -143,12 +143,5 @@ public class ReportPreparationService {
 
     private String excerpt(String value, int limit) {
         return value == null || limit <= 0 ? null : value.substring(0, Math.min(value.length(), limit));
-    }
-
-    private List<String> parseKeyPoints(String keyPoints) {
-        if (keyPoints == null || keyPoints.isBlank()) {
-            return List.of();
-        }
-        return Arrays.asList(objectMapper.readValue(keyPoints, String[].class));
     }
 }

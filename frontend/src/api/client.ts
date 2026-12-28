@@ -1,7 +1,7 @@
 import type {
   ApiResponse, EmailSettings, EmailSettingsPayload, EmailRecipientDelivery, ReportDelivery, ReportDeliveryDetail, DeliveryChannel,
   TelegramSettings, TelegramSettingsPayload, TelegramConnection,
-  TelegramReport, TelegramReportDetail, TelegramDeliveryStatus, TelegramRecipientDelivery,
+  DeliveryStatus, TelegramRecipientDelivery,
   ProposalSource,
   ProposalTemplateInspection,
   ProposalWrittenDraft,
@@ -67,7 +67,7 @@ export const api = {
   updateEmailSettings: (payload: EmailSettingsPayload) => request<EmailSettings>('/api/email/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   sendEmailTest: (expectedAddress: string) => request<{ sent: boolean; message: string }>('/api/email/test-message', { method: 'POST', body: JSON.stringify({ expectedAddress }) }),
   retryEmailReport: (deliveryId: number, expectedAddress: string, expectedAttemptCount: number) => request<EmailRecipientDelivery>(`/api/email/deliveries/${deliveryId}/retry`, { method: 'POST', body: JSON.stringify({ expectedAddress, expectedAttemptCount }) }),
-  getReportDeliveries: (page: number, from: string, to: string, channel: DeliveryChannel, status: TelegramDeliveryStatus | '', signal?: AbortSignal) => {
+  getReportDeliveries: (page: number, from: string, to: string, channel: DeliveryChannel, status: DeliveryStatus | '', signal?: AbortSignal) => {
     const params = new URLSearchParams({ page: String(page), size: '10', channel })
     if (from) params.set('from', from)
     if (to) params.set('to', to)
@@ -85,15 +85,6 @@ export const api = {
     request<{ sent: boolean; message: string }>('/api/telegram/test-message', {
       method: 'POST', body: JSON.stringify({ expectedChatId }),
     }),
-  getTelegramReports: (page: number, from: string, to: string, status: TelegramDeliveryStatus | '', signal?: AbortSignal) => {
-    const params = new URLSearchParams({ page: String(page), size: '10' })
-    if (from) params.set('from', from)
-    if (to) params.set('to', to)
-    if (status) params.set('status', status)
-    return request<PageResponse<TelegramReport>>(`/api/telegram/reports?${params}`, { signal })
-  },
-  getTelegramReport: (reportId: number, signal?: AbortSignal) =>
-    request<TelegramReportDetail>(`/api/telegram/reports/${reportId}`, { signal }),
   retryTelegramReport: (deliveryId: number, expectedChatId: string, expectedAttemptCount: number) =>
     request<TelegramRecipientDelivery>(`/api/telegram/deliveries/${deliveryId}/retry`, {
       method: 'POST', body: JSON.stringify({ expectedChatId, expectedAttemptCount }),
