@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -374,7 +375,8 @@ def test_expired_cache_calls_model_again():
     runner = SimpleNamespace(extract=AsyncMock(return_value=output()))
     run(runner=runner)
     key = next(iter(enrichment._CACHE))
-    enrichment._CACHE[key] = (0, output())
+    expired_at = time.monotonic() - ReportBriefSettings().cache_ttl_seconds
+    enrichment._CACHE[key] = (expired_at, output())
     run(runner=runner)
     assert runner.extract.await_count == 2
 
