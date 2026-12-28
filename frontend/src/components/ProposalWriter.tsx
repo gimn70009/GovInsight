@@ -363,7 +363,6 @@ export function ProposalWriter({ detectionId, active, expired }: { detectionId: 
           {section.companyEvidence?.length > 0 && <details className="proposal-writer__evidence">
             <summary>반영한 회사 정보</summary><ul>{section.companyEvidence.map((value, i) => <li key={i}>{value}</li>)}</ul>
           </details>}
-          <details className="proposal-writer__evidence"><summary>양식 원문</summary><p>{section.selectionReason}</p><blockquote>{section.sourceQuote}</blockquote></details>
         </article>)}
         <p className="proposal-writer__footnote">초안이 자동 저장되었습니다.</p>
       </div>}

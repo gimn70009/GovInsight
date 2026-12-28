@@ -99,7 +99,7 @@ class ReportBodyFormatterTest {
         String expected = "▸ 2027년 사업\n• 일정: 2027년 3월 제출\n• 기준: (2023~2025)\n"
                 + "😀 [’27년 서식](https://example.org/'27년.pdf)";
         var detail = new com.publicmonitor.backend.domain.report.web.dto.ReportDeliveryDetailResponse(
-                null, saved, java.util.List.of(), java.util.List.of());
+                null, saved, null, java.util.List.of(), java.util.List.of());
         var legacy = new com.publicmonitor.backend.domain.telegram.web.dto.TelegramReportDetailResponse(
                 null, saved, java.util.List.of());
         assertThat(detail.body()).isEqualTo(expected);

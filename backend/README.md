@@ -33,6 +33,7 @@ JDK 21, Oracle, [로컬 설정](src/main/resources/application.properties.exampl
 | 공고·북마크 조회 | `GET /api/document-detections`, `GET /api/bookmarks/documents` | 기간·검색어·우선순위·정렬과 `priorityCounts` |
 | 상세 조회 | `GET /api/document-detections/{id}` | 원문 변경, 분석 상태, 제안, 신청 자격과 제출 안내 |
 | 제안 선택 생성 | `POST /api/document-detections/{id}/proposal-prepare` | 적합도 40~59점. 본문 없이 호출하고 성공 후 상세 재조회 |
+| 보고서 발송 상세 | `GET /api/report-deliveries/{id}` | 보고서 ID로 채널별 발송 결과와 `emailPreviewHtml` 조회. 저장된 HTML이 없으면 기존 요약문 `body` 사용 |
 
 `changeType`은 원문의 변경 여부, `analysisStatus`는 분석 결과의 이용 가능 상태, `analysisAction`은 해당 회차가 수행한 작업입니다. 재분석 중 이전 성공 결과가 표시될 수 있으므로 세 값을 각각 확인합니다.
 

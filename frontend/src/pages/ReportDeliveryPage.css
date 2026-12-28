@@ -50,8 +50,14 @@
 .delivery-target-channel { display:grid; place-items:center; width:30px; height:30px; color:#6096df; background:#edf4fd; border-radius:9px; flex:none; }
 .delivery-target-channel.is-email { color:#9b80bf; background:#f3eff9; }
 .delivery-dialog .delivery-detail-note { font-size:11px; color:#96a0af; }
+.delivery-dialog:has(.delivery-email-preview) { width:840px; max-width:calc(100vw - 24px); }
+.delivery-email-preview.telegram-body-details { padding:0; }
+.delivery-email-preview>summary { padding:16px; font-size:14px; font-weight:600; color:#334760; }
+.delivery-email-preview[open]>summary svg { transform:rotate(180deg); }
+.delivery-email-frame { display:block; width:100%; border:0; border-radius:0 0 12px 12px; background:#f4f6f8; }
 .delivery-page button:focus-visible, .delivery-page summary:focus-visible { outline:3px solid #b8d8ff; outline-offset:3px; }
 @media(max-width:760px) {
+ .delivery-dialog:has(.delivery-email-preview) { padding:14px; }
  .delivery-page .delivery-page-header h1 { font-size:23px; letter-spacing:-.9px; word-break:keep-all; } .delivery-header-symbol { display:none; }
  .delivery-channels { padding:20px 17px 0; border-radius:16px; } .delivery-section-heading { align-items:flex-start; gap:10px; flex-direction:column; }
  .delivery-history>.panel-header { padding:20px 17px; flex-direction:row; } .delivery-history-heading { gap:8px; } .delivery-history-heading p { font-size:10px; } .delivery-history-icon { display:none; }

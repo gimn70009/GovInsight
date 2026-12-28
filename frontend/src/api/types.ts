@@ -517,7 +517,7 @@ export interface ReportDelivery {
   telegram: ChannelDeliverySummary; email: ChannelDeliverySummary
 }
 export interface ReportDeliveryDetail {
-  report: ReportDelivery; body: string | null
+  report: ReportDelivery; body: string | null; emailPreviewHtml?: string | null
   telegramDeliveries: TelegramRecipientDelivery[]; emailDeliveries: EmailRecipientDelivery[]
 }
 
