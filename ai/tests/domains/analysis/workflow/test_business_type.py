@@ -9,7 +9,7 @@ from app.domains.analysis.schemas.business_type import BusinessTypeAssessment, B
 from app.domains.analysis.schemas.request import AnalysisAttachmentRequest
 from app.domains.analysis.schemas.result import Favorability, ProposalDocumentType
 from app.domains.analysis.workflow.agent import LangChainAnalysisRunner
-from app.domains.analysis.workflow.business_type import validated_business_type
+from app.domains.analysis.workflow.business_type import diagnose_business_type
 from tests.domains.analysis.evidence.fakes import collect_all_evidence
 from tests.domains.analysis.workflow.test_graph import analysis, document
 
@@ -49,7 +49,7 @@ def test_fixed_codes_serialize_for_backend(code):
 def test_specific_activity_needs_matching_evidence(code, text):
     current = document().model_copy(update={"content_text": text})
     candidate = assessment(primaryType=code, sources=[dict(origin="NOTICE_BODY", excerpt=text)])
-    assert validated_business_type(candidate, current) is not None
+    assert diagnose_business_type(candidate, current).assessment is not None
 
 
 def test_secondary_training_does_not_replace_primary_equipment():
@@ -57,8 +57,9 @@ def test_secondary_training_does_not_replace_primary_equipment():
     current = document().model_copy(update={"content_text": text})
     source = [dict(origin="NOTICE_BODY", excerpt=text)]
     training = assessment(primaryType="EDUCATION", sources=source)
-    assert validated_business_type(training, current) is None
-    assert validated_business_type(assessment(primaryType="ADOPTION", sources=source), current)
+    assert diagnose_business_type(training, current).assessment is None
+    adoption = assessment(primaryType="ADOPTION", sources=source)
+    assert diagnose_business_type(adoption, current).assessment is not None
 
 
 @pytest.mark.parametrize(("selection", "expected"), [
@@ -109,12 +110,12 @@ def test_unapproved_category_is_not_accepted():
 
 def test_current_quote_survives_but_previous_or_fabricated_quote_does_not():
     current = document().model_copy(update={"content_text": TEXT})
-    assert validated_business_type(assessment(), current) is not None
-    assert validated_business_type(assessment(), document("UPDATED_DOCUMENT")) is None
+    assert diagnose_business_type(assessment(), current).assessment is not None
+    assert diagnose_business_type(assessment(), document("UPDATED_DOCUMENT")).assessment is None
     wrong = assessment(
         sources=[dict(origin="NOTICE_BODY", excerpt="원문에 없는 연구개발을 지원합니다.")]
     )
-    assert validated_business_type(wrong, current) is None
+    assert diagnose_business_type(wrong, current).assessment is None
 
 
 def test_attachment_name_must_be_unambiguous_and_exact():
@@ -123,14 +124,18 @@ def test_attachment_name_must_be_unambiguous_and_exact():
     )
     file = AnalysisAttachmentRequest(attachment_id=1, file_name="공고.pdf", extracted_text=TEXT)
     current = document().model_copy(update={"attachments": [file]})
-    assert validated_business_type(source, current) is not None
+    assert diagnose_business_type(source, current).assessment is not None
     assert (
-        validated_business_type(source, current.model_copy(update={"attachments": [file, file]}))
+        diagnose_business_type(
+            source, current.model_copy(update={"attachments": [file, file]})
+        ).assessment
         is None
     )
     renamed = file.model_copy(update={"file_name": "다른공고.pdf"})
     assert (
-        validated_business_type(source, current.model_copy(update={"attachments": [renamed]}))
+        diagnose_business_type(
+            source, current.model_copy(update={"attachments": [renamed]})
+        ).assessment
         is None
     )
 
@@ -144,16 +149,18 @@ def test_unique_excerpt_can_resolve_two_files_with_one_name():
     candidate = assessment(
         sources=[dict(origin="ATTACHMENT", attachmentName="공고.pdf", excerpt=TEXT)]
     )
-    assert validated_business_type(candidate, current) is not None
+    assert diagnose_business_type(candidate, current).assessment is not None
 
 
 def test_form_example_and_future_support_are_not_current_support():
     current = document().model_copy(update={"content_text": "별첨 1 사업계획서\n" + TEXT})
-    assert validated_business_type(assessment(), current) is None
+    assert diagnose_business_type(assessment(), current).assessment is None
     future = "향후 시스템 도입 지원으로 연계 가능합니다."
     value = assessment(sources=[dict(origin="NOTICE_BODY", excerpt=future)])
     assert (
-        validated_business_type(value, document().model_copy(update={"content_text": future}))
+        diagnose_business_type(
+            value, document().model_copy(update={"content_text": future})
+        ).assessment
         is None
     )
 
@@ -184,11 +191,11 @@ def test_existing_analysis_call_stores_type_or_drops_invalid_quote_without_faili
 def test_archive_examples_do_not_ground_classification():
     text = "[파일: 작성예시.pdf]\n" + TEXT + "\n[파일: 모집공고.pdf]\n입주 공간을 제공합니다."
     current = document().model_copy(update={"content_text": text})
-    assert validated_business_type(assessment(), current) is None
+    assert diagnose_business_type(assessment(), current).assessment is None
     valid = assessment(
         primaryType="SPACE", sources=[dict(origin="NOTICE_BODY", excerpt="입주 공간을 제공합니다.")]
     )
-    assert validated_business_type(valid, current) is not None
+    assert diagnose_business_type(valid, current).assessment is not None
 
 
 @pytest.mark.parametrize(
