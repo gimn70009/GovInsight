@@ -14,6 +14,17 @@ const guide = rows => ({ rewriteStatus: 'READY', categories: [{ code: 'COMPANY_R
 const row = (code, entries) => ({ code, label: '서버 라벨', entries, status: 'STATED' })
 const applicantRows = entries => companyParticipationRows(guide([row('BUSINESS_FORM', entries)]))[4]
 
+test('cached section titles and instructions do not become program chips or filter out conditions', () => {
+  const item = entry('국내 제조기업이어야 합니다.', 'BASIC', {
+    scope: '지원과제 유형 · (과제유형) 수행 주체별 특성을 고려하여 2개의 유형 중 선택하여 지원', audience: '도입기업',
+  })
+  assert.equal(companyConditionScope(item), null)
+  assert.equal(companyConditionAppliesTo(item, '일반'), true)
+  assert.equal(companyConditionPresentation(item).audience, '도입기업')
+  for (const scope of ['공통', '일반 / AI 기술 활용', '신사업 지원 · 성장형', 'Track 2'])
+    assert.equal(companyConditionScope(entry('조건', 'BASIC', { scope })), scope)
+})
+
 test('seven supported fields retain the server classification and no unrelated fields are invented', () => {
   const actual = companyParticipationRows(guide([row('REGION', [entry('서울 소재')]), row('BUSINESS_AGE', [entry('업력 7년 이내')])]))
   assert.deepEqual(actual.map(value => [value.code, value.label]), [['BUSINESS_AGE', '업력'], ['REVENUE', '매출·수출'], ['IP', '특허·인증·지정'], ['SECTOR', '업종·품목·서비스'], ['BUSINESS_FORM', '신청 주체'], ['EXPERIENCE', '실적·수행 역량'], ['CREDIT', '신용·재무 요건']])

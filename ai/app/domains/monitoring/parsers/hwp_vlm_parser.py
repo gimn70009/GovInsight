@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from app.domains.monitoring.parsers.base import ParsedAttachment
+from app.domains.monitoring.parsers.base import ParsedAttachment, page_texts_json
 from app.domains.monitoring.parsers.hwp_pdf_converter import HwpPdfConverter
 
 logger = logging.getLogger(__name__)
@@ -33,22 +33,28 @@ class HwpVlmParser:
         if self.ocr.calls >= self.ocr.settings.max_calls_per_document:
             return replace(original, warning="게시글 OCR 호출 한도로 기존 추출문을 유지합니다.")
         stage = "conversion"
+        native = []
         try:
             converted = self.converter.convert(path)
+            native = converted.page_texts
             stage = "ocr"
             reader = PdfReader(io.BytesIO(converted.pdf))
-            pages, warning = self.ocr.enhance(reader, converted.page_texts)
+            pages, warning = self.ocr.enhance(reader, native.copy())
             readings = [
                 f"[PDF {index + 1}페이지 시각 판독]\n{text}"
                 for index, text in enumerate(pages)
                 if text.strip() and text != converted.page_texts[index]
             ]
-            if not readings:
-                return replace(original, warning=warning)
             # HWP's local parser has no reliable page boundaries. Keep its full text
             # instead of replacing unselected pages with imperfect PDF extraction.
-            text = "\n\n".join([*readings, "[문서 전체 텍스트 추출]\n" + original.text])
-            return replace(original, text=text, warning=warning)
+            text = original.text
+            if readings:
+                text = "\n\n".join([*readings, "[문서 전체 텍스트 추출]\n" + original.text])
+            return replace(
+                original, text=text, warning=warning,
+                page_index_attempted=True,
+                page_texts_json=page_texts_json(native, pages, converted=True),
+            )
         except Exception as exc:
             # The optional renderer/Chromium must not take down collection.
             # No exception text, document contents or paths are logged.
@@ -59,6 +65,8 @@ class HwpVlmParser:
             )
             return replace(
                 original, warning="한글 PDF 변환/OCR 검증에 실패해 기존 추출문을 유지합니다.",
+                page_index_attempted=True,
+                page_texts_json=page_texts_json(native, native, converted=True),
             )
 
 

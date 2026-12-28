@@ -44,8 +44,12 @@ public class ProposalSourceService {
         if (!source.summary().available()) {
             throw new DocumentDetectionException(DocumentDetectionResponseCode.PROPOSAL_SOURCE_UNAVAILABLE);
         }
+        String hash = files.stream().filter(file -> request.attachmentId().equals(file.getId()))
+                .filter(file -> !"zip".equalsIgnoreCase(file.getFileExtension()))
+                .map(DocumentAttachment::getFileHash).filter(java.util.Objects::nonNull)
+                .findFirst().orElse("");
         return new PythonProposalWriteRequest(version.getTitle(),
-                noticeContext(version, files, request.attachmentId()), source.summary().fileName(), source.text());
+                noticeContext(version, files, request.attachmentId()), source.summary().fileName(), source.text()).forAttachment(hash);
     }
 
     private String noticeContext(DocumentVersion version, List<DocumentAttachment> files, Long selectedId) {

@@ -16,7 +16,12 @@ final class SubmissionNotesProjection {
     private static final Pattern EXCLUSIVE = Pattern.compile("오직|한하여|한해|한정|(?<![다미])만(?=\\s|[)）.,]|$)");
     private static final Pattern EXCEPTION = Pattern.compile("다만|경우|한하여|한해|해당|제외|면제|예외");
     record Origin(String id, String text, String fileName) {}
-    record Input(Request request, Map<String, Origin> origins, Map<String, SubmissionDocument> documents) {}
+    record Input(Request request, Map<String, Origin> origins, Map<String, SubmissionDocument> documents,
+                 AttachmentPageIndex pages) {
+        Input(Request request, Map<String, Origin> origins, Map<String, SubmissionDocument> documents) {
+            this(request, origins, documents, new AttachmentPageIndex(List.of()));
+        }
+    }
     private SubmissionNotesProjection() {}
 
     static Input input(String body, List<DocumentAttachment> attachments, SubmissionGuide raw) {
@@ -29,6 +34,7 @@ final class SubmissionNotesProjection {
         }
         var documents = new LinkedHashMap<String, SubmissionDocument>();
         var catalog = new ArrayList<com.publicmonitor.backend.domain.document.client.SubmissionNotesContract.Document>();
+        int remainingConditions = 24;
         for (var doc : raw.documents()) {
             if (catalog.size() >= 100) { incomplete = true; break; }
             if (doc.source() == null || doc.source().excerpt() == null || doc.source().excerpt().length() > 8000
@@ -41,12 +47,16 @@ final class SubmissionNotesProjection {
             // Use the first exact source in resolver order; never match another file or rewritten text.
             if (matches.isEmpty()) continue;
             String id = "d" + catalog.size();
+            var conditions = doc.conditions().stream().limit(remainingConditions)
+                    .takeWhile(c -> c.length() <= 200).toList();
+            remainingConditions -= conditions.size();
             catalog.add(new com.publicmonitor.backend.domain.document.client.SubmissionNotesContract.Document(
-                    id, doc.title(), matches.getFirst().id(), doc.source().excerpt(), doc.stage(), doc.appliesTo()));
+                    id, doc.title(), matches.getFirst().id(), doc.source().excerpt(), doc.stage(), doc.appliesTo(),
+                    conditions, doc.requirementLevel()));
             documents.put(id, doc);
         }
         return new Input(new Request(origins.values().stream().map(s -> new Source(s.id(), s.text())).toList(),
-                catalog, incomplete), origins, documents);
+                catalog, incomplete), origins, documents, new AttachmentPageIndex(attachments));
     }
     private static boolean add(Map<String, Origin> origins, String text, String fileName) {
         if (text == null || text.isBlank()) return fileName != null;
@@ -81,8 +91,14 @@ final class SubmissionNotesProjection {
             // Only a validated explanation quoting the full title can replace its raw echo.
             if (target != null && note.quote().contains(target.title())) explainedTitles.add(target);
         }
-        var documents = raw.documents().stream().map(doc -> SubmissionTitleCondition.explain(withoutExplainedTitle(doc, explainedTitles))).toList();
-        return new SubmissionGuide(documents, List.copyOf(notes), rejected ? "PARTIAL" : response.status());
+        var rewrites = SubmissionConditionRewrite.validated(input, response.rewrites());
+        var documents = raw.documents().stream().map(doc -> {
+            var prepared = SubmissionTitleCondition.explain(withoutExplainedTitle(doc, explainedTitles));
+            return SubmissionConditionRewrite.apply(prepared, rewrites.get(doc));
+        }).toList();
+        var merged = SubmissionReview.merge(raw.documents(), documents, input, response);
+        return new SubmissionGuide(merged.documents(), List.copyOf(notes),
+                rejected || merged.incomplete() ? "PARTIAL" : response.status());
     }
     private record EvidenceSpan(int start, int end) {}
 
@@ -123,20 +139,27 @@ final class SubmissionNotesProjection {
         if (origin == null || note.quote().isBlank() || note.quote().length() > 2000
                 || note.scopeQuote().isBlank() || note.scopeQuote().length() > 2000
                 || !origin.text().contains(note.quote()) || !origin.text().contains(note.scopeQuote())) return false;
-        String text = note.text();
-        if (text.isBlank() || text.length() > 800 || !text.equals(text.strip()) || !text.matches("(?s).*(?:다|요)\\.")
-                || text.matches("(?s).*[\\p{Co}\\p{Cs}\\p{Cc}�⏎□■▣].*")
-                || text.matches("(?s).*<[^>]+>.*") || text.matches("^[*#•※].*")) return false;
         var numericDocument = input.request().documents().stream().filter(d -> "DOCUMENT".equals(note.scope())
                 && d.id().equals(note.documentId()) && d.sourceId().equals(note.sourceId())).findFirst();
         String numericQuote = numericDocument.map(d -> SubmissionQuantityEvidence.comparisonQuote(
                 note.quote(), d.title(), d.excerpt())).orElse(note.quote());
+        return validSentence(note.quote(), note.text(), numericQuote) && validScope(note, input);
+    }
+
+    static boolean validSentence(String quote, String text, String numericQuote) {
+        if (text == null) return false;
+        if (text.isBlank() || text.length() > 800 || !text.equals(text.strip()) || !text.matches("(?s).*(?:다|요)\\.")
+                || text.matches("(?s).*[\\p{Co}\\p{Cs}\\p{Cc}�⏎□■▣].*")
+                || text.matches("(?s).*<[^>]+>.*") || text.matches("^[*#•※].*")) return false;
         if (!tokens(NUMBER, text).equals(tokens(NUMBER, numericQuote))
                 || !tokens(MEASURE, text).equals(tokens(MEASURE, numericQuote))
-                || !new HashSet<>(tokens(BOUND, text)).equals(new HashSet<>(tokens(BOUND, note.quote())))
-                || NEGATIVE.matcher(text).find() != NEGATIVE.matcher(note.quote()).find()
-                || (EXCEPTION.matcher(note.quote()).find() && !EXCEPTION.matcher(text).find())) return false;
-        if (EXCLUSIVE.matcher(text).find() && !EXCLUSIVE.matcher(note.quote()).find()) return false;
+                || !new HashSet<>(tokens(BOUND, text)).equals(new HashSet<>(tokens(BOUND, quote)))
+                || NEGATIVE.matcher(text).find() != NEGATIVE.matcher(quote).find()
+                || (EXCEPTION.matcher(quote).find() && !EXCEPTION.matcher(text).find())) return false;
+        return !EXCLUSIVE.matcher(text).find() || EXCLUSIVE.matcher(quote).find();
+    }
+
+    private static boolean validScope(Note note, Input input) {
         if ("DOCUMENT".equals(note.scope())) {
             var target = note.documentId() == null ? null : input.documents().get(note.documentId());
             var catalog = input.request().documents().stream().filter(d -> d.id().equals(note.documentId())).findFirst();

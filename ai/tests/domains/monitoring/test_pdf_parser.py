@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -34,6 +35,29 @@ def test_extracts_multiple_pages_in_original_order(monkeypatch: pytest.MonkeyPat
     result = PdfParser().parse(Path("sample.pdf"))
 
     assert result.text == "첫 번째 페이지\n지원 사업\n\n두 번째 페이지"
+    assert json.loads(result.page_texts_json) == {
+        "converted": False,
+        "pages": [["첫 번째 페이지\n지원 사업"], [""], ["두 번째 페이지"]],
+    }
+
+
+def test_page_texts_keep_ocr_and_native_versions_without_changing_analysis(monkeypatch):
+    reader = FakeReader([FakePage("신청 서류"), FakePage("세부 사항")])
+    monkeypatch.setattr(pdf_parser, "PdfReader", lambda *_args, **_kwargs: reader)
+
+    class Ocr:
+        def enhance(self, reader, pages):
+            pages[0] = "신청서류"
+            return pages, None
+
+    result = PdfParser(ocr=Ocr()).parse(Path("sample.pdf"))
+    assert json.loads(result.page_texts_json)["pages"] == [["신청 서류", "신청서류"], ["세부 사항"]]
+    assert result.text == "신청서류\n\n세부 사항"
+
+
+def test_oversized_page_index_is_not_partially_saved():
+    pages = ["첫 쪽", "가" * 2_000_000]
+    assert pdf_parser.page_texts_json(pages, pages, converted=False) is None
 
 
 def test_rejects_pdf_without_text(monkeypatch: pytest.MonkeyPatch) -> None:

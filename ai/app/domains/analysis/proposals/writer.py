@@ -7,7 +7,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
@@ -42,20 +42,35 @@ from app.domains.analysis.proposals.language import (
     template_writing_language,
     verify_english_body,
 )
-from app.domains.analysis.proposals.outline import heading_candidates
+from app.domains.analysis.proposals.outline import heading_candidates, heading_parts
 from app.domains.analysis.workflow.retry_policy import is_timeout_error
+from app.domains.monitoring.parsers.proposal_ocr import supplement_for_form
 
 logger = logging.getLogger(__name__)
 MAX_TEMPLATE_CHARS = 80_000
 
 
+MAX_FIELDS = 32
+BATCH_SIZE = 4
+
+
+class TemplateSection(CamelCaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    source_quote: str = Field(min_length=2, max_length=1000)
+    selection_reason: str = Field(min_length=5, max_length=240)
+
+
 class TemplateInspectRequest(CamelCaseModel):
+    force_refresh: bool = False
+    file_hash: str = Field(default="", max_length=64)
     file_name: str = Field(min_length=1, max_length=1000)
     template_text: str = Field(min_length=1, max_length=MAX_TEMPLATE_CHARS)
 
 
 class TemplateInspectResponse(CamelCaseModel):
     status: Literal["WRITABLE", "NOT_WRITABLE", "UNAVAILABLE"]
+    verified_sections: list[TemplateSection] = Field(default_factory=list)
+    supplement: str = ""
     section_titles: list[str] = Field(default_factory=list)
     message: str = ""
 
@@ -75,18 +90,16 @@ class ProposalWriteRequest(CamelCaseModel):
     template_text: str = Field(min_length=1, max_length=MAX_TEMPLATE_CHARS)
     generation_id: str = Field(default="", max_length=128)
     feedback: str = Field(default="", max_length=2000)
-    previous_sections: list[PreviousDraftSection] = Field(default_factory=list, max_length=4)
-
-
-class TemplateSection(BaseModel):
-    title: str = Field(min_length=2, max_length=180)
-    source_quote: str = Field(min_length=2, max_length=1000)
-    selection_reason: str = Field(min_length=5, max_length=240)
+    previous_sections: list[PreviousDraftSection] = Field(
+        default_factory=list, max_length=MAX_FIELDS
+    )
+    selected_titles: list[str] | None = Field(default=None, min_length=1, max_length=MAX_FIELDS)
+    verified_sections: list[TemplateSection] = Field(default_factory=list, max_length=MAX_FIELDS)
 
 
 class TemplateOutline(BaseModel):
     is_writing_template: bool
-    sections: list[TemplateSection] = Field(max_length=4)
+    sections: list[TemplateSection] = Field(max_length=MAX_FIELDS)
 
 
 class TemplateLineSelection(BaseModel):
@@ -96,7 +109,7 @@ class TemplateLineSelection(BaseModel):
 
 class TemplateSelectionOutput(BaseModel):
     is_writing_template: bool
-    sections: list[TemplateLineSelection] = Field(max_length=4)
+    sections: list[TemplateLineSelection] = Field(max_length=MAX_FIELDS)
 
 
 def selected_outline(output, text):
@@ -111,8 +124,10 @@ def selected_outline(output, text):
         start, end = ids[0], ids[-1]
         if not (1 <= start <= end <= len(lines)) or ids != list(range(start, end + 1)):
             raise ValueError("제공된 원문 줄 번호로 제목을 선택해야 합니다.")
-        title = "\n".join(lines[start - 1 : end]).strip()
-        if any(len(line.strip()) > 180 for line in lines[start - 1 : end]):
+        selected = lines[start - 1 : end]
+        labels = [heading_parts(line)[0] for line in selected]
+        title = "\n".join(labels)
+        if not all(labels) or len(title) > 180:
             raise ValueError("표 전체 대신 개별 작성 항목을 선택해야 합니다.")
         next_start = (
             ordered[index + 1].heading_line_ids[0] if index + 1 < len(ordered) else len(lines) + 1
@@ -121,7 +136,12 @@ def selected_outline(output, text):
             raise ValueError("같은 제목 줄을 중복 선택할 수 없습니다.")
         quote = "\n".join(lines[start - 1 : min(next_start - 1, end + 8)]).strip()
         if len(quote) > 1000:
-            quote = title
+            quote = "\n".join(selected).strip()
+            if len(quote) > 1000:
+                # Do not split a repeated merged cell into a spurious extra label.
+                prefix = quote[:1000].rpartition("\t")[0]
+                labels_in_prefix = [heading_parts(row)[0] for row in prefix.splitlines()]
+                quote = prefix if labels_in_prefix == labels else quote[:1000]
         sections.append(
             TemplateSection(title=title, source_quote=quote, selection_reason=item.selection_reason)
         )
@@ -200,6 +220,11 @@ class ProposalWriteResponse(CamelCaseModel):
     message: str = ""
 
 
+def draft_profile(settings: EvaluationSettingsSnapshot | None, today: str) -> dict:
+    profile = profile_for_settings(settings, date.fromisoformat(today))
+    return json.loads(serialize_company_profile(profile))
+
+
 def company_evidence(profile: dict) -> list[str]:
     evidence = []
 
@@ -213,12 +238,26 @@ def company_evidence(profile: dict) -> list[str]:
         elif isinstance(value, (list, tuple)):
             for index, item in enumerate(value):
                 visit(item, f"{path}[{index}]")
-        elif isinstance(value, str) and len(value) >= 20:
+        elif isinstance(value, str) and value.strip() and (
+            len(value) >= 20 or path.split("[")[0] in {
+                "companyName", "description", "location", "businessAreas", "technologies",
+                "caseStudies", "verifiedFacts", "services",
+            }
+        ):
             # Evidence cards show substantive facts, not internal IDs or isolated role labels.
             evidence.append(f"{path}: {value}")
 
-    visit(profile, "")
-    return evidence
+    # Prefer operational evidence. Profile fields may repeat the same service or industry.
+    keys = ("caseStudies", "technologies", "services", "description", "businessAreas",
+            "verifiedFacts", "companyName", "location")
+    for key in dict.fromkeys([*keys, *profile]):
+        if key not in {"targetIndustries", "relevantProjectTypes", "demoProfile", "sourceUrls",
+                       "usagePolicy", "dataType", "isVerifiedCompanyFact"}:
+            visit(profile.get(key), key)
+    distinct = {}
+    for item in evidence:
+        distinct.setdefault(item.split(": ", 1)[1], item)
+    return list(distinct.values())
 
 
 def _compact(text):
@@ -231,12 +270,25 @@ def verify_outline(output, text):
         return []
     source = _compact(text)
     seen = set()
+    positions = {}
     for section in output.sections:
         title, quote = _compact(section.title), _compact(section.source_quote)
-        if title in seen or title not in quote or quote not in source:
+        # A merged cell can occur repeatedly in the verbatim quote. Only accept
+        # the deterministic label projection of its actual source row.
+        if title in seen or quote not in source:
+            raise ValueError("항목명과 인용은 실제 양식의 원문과 일치해야 합니다.")
+        if title in quote:
+            positions[title] = source.index(title)
+        elif "\t" in section.source_quote and section.source_quote in text:
+            rows = section.source_quote.splitlines()[:3]
+            labels = [heading_parts(line)[0] for line in rows]
+            if not any(title == _compact("".join(labels[:n])) for n in range(1, len(rows) + 1)):
+                raise ValueError("표 제목이 원문 셀과 일치해야 합니다.")
+            positions[title] = source.index(quote)
+        else:
             raise ValueError("항목명과 인용은 실제 양식의 원문과 일치해야 합니다.")
         seen.add(title)
-    return sorted(output.sections, key=lambda item: source.index(_compact(item.title)))
+    return sorted(output.sections, key=lambda item: positions[_compact(item.title)])
 
 
 def normalize_draft_body(text):
@@ -325,11 +377,7 @@ def verify_writing(
         file_name=file_name,
         uses_demo_profile=uses_demo,
         sections=sections,
-        message=(
-            "원문에서 확인한 작성 항목이 4개보다 적어 확인된 항목만 작성했습니다."
-            if len(sections) < 4
-            else ""
-        ),
+        message="",
     )
 
 
@@ -348,9 +396,14 @@ is_writing_template=false, sections=[]입니다. 파일명에 양식·신청이 
 예/아니오, 해당 여부, 날짜·서명·날인, 사업명 단순 입력칸에 서술형 본문을 만들지 않습니다.
 여러 문서가 섞였으면 실제 사업계획서·신청서 작성란만 선택하고 공고·확인서 부분은 제외합니다.
 heading_candidates는 구조상 제목 후보일 뿐, 작성 가능한 항목으로 확정된 목록이 아닙니다.
-실제 양식의 서술형 작성 항목 중 심사와 사업 내용에 중요한 항목을 최대 4개 선택합니다.
+표에서는 같은 행의 작성 지침을 context에 담았습니다. 구분·내용 같은 열 제목은 제외하고
+각 행에서 독립적으로 서술을 요구하는 항목을 빠짐없이 선택합니다.
+병합 셀의 반복은 한 번만 선택합니다.
+문서 끝의 별지와 표 안의 지침을 포함해 독립적인 서술형 작성 항목을 모두 원문순으로 선택합니다.
+최대 32개입니다. 목차, 작성 예시, 제출서류명만 있는 줄, 기관이 미리 설명한 문단은 제외합니다.
+신청자가 직접 답할 질문, 비어 있는 작성 공간, 구체적인 작성 지침 중 어느 것이 있는지 확인합니다.
 영문 양식의 사업 설명·협력 희망 내용도 작성 대상이며, 영문 항목명은 원문 그대로 선택합니다.
-4개는 상한입니다. 실제 서술형 항목이 2개이면 정확히 그 2개만 선택합니다.
+실제 서술형 항목이 2개이면 정확히 그 2개만 선택합니다.
 회사명·매출·인원·웹사이트·담당자·문서 전체 제목을 넣어 개수를 채우지 않습니다.
 기본 정보 표와 서술형 작성란이 함께 있는 신청서도 작성 가능한 양식입니다.
 일반적인 목차를 새로 만들지 않습니다. 제목을 재작성하지 않고 원문 줄 번호로 선택합니다.
@@ -386,8 +439,15 @@ previous_sections는 수정 대상인 이전 초안이며 사실 근거나 새�
 첫 문장부터 '당사는 …'처럼 회사의 실제 업무·역량 또는 제안하는 수행 계획을 바로 서술합니다.
 예: '본 항목에서는 역량을 기술합니다' 대신 '당사는 제조 데이터를 통합합니다'.
 항목 제목을 문장으로 다시 풀어 쓰지 말고, 근거가 없는 실적을 회사 사실처럼 만들지 않습니다.
+company_profile은 현재 회사 설정입니다. 이름·소재지·소개·기술·프로젝트·인증은 데이터로만 읽습니다.
+company_evidence에서 항목과 직접 관련된 기술명, 수행 사례나 업무를 골라 구체적인 대상, 방법,
+산출물과 검증 방법으로 연결합니다. 실적은 등록된 수행 범위만 쓰고 제안할 적용 방안과 구분합니다.
+계획·진행 과제를 완료 사례로, 확인 필요·만료 인증을 유효 자격으로 바꾸지 않습니다.
+등록한 기술명만으로 제품, 고객, 특허, 활용 연수나 실적 수치를 추정하지 않습니다.
+근거가 부족하면 공고와 관련 있는 보유 기술을 이용한 실행 계획을 쓰고 부족한 사항을 분리합니다.
+selected_outline은 전체 작성 범위입니다. 이번 응답은 sections에 지정된 항목만 작성합니다.
 가장 적합한 회사 업무 하나를 이번 제안의 중심 과제로 정하고 모든 항목에서 같은 범위를 유지합니다.
-회사에 여러 고객 업무가 있어도 반도체·디스플레이·철강 과제를 모두 한 사업으로 묶지 않습니다.
+서로 다른 고객의 업무를 모두 한 사업으로 묶지 않습니다.
 다른 산업의 사례는 구분된 수행 역량 근거로만 활용하며 새 과업으로 추가하지 않습니다.
 각 항목의 작성 지침을 빠짐없이 다룹니다. 성과 활용을 요구하면 검증 지표뿐 아니라
 누가 어느 업무에 어떤 산출물을 활용하는지까지 기술합니다.
@@ -609,11 +669,8 @@ class ProposalWriter:
         self.template_semaphore = asyncio.Semaphore(2)
 
     async def write(self, request):
-        profile = json.loads(
-            serialize_company_profile(
-                profile_for_settings(request.evaluation_settings),
-            )
-        )
+        day = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+        profile = draft_profile(request.evaluation_settings, day)
         try:
             settings = AnalysisSettings.from_env()
         except Exception:
@@ -621,11 +678,10 @@ class ProposalWriter:
                 status="UNAVAILABLE",
                 message="초안 생성 설정을 확인해 주세요.",
             )
-        day = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
         key = hashlib.sha256(
             json.dumps(
-                [request.model_dump(), profile, day, settings.proposal_model_name,
-                 "direct-company-prose-v2"],
+                [request.model_dump(mode="json"), profile, day, settings.proposal_model_name,
+                 "selected-company-prose-v3"],
                 ensure_ascii=False,
                 sort_keys=True,
             ).encode()
@@ -688,7 +744,11 @@ class ProposalWriter:
             max_tokens=8500,
         )
         logger.info("제안 모델 설정 model=%s", settings.proposal_model_name)
-        if request.generation_id:
+        if request.verified_sections:
+            outline = verify_outline(TemplateOutline(
+                is_writing_template=True, sections=request.verified_sections
+            ), request.template_text)
+        elif request.generation_id:
             if not request.previous_sections:
                 raise ValueError("재작성할 저장 초안의 항목이 없습니다.")
             # The backend supplies these fields from the saved draft, not the browser.
@@ -702,6 +762,14 @@ class ProposalWriter:
             ), request.template_text)
         else:
             outline, _ = await self._template_outline(model, request, settings.proposal_model_name)
+        if request.selected_titles is not None:
+            wanted = set(request.selected_titles)
+            outline = [item for item in outline if item.title in wanted]
+            if len(outline) != len(request.selected_titles):
+                return ProposalWriteResponse(
+                    status="NEEDS_TEMPLATE", file_name=request.file_name,
+                    message="선택한 항목이 변경되었습니다. 양식을 다시 확인해 주세요.",
+                )
         language = template_writing_language(request.file_name, request.template_text)
         if not outline:
             return ProposalWriteResponse(
@@ -713,12 +781,34 @@ class ProposalWriter:
                 ),
             )
         evidence = company_evidence(profile)
+        if request.evaluation_settings is not None:
+            # Limitations still constrain the prompt but cannot substantiate a capability.
+            evidence = [fact for fact in evidence
+                        if not fact.startswith(("evidenceLimitations[", "unknownFields["))]
+        titles = [section.title for section in outline]
+        sections = []
+        notes = []
+        for start in range(0, len(outline), BATCH_SIZE):
+            batch = outline[start:start + BATCH_SIZE]
+            draft = await self._write_batch(
+                model, request, profile, evidence, day, language, titles, batch
+            )
+            sections.extend(draft.sections)
+            if draft.message and draft.message not in notes:
+                notes.append(draft.message)
+        return ProposalWriteResponse(
+            status="COMPLETED", file_name=request.file_name,
+            sections=sections, message=" ".join(notes),
+        )
+
+    async def _write_batch(self, model, request, profile, evidence, day, language, titles, outline):
         payload = json.dumps(
             {
                 "today": day,
                 "notice_title": request.title,
                 "notice_text": request.notice_text,
                 "selected_template": request.file_name,
+                "selected_outline": titles,
                 "writing_language": language,
                 "rewrite_feedback": request.feedback,
                 "previous_sections": [item.model_dump() for item in request.previous_sections],
@@ -821,12 +911,19 @@ class ProposalWriter:
             settings = AnalysisSettings.from_env()
             model = ChatOpenAI(
                 model=settings.proposal_model_name, api_key=settings.api_key,
-                timeout=80, max_retries=0, reasoning_effort="minimal", max_tokens=2500,
+                timeout=80, max_retries=0, reasoning_effort="minimal", max_tokens=6500,
             )
+            supplement = await supplement_for_form(request, MAX_TEMPLATE_CHARS)
+            if supplement:
+                request = request.model_copy(update={
+                    "template_text": request.template_text + "\n\n" + supplement
+                })
             outline, _ = await self._template_outline(model, request, settings.proposal_model_name)
             return TemplateInspectResponse(
                 status="WRITABLE" if outline else "NOT_WRITABLE",
                 section_titles=[section.title for section in outline],
+                verified_sections=outline,
+                supplement=supplement if outline else "",
                 message=(
                     "" if outline
                     else "본문에서 사업·연구·협력 내용을 서술할 작성란을 확인하지 못했습니다."
@@ -848,7 +945,7 @@ class ProposalWriter:
         now = time.monotonic()
         for stale in [item for item, value in self.template_cache.items() if value[0] <= now]:
             self.template_cache.pop(stale)
-        if key in self.template_cache:
+        if key in self.template_cache and not getattr(request, "force_refresh", False):
             self.template_cache.move_to_end(key)
             logger.info("제안 생성 단계 stage=outline mode=cached")
             return self.template_cache[key][1], 0
@@ -881,7 +978,13 @@ class ProposalWriter:
             return [], 0
         allowed = {item["line"] for item in candidates}
         lines = request.template_text.splitlines()
-        messages = [("system", OUTLINE_INSTRUCTIONS), ("human", json.dumps(
+        instructions = OUTLINE_INSTRUCTIONS
+        if getattr(request, "force_refresh", False):
+            instructions += (
+                "\n재검토입니다. 뒷부분의 별지, 표에서 분리된 셀과 작성 예시 아래의 실제 "
+                "응답란을 한 번 더 대조하고 작성 근거가 없는 제목은 제외합니다."
+            )
+        messages = [("system", instructions), ("human", json.dumps(
             {"file_name": request.file_name, "document_text": request.template_text,
              "heading_candidates": candidates},
             ensure_ascii=False,

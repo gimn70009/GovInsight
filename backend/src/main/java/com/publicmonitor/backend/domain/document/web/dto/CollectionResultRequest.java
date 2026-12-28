@@ -37,9 +37,18 @@ public record CollectionResultRequest(
             @Size(max = 2000) String errorMessage,
 
             @Schema(description = "해당 소스에서 수집한 문서 목록", requiredMode = Schema.RequiredMode.REQUIRED)
-            @NotNull List<@Valid CollectedDocument> documents
+            @NotNull List<@Valid CollectedDocument> documents,
+
+            @Schema(description = "목록 탐색을 마쳤지만 요청 건수를 채우지 못한 경우의 정보")
+            @Valid CollectionShortfall shortfall
     ) {
+        public SourceResult(Long sourceId, CollectionSourceStatus status, String errorMessage,
+                List<CollectedDocument> documents) {
+            this(sourceId, status, errorMessage, documents, null);
+        }
     }
+
+    public record CollectionShortfall(@Positive int requestedCount, @NotBlank @Size(max = 40) String reason) {}
 
     @Schema(description = "수집한 게시글 정보")
     public record CollectedDocument(
@@ -90,8 +99,18 @@ public record CollectionResultRequest(
             @Size(max = 2000) String errorMessage,
 
             @Schema(description = "ZIP 내부 파일별 상태와 본문 순번 JSON", nullable = true)
-            @Size(max = 100000) String archiveEntriesJson
+            @Size(max = 100000) String archiveEntriesJson,
+
+            @Schema(description = "PDF 변환 여부와 빈 쪽을 포함한 쪽별 추출문·판독문 JSON", nullable = true)
+            @Size(max = 2000000) String pageTextsJson
     ) {
+        public CollectedAttachment(String fileName, String downloadUrl, String contentType, Long fileSize,
+                String fileHash, String extractedText, AttachmentParseStatus parseStatus, String errorMessage,
+                String archiveEntriesJson) {
+            this(fileName, downloadUrl, contentType, fileSize, fileHash, extractedText, parseStatus, errorMessage,
+                    archiveEntriesJson, null);
+        }
+
         public CollectedAttachment(String fileName, String downloadUrl, String contentType, Long fileSize,
                 String fileHash, String extractedText, AttachmentParseStatus parseStatus, String errorMessage) {
             this(fileName, downloadUrl, contentType, fileSize, fileHash, extractedText, parseStatus, errorMessage, null);

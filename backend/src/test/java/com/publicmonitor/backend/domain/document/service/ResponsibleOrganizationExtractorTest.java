@@ -170,6 +170,34 @@ class ResponsibleOrganizationExtractorTest {
 
 
     @Test
+    void 서명_안내의_대표자와_참여연구원을_주관기관으로_읽지_않는다() {
+        String text = """
+                ㅇ 시행부처(산업통상부) : 사업계획 수립 및 공고 등 사업 총괄
+                ㅇ 전문기관(한국산업기술진흥원) : 사업 운영 및 관리
+                [표]
+                번호\t서류명\t비고
+                08\t보안서약서\t* 주관기관 대표자는 참여연구원이 아닌 경우에도 반드시 작성 ⏎ * 기관별 참여연구원 전원 서명 필요
+                [/표]
+                """;
+        var result = ResponsibleOrganizationExtractor.extract(null, List.of(attachment("사업공고.hwpx", text)));
+        assertThat(result).extracting(ResponsibleOrganization::name).containsExactly("산업통상부", "한국산업기술진흥원");
+        assertThat(result).extracting(ResponsibleOrganization::role).containsExactly("시행부처", "전문기관");
+        assertThat(result).allSatisfy(item -> assertThat(text).contains(item.excerpt()));
+    }
+
+    @Test
+    void 인력_설명과_연구원으로_끝나는_실제_기관명을_구별한다() {
+        for (String line : List.of("주관기관 대표자는 참여연구원이 아닌 경우에도 반드시 작성",
+                "주관기관 : 연구책임자 및 참여 연구원 서명 필요", "주관기관\n대표자와 참여연구원",
+                "[표]\n주관기관\t소속 참여연구원\n[/표]")) {
+            assertThat(ResponsibleOrganizationExtractor.extract(line, List.of())).as(line).isEmpty();
+        }
+        assertThat(ResponsibleOrganizationExtractor.extract(
+                "주관기관 : 한국전자통신연구원 및 한국과학기술연구원", List.of()))
+                .extracting(ResponsibleOrganization::name).containsExactly("한국전자통신연구원", "한국과학기술연구원");
+    }
+
+    @Test
     void 참여인력과_일반적인_기관종류를_담당기관명으로_읽지_않는다() {
         for (String value : List.of("참여연구원", "참여 연구원", "책임연구원", "소속 연구원",
                 "기업부설연구소", "기업 부설 연구소", "국내 연구기관", "대학", "대학교", "연구소", "사무국")) {

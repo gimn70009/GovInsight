@@ -20,6 +20,8 @@ public record DocumentDetectionSummaryRow(
         OpportunityPriority opportunityPriority,
         LocalDateTime lastCheckedAt,
         com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus analysisRunStatus,
-        com.publicmonitor.backend.domain.analysis.entity.AnalysisTask.State analysisTaskState
+        com.publicmonitor.backend.domain.analysis.entity.AnalysisTask.State analysisTaskState,
+        com.publicmonitor.backend.domain.document.entity.AnalysisAction analysisAction,
+        Long latestRunId
 ) {
 }

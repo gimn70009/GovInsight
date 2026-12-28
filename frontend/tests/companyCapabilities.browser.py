@@ -72,6 +72,15 @@ async def main():
                     importance="HIGH", reason="회사 기술과 관련이 있습니다.", eligibility="REVIEW_REQUIRED",
                     favorableOrNot="NOT_APPLICABLE", proposal=proposal, opportunity=None,
                 )
+                if mode == "company":
+                    analysis["keyPoints"] = ["자기부담금은 전체 사업비의 20% 이상입니다."]
+                    strategy.update(decision="HOLD", plan=dict(
+                        actions=[dict(title="사업비 확인", detail="자기부담금 한도를 대조합니다.",
+                                      suggestedOwner="재무 담당", material="사업비 편성안")],
+                        roles=[dict(participant="투자협의회", responsibility="투자 적격 심사를 수행합니다.",
+                                    discussion="심사 절차를 문의합니다.")],
+                    ))
+                    preparation["meetingAgenda"] = ["주관기관 신청을 전제로 실증 범위를 결정합니다."]
                 data = dict(**item, originalUrl="https://example.org/notice",
                             publishedAt="2026-09-23T09:00:00", analysis=analysis, attachments=[])
             elif path.endswith("/similar-notices"):
@@ -92,18 +101,24 @@ async def main():
             await page.goto(BASE + "/documents")
             await page.locator(".document-row").click()
             await page.get_by_role("button", name="사업 제안", exact=True).click()
-            await page.locator(".strategy-supporting-details > summary").click()
-            card = page.locator(".strategy-capabilities")
+            card = page.locator(".proposal-preparation")
+            writing = card.locator("summary").filter(has_text="제안서 작성 전략")
             if mode == "company":
+                await writing.click()
+                await expect(card.locator("#proposal-strategy header .badge")).to_have_text("AI 제안")
+                await card.locator("summary").filter(has_text="실행 계획").click()
+                await expect(card.locator(".brief-reference")).to_contain_text("20% 이상")
+                await expect(card.locator(".brief-contact")).to_contain_text("접수·심사기관")
+                await expect(card.locator(".brief-roles")).to_have_count(0)
+                await card.locator("#proposal-agenda summary").click()
+                await expect(card.locator("#proposal-agenda")).to_contain_text("요건을 충족한 경우에만")
                 await expect(card).to_be_visible()
                 await expect(card).to_contain_text(COMPANY["confirmedFact"])
                 await expect(card.get_by_text("회사 역량·사례", exact=True)).to_be_visible()
                 await expect(card.get_by_text("공고 활용 방향", exact=True)).to_be_visible()
-            elif mode == "legacy":
-                await expect(card).not_to_contain_text(LEGACY["confirmedFact"])
-                await expect(card).to_contain_text("이전 분석은 회사 역량과 공고 조건을 구분하지 않아")
             else:
-                await expect(card).to_contain_text("이 공고와 연결해 제시할 회사 역량·사례가 확인되지 않았습니다.")
+                await expect(writing).to_have_count(0)
+                await expect(card).not_to_contain_text(LEGACY["confirmedFact"])
             await expect(card.get_by_text("보유 역량·실적", exact=True)).to_have_count(0)
             for width in (1280, 390):
                 await page.set_viewport_size({"width": width, "height": 900})

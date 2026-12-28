@@ -25,7 +25,7 @@ class BusinessTypeCurrentRoleTest {
         var result = BusinessTypeResolver.resolve("조사 용역 모집",
                 "2. 과업의 범위\n가. 기초자료 조사 및 현황 분석\n나. 국내외 사례조사 및 적용방안 검토",
                 List.of(), null, mapper);
-        assertThat(result.code()).isEqualTo("ADVISORY");
+        assertThat(result.code()).isEqualTo("SURVEY");
     }
 
     @Test void tradeCooperationInfrastructureIsNotEquipmentAndTheActualEventIsMarketSupport() {

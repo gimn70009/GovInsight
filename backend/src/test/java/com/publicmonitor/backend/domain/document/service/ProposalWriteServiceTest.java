@@ -18,7 +18,8 @@ class ProposalWriteServiceTest {
     private final ProposalSourceService sources = mock(ProposalSourceService.class);
     private final PythonProposalWriterClient writer = mock(PythonProposalWriterClient.class);
     private final ProposalDraftStore drafts = mock(ProposalDraftStore.class);
-    private final ProposalWriteService service = new ProposalWriteService(sources, writer, drafts);
+    private final ProposalInspectionService inspections = mock(ProposalInspectionService.class);
+    private final ProposalWriteService service = new ProposalWriteService(sources, writer, drafts, inspections);
     private final ProposalWriteRequest request = new ProposalWriteRequest(2L, 0);
     private final ProposalWriteResponse completed = new ProposalWriteResponse("COMPLETED", "양식.hwpx", false,
             List.of(new ProposalWriteResponse.Section("목표", "본문", "원문", "이유", List.of(), List.of())), "");
@@ -28,16 +29,17 @@ class ProposalWriteServiceTest {
         var input = new PythonProposalWriteRequest("공고", "", "사업계획서(공고).hwp", "사업 목표");
         when(sources.prepare(1L, request)).thenReturn(input);
         var result = new ProposalTemplateResponse("WRITABLE", List.of("사업 목표"), "");
-        when(writer.inspect(input)).thenReturn(result);
+        when(inspections.inspect(input, false)).thenReturn(result);
         assertThat(service.inspect(1L, request)).isEqualTo(result);
-        var order = inOrder(sources, writer);
+        var order = inOrder(sources, inspections);
         order.verify(sources).prepare(1L, request);
-        order.verify(writer).inspect(input);
+        order.verify(inspections).inspect(input, false);
         verifyNoInteractions(drafts);
     }
 
     @BeforeEach
     void versions() {
+        lenient().when(inspections.withOriginalSupplement(any())).thenAnswer(call -> call.getArgument(0));
         when(drafts.getVersionId(anyLong())).thenReturn(10L);
         when(drafts.getVersionId(2L)).thenReturn(20L);
     }
@@ -255,5 +257,23 @@ class ProposalWriteServiceTest {
         var input = new PythonProposalWriteRequest("공고", "공고 본문", "양식.hwpx", "양식 본문");
         when(sources.prepare(1L, request)).thenReturn(input);
         when(writer.write(input)).thenReturn(response);
+    }
+
+    @Test
+    void selectedFieldsArePassedToWriterAndOtherResultsCannotReplaceThem() {
+        var titles = List.of("목표");
+        var choice = new ProposalWriteRequest(2L, 0, titles, false);
+        var input = new PythonProposalWriteRequest("공고", "", "계획서.hwp", "목표");
+        var selected = input.selected(titles, new ProposalTemplateResponse("WRITABLE", titles, ""));
+        when(sources.prepare(1L, choice)).thenReturn(input);
+        when(inspections.select(input, titles)).thenReturn(selected);
+        when(writer.write(selected)).thenReturn(completed);
+        when(drafts.save(7L, 1L, choice, completed)).thenReturn(completed);
+        assertThat(service.write(7L, 1L, choice)).isEqualTo(completed);
+        var other = new ProposalWriteRequest(2L, 0, List.of("기대효과"), false);
+        when(drafts.reuse(7L, 1L, other)).thenReturn(Optional.of(completed));
+        assertThatThrownBy(() -> service.write(7L, 1L, other))
+                .isInstanceOf(com.publicmonitor.backend.domain.document.exception.DocumentDetectionException.class);
+        verify(writer, times(1)).write(selected);
     }
 }

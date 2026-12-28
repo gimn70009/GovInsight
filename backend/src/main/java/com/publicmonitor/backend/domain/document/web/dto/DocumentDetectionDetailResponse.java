@@ -5,6 +5,8 @@ import com.publicmonitor.backend.domain.analysis.entity.AnalysisFavorability;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentImportance;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityDimensionType;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
+import com.publicmonitor.backend.domain.analysis.web.dto.ProposalKeyPhrases;
+import com.publicmonitor.backend.domain.analysis.web.dto.ProposalPlan;
 import com.publicmonitor.backend.domain.document.entity.AttachmentParseStatus;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.global.presentation.YearNotation;
@@ -27,6 +29,8 @@ public record DocumentDetectionDetailResponse(
         boolean analysisPending,
         @Schema(description = "분석 상태: PENDING/COMPLETED/FAILED. 제안 준비 여부와 별개")
         com.publicmonitor.backend.domain.document.entity.DocumentAnalysisStatus analysisStatus,
+        @Schema(description = "이번 감지에서 수행한 분석 작업. 과거 기록은 null")
+        com.publicmonitor.backend.domain.document.entity.AnalysisAction analysisAction,
         @Schema(description = "분석 실패 시 원문 확인 안내. 내부 오류 정보는 노출하지 않음", nullable = true)
         String analysisFailureReason,
         List<Attachment> attachments,
@@ -279,13 +283,29 @@ public record DocumentDetectionDetailResponse(
         }
     }
 
+    public record PdfReference(String fileName, String downloadUrl, String location) {}
+
     public record RequirementSource(
             String origin,
             String attachmentName,
             String sectionTitle,
             String location,
-            String excerpt
+            String excerpt,
+            @Schema(description = "동명 첨부 중 원문 인용으로 확인한 다운로드 주소")
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String attachmentUrl,
+            @Schema(description = "전체 추출문이 일치하는 PDF와 PDF에서 대조한 위치")
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            PdfReference preferredPdf
     ) {
+        public RequirementSource(String origin, String attachmentName, String sectionTitle, String location, String excerpt,
+                                 String attachmentUrl) {
+            this(origin, attachmentName, sectionTitle, location, excerpt, attachmentUrl, null);
+        }
+
+        public RequirementSource(String origin, String attachmentName, String sectionTitle, String location, String excerpt) {
+            this(origin, attachmentName, sectionTitle, location, excerpt, null);
+        }
     }
 
     public record StrategyOnePage(
@@ -305,7 +325,9 @@ public record DocumentDetectionDetailResponse(
             String solution,
             List<String> kpis,
             List<String> phases,
-            List<String> risks
+            List<String> risks,
+            ProposalPlan plan,
+            ProposalKeyPhrases keyPhrases
     ) {
     }
 
@@ -356,11 +378,19 @@ public record DocumentDetectionDetailResponse(
     public record OpportunityDimension(
             OpportunityDimensionType type,
             Integer score,
-            String reason
+            String reason,
+            List<ScoreComponent> breakdown
     ) {
         public OpportunityDimension {
             reason = YearNotation.display(reason);
+            breakdown = breakdown == null ? List.of() : List.copyOf(breakdown);
         }
+        public OpportunityDimension(OpportunityDimensionType type, Integer score, String reason) {
+            this(type, score, reason, List.of());
+        }
+    }
+
+    public record ScoreComponent(String label, Integer score, Integer maximum, String description, String quote) {
     }
 
     private static List<String> displayLines(List<String> values) {

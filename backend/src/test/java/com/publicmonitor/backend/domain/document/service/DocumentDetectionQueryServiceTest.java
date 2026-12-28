@@ -8,20 +8,21 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.publicmonitor.backend.domain.analysis.entity.DocumentImportance;
+import com.publicmonitor.backend.domain.analysis.entity.AnalysisTask;
+import com.publicmonitor.backend.domain.document.entity.AnalysisAction;
+import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionException;
 import com.publicmonitor.backend.domain.document.repository.DocumentDetectionRepository;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryRow;
-import com.publicmonitor.backend.global.response.PageResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,21 +32,40 @@ class DocumentDetectionQueryServiceTest {
     private DocumentDetectionRepository detectionRepository;
 
     @Test
+    void 재분석_표시는_현재와_이전_실행을_구분한다() {
+        var status = MonitoringRunStatus.COLLECTED;
+        var running = AnalysisTask.State.RUNNING;
+        assertThat(DocumentAnalysisStatusResolver.action(null, true, 2L, 2L, status, running))
+                .isEqualTo(AnalysisAction.CHECKING);
+        assertThat(DocumentAnalysisStatusResolver.action(null, true, 1L, 2L, status, running)).isNull();
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 2L, 2L, status, running))
+                .isEqualTo(AnalysisAction.REANALYZING);
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 1L, 2L, status, running))
+                .isEqualTo(AnalysisAction.REANALYSIS_FAILED);
+        assertThat(DocumentAnalysisStatusResolver.action(AnalysisAction.REANALYZING, true, 2L, 2L, status, AnalysisTask.State.FAILED))
+                .isEqualTo(AnalysisAction.REANALYSIS_FAILED);
+    }
+
+    @Test
     void 감지_문서를_회사_대응_우선순위와_함께_조회한다() {
         LocalDateTime checkedAt = LocalDateTime.of(2026, 8, 21, 13, 31, 55);
         DocumentDetectionSummaryRow item = new DocumentDetectionSummaryRow(
                 3L, 15L, 8L, 10L, "기후에너지환경부", "공지/공고", "기업 지원사업 모집 공고",
                 DocumentChangeType.NEW_DOCUMENT, 2, DocumentImportance.HIGH, 60,
-                OpportunityPriority.NORMAL, checkedAt, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null
+                OpportunityPriority.NORMAL, checkedAt, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null,
+                AnalysisAction.ANALYZED, 3L
         );
         given(detectionRepository.findFilteredSummaries(3L, null, null, null, null, false, PageRequest.of(0, 20)))
-                .willReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
+                .willReturn(List.of(item));
+        given(detectionRepository.countPriorities(3L, null, null, null))
+                .willReturn(new DocumentPriorityCounts(1, 0, 1, 0));
 
         DocumentDetectionQueryService service = service();
-        PageResponse<DocumentDetectionSummaryResponse> response = service.findAll(0, 20, null, null, 3L);
+        var response = service.findAll(0, 20, null, null, 3L);
 
         assertThat(response.content()).singleElement().satisfies(summary -> {
             assertThat(summary.runId()).isEqualTo(3L);
+            assertThat(summary.analysisAction()).isEqualTo(AnalysisAction.ANALYZED);
             assertThat(summary.importance()).isEqualTo(DocumentImportance.HIGH);
             assertThat(summary.opportunityScore()).isEqualTo(60);
             assertThat(summary.opportunityPriority()).isEqualTo(OpportunityPriority.NORMAL);
@@ -69,9 +89,11 @@ class DocumentDetectionQueryServiceTest {
     void 기회_점수순을_선택하면_점수순_조회_쿼리를_사용한다() {
         PageRequest pageRequest = PageRequest.of(0, 20);
         given(detectionRepository.findFilteredSummaries(null, null, null, null, null, true, pageRequest))
-                .willReturn(new PageImpl<>(List.of(), pageRequest, 0));
+                .willReturn(List.of());
+        given(detectionRepository.countPriorities(null, null, null, null))
+                .willReturn(new DocumentPriorityCounts(0, 0, 0, 0));
 
-        PageResponse<DocumentDetectionSummaryResponse> response = service().findAll(
+        var response = service().findAll(
                 0, 20, null, null, null, DocumentDetectionSort.OPPORTUNITY_SCORE
         );
 
@@ -85,10 +107,12 @@ class DocumentDetectionQueryServiceTest {
         PageRequest pageRequest = PageRequest.of(3, 2);
         var item = new DocumentDetectionSummaryRow(3L, 15L, 8L, 10L,
                 "기관", "게시판", "할인 50%_AI!", DocumentChangeType.NEW_DOCUMENT,
-                0, DocumentImportance.NORMAL, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null);
+                0, DocumentImportance.NORMAL, 80, OpportunityPriority.HIGH, from, com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COMPLETED, null, null, 3L);
         given(detectionRepository.findFilteredSummaries(3L, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, pageRequest))
-                .willReturn(new PageImpl<>(List.of(item, item), pageRequest, 17));
+                .willReturn(List.of(item, item));
+        given(detectionRepository.countPriorities(3L, from, to, "%50!%!_ai!!%"))
+                .willReturn(new DocumentPriorityCounts(27, 17, 5, 4));
 
         var response = service().findAll(3, 2, from, to, 3L,
                 DocumentDetectionSort.OPPORTUNITY_SCORE, "  50%_AI!  ", OpportunityPriority.HIGH);
@@ -99,6 +123,7 @@ class DocumentDetectionQueryServiceTest {
         assertThat(response.totalPages()).isEqualTo(9);
         verify(detectionRepository).findFilteredSummaries(3L, from, to, "%50!%!_ai!!%",
                 OpportunityPriority.HIGH, true, pageRequest);
+        verify(detectionRepository).countPriorities(3L, from, to, "%50!%!_ai!!%");
         verifyNoMoreInteractions(detectionRepository);
     }
 
@@ -107,9 +132,11 @@ class DocumentDetectionQueryServiceTest {
         PageRequest pageRequest = PageRequest.of(0, 20);
         var item = new DocumentDetectionSummaryRow(3L, 15L, 8L, 10L,
                 "기관", "게시판", "미분석", DocumentChangeType.NEW_DOCUMENT,
-                0, null, null, null, LocalDateTime.of(2026, 10, 1, 0, 0), com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COLLECTED, null);
+                0, null, null, null, LocalDateTime.of(2026, 10, 1, 0, 0), com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunStatus.COLLECTED, null, null, 3L);
         given(detectionRepository.findFilteredSummaries(null, null, null, null, null, false, pageRequest))
-                .willReturn(new PageImpl<>(List.of(item), pageRequest, 1));
+                .willReturn(List.of(item));
+        given(detectionRepository.countPriorities(null, null, null, null))
+                .willReturn(new DocumentPriorityCounts(1, 0, 0, 0));
 
         assertThat(service().findAll(0, 20, null, null).content()).singleElement().satisfies(row -> {
             assertThat(row.opportunityScore()).isNull();

@@ -45,8 +45,15 @@ table 블록은 빈 text와 cells를 반환합니다. 행/열 주소는 0부터 
 """
 
 
+IMAGE_PROMPT = PROMPT.replace("PDF 한 페이지", "공고 이미지 한 구역") + (
+    "이 이미지는 긴 공지의 일부일 수 있습니다. 보이는 범위의 글자만 전사하세요. "
+    "가려진 이름·연락처 등은 추측하지 말고 마스킹을 유지하세요. "
+    "장식이나 로고만 있는 경우에는 complete=false와 빈 blocks를 반환하세요."
+)
+
+
 class VlmOcr:
-    """One instance serves one notice, including its HWP/HWPX/PDF and ZIP entries."""
+    """One instance shares the budget across a notice's documents and body images."""
 
     def __init__(self, settings: VlmOcrSettings, transport=None, document_key="standalone"):
         self.settings = settings
@@ -56,12 +63,27 @@ class VlmOcr:
         self.document_key = document_key
         self._lock = threading.Lock()
 
-    def enhance(self, reader, pages: list[str]) -> tuple[list[str], str | None]:
+    def enhance(
+        self, reader, pages: list[str], *, page_selector=None
+    ) -> tuple[list[str], str | None]:
         if not self.settings.enabled:
             return pages, None
         generic = [index for index, text in enumerate(pages)
                    if _candidate(reader.pages[index], text)]
-        candidates = select_ocr_pages(pages, generic, len(pages))
+        candidates = (page_selector(pages, generic) if page_selector
+                      else select_ocr_pages(pages, generic, len(pages)))
+        return self._run(pages, candidates, lambda i: _page_pdf(reader.pages[i]))
+
+    def transcribe_image(self, parts: list[bytes]) -> list[str]:
+        if not self.settings.enabled or not 0 < len(parts) <= self.settings.max_pages_per_file:
+            return []
+        pages, _ = self._run(
+            [""] * len(parts), list(range(len(parts))), parts.__getitem__, image=True,
+        )
+        # A missing band could hide a deadline or a condition. Do not mark it complete.
+        return pages if all(page.strip() for page in pages) else []
+
+    def _run(self, pages, candidates, load_page, *, image=False):
         if not candidates:
             return pages, None
         if not self.settings.api_key:
@@ -81,11 +103,12 @@ class VlmOcr:
                     return pages, _warning("게시글 파일 수 한도")
                 # One selected file consumes one slot, even if its request fails or is cached.
                 self.files += 1
-            return asyncio.run(self._enhance(reader, pages, candidates))
+            return asyncio.run(self._enhance(pages, candidates, load_page, image))
         finally:
             _ACTIVE.release()
 
-    async def _enhance(self, reader, original, candidates):
+    async def _enhance(self, original, candidates, load_page, image):
+        prompt = IMAGE_PROMPT if image else PROMPT
         pages = list(original)
         selected = candidates[:self.settings.max_pages_per_file]
         completed = requests = cache_hits = 0
@@ -119,7 +142,7 @@ class VlmOcr:
                 # Queue time is bounded by the file deadline; each request gets
                 # its own page deadline only after obtaining a request slot.
                 async with asyncio.timeout(self.settings.page_timeout_seconds):
-                    text = await self._request(client, data)
+                    text = await self._request(client, data, image=image)
                 with _CACHE_LOCK:
                     _CACHE[key] = (time.monotonic(), text)
                     _CACHE.move_to_end(key)
@@ -134,9 +157,9 @@ class VlmOcr:
             try:
                 if len(original[index]) > 12000:
                     raise ValueError("oversized source text")
-                data = _page_pdf(reader.pages[index])
+                data = load_page(index)
                 key = hashlib.sha256(
-                    data + self.settings.model.encode() + PROMPT.encode()
+                    data + self.settings.model.encode() + prompt.encode()
                     + self.settings.api_key.encode()
                 ).hexdigest()
                 text = _cached(key)
@@ -212,14 +235,22 @@ class VlmOcr:
         )
         return pages, _warning(reason) if completed < len(selected) else None
 
-    async def _request(self, client, data: bytes) -> str:
-        payload = {
-            "model": self.settings.model, "store": False, "instructions": PROMPT,
-            "input": [{"role": "user", "content": [{
+    async def _request(self, client, data: bytes, *, image=False) -> str:
+        encoded = base64.b64encode(data).decode("ascii")
+        if image:
+            item = {
+                "type": "input_image", "detail": "high",
+                "image_url": "data:image/jpeg;base64," + encoded,
+            }
+        else:
+            item = {
                 "type": "input_file", "filename": "page.pdf", "detail": "low",
-                "file_data": "data:application/pdf;base64,"
-                + base64.b64encode(data).decode("ascii"),
-            }]}],
+                "file_data": "data:application/pdf;base64," + encoded,
+            }
+        payload = {
+            "model": self.settings.model, "store": False,
+            "instructions": IMAGE_PROMPT if image else PROMPT,
+            "input": [{"role": "user", "content": [item]}],
             "max_output_tokens": self.settings.max_output_tokens,
             "text": {"format": {
                 "type": "json_schema", "name": "ocr_page", "strict": True,

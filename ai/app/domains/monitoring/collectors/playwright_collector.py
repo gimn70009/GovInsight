@@ -3,13 +3,19 @@ import json
 import logging
 import re
 from datetime import datetime
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from playwright.async_api import Browser, Error, Page, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from app.domains.monitoring.collectors.pagination import (
+    is_list_page,
+    next_page_url,
+    stable_detail_url,
+)
 from app.domains.monitoring.collectors.site_profiles import (
     DEFAULT_PROFILE,
+    SiteProfile,
     get_site_profile,
     is_direct_document_url,
     resolve_download_url,
@@ -23,10 +29,12 @@ from app.domains.monitoring.file_names import normalize_attachment_file_name
 from app.domains.monitoring.schemas.collected_document import (
     CollectedAttachment,
     CollectedDocument,
+    CollectionShortfall,
     SourceCollectionResult,
 )
 from app.domains.monitoring.schemas.request import MonitoringSourceRequest
 
+MAX_LIST_PAGES = 100
 PAGE_TIMEOUT_MS = 10_000
 PAGE_ATTEMPTS = 2
 PAGE_RETRY_DELAY_SECONDS = 0.5
@@ -75,53 +83,27 @@ class PlaywrightCollector:
             if is_direct_document_url(source.list_url):
                 document = await self._collect_document(page, source.list_url)
                 return SourceCollectionResult(source_id=source.source_id, documents=[document])
-            await self._load_page(page, source.list_url)
-            list_profile = get_site_profile(source.list_url)
-            if list_profile.list_ready_selector:
-                await page.wait_for_selector(list_profile.list_ready_selector, state="attached")
-            links = json.loads(await page.evaluate(
-                """options => JSON.stringify(Array.from(
-                    document.querySelectorAll(options.linkSelector)
-                ).map(element => ({
-                    href: element.getAttribute('href'),
-                    onclick: element.getAttribute('onclick'),
-                    rowText: (
-                        (options.dateSelector
-                            ? element.closest('tr, .toggle')
-                                ?.querySelector(options.dateSelector)?.textContent
-                            : element.closest('tr, .toggle')?.textContent) || ''
-                    ).trim()
-                })))""",
-                {
-                    "linkSelector": list_profile.list_link_selector,
-                    "dateSelector": list_profile.list_date_selector,
-                },
-            ))
-            hrefs = []
-            list_dates: dict[str, datetime] = {}
-            for link in links:
-                target = resolve_link_target(
-                    link["href"],
-                    link["onclick"],
-                    source.list_url,
+            targets, reason = await self._list_targets(page, source)
+            documents = []
+            for url, published_at in targets.items():
+                try:
+                    documents.append(await self._collect_document(page, url, published_at))
+                except (Error, OSError, ValueError) as exc:
+                    if len(targets) == 1:
+                        raise
+                    reason = "DETAIL_ERROR"
+                    logger.warning("상세 수집 실패 source_id=%s error=%s",
+                                   source.source_id, type(exc).__name__)
+            if targets and not documents:
+                raise InvalidCollectionPage("선택한 게시글의 상세 내용을 읽지 못했습니다.")
+            shortfall = None
+            if len(documents) < source.detail_fetch_count:
+                shortfall = CollectionShortfall(
+                    requested_count=source.detail_fetch_count, reason=reason,
                 )
-                if target:
-                    target = urljoin(source.list_url, target)
-                hrefs.append(target)
-                row_date = _parse_datetime(link["rowText"])
-                if target and row_date:
-                    list_dates[target] = row_date
-            document_urls = select_document_urls(
-                hrefs,
-                source.list_url,
-                source.url_include_pattern,
-                source.detail_fetch_count,
+            return SourceCollectionResult(
+                source_id=source.source_id, documents=documents, shortfall=shortfall,
             )
-            documents = [
-                await self._collect_document(page, url, list_dates.get(url))
-                for url in document_urls
-            ]
-            return SourceCollectionResult(source_id=source.source_id, documents=documents)
         except (Error, OSError, ValueError) as exception:
             return SourceCollectionResult(
                 source_id=source.source_id,
@@ -129,6 +111,120 @@ class PlaywrightCollector:
             )
         finally:
             await page.close()
+
+    async def _list_targets(
+        self, page: Page, source: MonitoringSourceRequest,
+    ) -> tuple[dict[str, datetime | None], str]:
+        profile = get_site_profile(source.list_url)
+        current = source.list_url
+        fingerprints = set()
+        seen = set()
+        targets = {}
+        await self._load_page(page, current)
+        for page_number in range(1, MAX_LIST_PAGES + 1):
+            try:
+                if profile.list_ready_selector:
+                    await page.wait_for_selector(profile.list_ready_selector, state="attached")
+                urls, dates = await self._list_links(page, source, profile)
+                ids = [extract_external_document_id(url) or url for url in urls]
+                fingerprint = frozenset(ids)
+                if fingerprint in fingerprints:
+                    return targets, "REPEATED_PAGE"
+                fingerprints.add(fingerprint)
+                for key, url in zip(ids, urls, strict=True):
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    targets[url] = dates.get(url)
+                    if len(targets) == source.detail_fetch_count:
+                        return targets, "COMPLETE"
+
+                controls = await page.evaluate("""() => Array.from(
+                    document.querySelectorAll("a[href], a[onclick], button[onclick]"),
+                    el => ({href: el.getAttribute('href'), onclick: el.getAttribute('onclick')})
+                )""")
+                following = next_page_url(current, controls)
+                if not following and not profile.dynamic_pager_selector:
+                    return targets, "NO_MORE_PAGES"
+                if page_number == MAX_LIST_PAGES:
+                    return targets, "PAGE_LIMIT"
+                if following:
+                    current = following
+                    await self._load_page(page, current)
+                elif not await self._next_dynamic_page(page, profile, page_number + 1):
+                    return targets, "NO_MORE_PAGES"
+            except (Error, OSError, ValueError) as exc:
+                if not targets:
+                    raise
+                logger.warning("목록 추가 탐색 실패 source_id=%s error=%s",
+                               source.source_id, type(exc).__name__)
+                return targets, "PAGE_ERROR"
+        return targets, "PAGE_LIMIT"
+
+    async def _next_dynamic_page(self, page: Page, profile: SiteProfile, number: int) -> bool:
+        if not profile.dynamic_pager_selector or not profile.list_ready_selector:
+            return False
+        # Some boards replace the list without changing the URL. Only use a numbered
+        # control inside the configured pager, and wait for actual document links to change.
+        control = page.locator(profile.dynamic_pager_selector).filter(
+            has_text=re.compile(rf"^\s*{number}\s*$")
+        ).first
+        if not await control.count():
+            return False
+        rows = page.locator(profile.list_ready_selector)
+        before = await rows.evaluate_all("rows => rows.map(row => row.href)")
+        await control.click()
+        await page.wait_for_function(
+            """([selector, before]) => {
+                const links = Array.from(document.querySelectorAll(selector), row => row.href);
+                return links.length && JSON.stringify(links) !== JSON.stringify(before);
+            }""",
+            arg=[profile.list_ready_selector, before], timeout=PAGE_TIMEOUT_MS,
+        )
+        return True
+
+    async def _list_links(
+        self, page: Page, source: MonitoringSourceRequest, list_profile: SiteProfile,
+    ) -> tuple[list[str], dict[str, datetime]]:
+        links = json.loads(await page.evaluate(
+            """options => JSON.stringify(Array.from(
+                document.querySelectorAll(options.linkSelector)
+            ).map(element => ({
+                href: element.getAttribute('href'),
+                onclick: element.getAttribute('onclick'),
+                rowText: (
+                    (options.dateSelector
+                        ? element.closest('tr, .toggle')
+                            ?.querySelector(options.dateSelector)?.textContent
+                        : element.closest('tr, .toggle')?.textContent) || ''
+                ).trim()
+            })))""",
+            {
+                "linkSelector": list_profile.list_link_selector,
+                "dateSelector": list_profile.list_date_selector,
+            },
+        ))
+        hrefs = []
+        list_dates: dict[str, datetime] = {}
+        for link in links:
+            target = resolve_link_target(
+                link["href"],
+                link["onclick"],
+                source.list_url,
+            )
+            if target:
+                target = stable_detail_url(urljoin(source.list_url, target))
+                if is_list_page(target, source.list_url):
+                    continue
+            hrefs.append(target)
+            row_date = _parse_datetime(link["rowText"])
+            if target and row_date:
+                list_dates[target] = row_date
+        # Include all rows on this page: pinned posts may already have appeared earlier.
+        urls = select_document_urls(
+            hrefs, source.list_url, source.url_include_pattern, len(hrefs),
+        )
+        return urls, list_dates
 
     async def _collect_document(
         self,
@@ -203,6 +299,14 @@ class PlaywrightCollector:
             content_text = await _first_text(page, profile.content_selectors)
 
         attachments = await _collect_attachments(page, url)
+        if not content_text and profile != DEFAULT_PROFILE:
+            selector = profile.body_image_selector or ", ".join(
+                f"{container} img[src]" for container in profile.content_selectors
+            )
+            originals = {file.download_url for file in attachments}
+            for image in await _body_images(page, url, selector):
+                if image.download_url not in originals:
+                    attachments.append(image)
         if not content_text and not attachments:
             raise InvalidCollectionPage("게시글 본문과 첨부파일을 모두 찾을 수 없습니다.")
 
@@ -278,6 +382,48 @@ def _parse_datetime(value: str | None) -> datetime | None:
         except ValueError:
             continue
     return None
+
+
+async def _body_images(page: Page, page_url: str, selector: str) -> list[CollectedAttachment]:
+    # The notice can consist of a poster alone. Keep its source, not a duplicate
+    # of the title from the alt attribute. Broken images and icons are not notices.
+    images = page.locator(selector)
+    if not await images.count():
+        return []
+    # Hidden lazy images must not delay a valid notice or its ordinary attachments.
+    try:
+        await page.wait_for_function(
+            """selector => [...document.querySelectorAll(selector)].every(img => {
+                if (!img.getClientRects().length || img.complete) return true;
+                if (img.loading === 'lazy') img.loading = 'eager';
+                return false;
+            })""",
+            arg=selector, timeout=PAGE_TIMEOUT_MS,
+        )
+    except PlaywrightTimeoutError:
+        pass  # Keep the images which have already loaded.
+    sources = await images.evaluate_all(r"""images => images
+        .filter(img => img.complete && img.naturalWidth >= 200 && img.naturalHeight >= 200
+            && Math.max(img.naturalWidth, img.naturalHeight) >= 400
+            && img.getClientRects().length && getComputedStyle(img).visibility !== 'hidden'
+            && !img.closest('header,footer,nav,[aria-hidden="true"]')
+            && img.getAttribute('role') !== 'presentation'
+            && !/(?:^|[\W_])(logo|icon|spacer|avatar)(?:$|[\W_])|로고|아이콘/i.test(
+                [img.alt, img.id, img.className, new URL(img.src).pathname].join(' ')))
+        .map(img => img.currentSrc || img.src)""")
+    original = urlparse(page_url)
+    attachments = []
+    for url in dict.fromkeys(sources):
+        target = urlparse(url)
+        if (target.scheme, target.netloc) != (original.scheme, original.netloc):
+            continue
+        extension = re.search(r"\.(jpe?g|png|webp|gif)$", target.path, re.IGNORECASE)
+        if extension and len(url) <= 2000:
+            attachments.append(CollectedAttachment(
+                file_name=f"본문 이미지 {len(attachments) + 1}{extension[0].lower()}",
+                download_url=url, is_body_image=True,
+            ))
+    return attachments
 
 
 async def _collect_attachments(page: Page, page_url: str) -> list[CollectedAttachment]:

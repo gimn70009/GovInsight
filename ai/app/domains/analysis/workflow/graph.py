@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal, TypedDict
 
@@ -23,6 +24,7 @@ from app.domains.analysis.schemas.result import (
     ProposalSection,
 )
 from app.domains.analysis.workflow.agent import AgentAnalysis, AnalysisRunner
+from app.domains.analysis.workflow.application_schedule import resolve_schedule
 from app.domains.analysis.workflow.configured_scoring import finalize_configured_score
 from app.domains.analysis.workflow.deadlines import (
     has_calendar_date,
@@ -30,7 +32,12 @@ from app.domains.analysis.workflow.deadlines import (
     resolve_application_deadline,
     single_event_date,
 )
+from app.domains.analysis.workflow.notice_insights import remove_repetitions
+from app.domains.analysis.workflow.notice_scope import current_sources
+from app.domains.analysis.workflow.profile_checks import apply_profile_checks
 from app.domains.analysis.workflow.retry_policy import TIMEOUT_FEEDBACK, is_timeout_error
+from app.domains.analysis.workflow.schedule_narrative import reconcile_schedule
+from app.domains.analysis.workflow.score_inputs import score_preparation
 
 
 class AnalysisWorkflowError(RuntimeError):
@@ -223,6 +230,19 @@ class DocumentAnalysisWorkflow:
             return {"error": "검증할 분석 결과가 없습니다."}
 
         _normalize_proposal_document_type(state["document"], candidate)
+        urgency = next(d for d in candidate.draft.opportunity.dimensions
+                       if d.type == OpportunityDimensionType.URGENCY)
+        schedule = resolve_schedule(
+            state["document"], candidate.draft.comparison_summary.application_deadline,
+            urgency.reason, self._analysis_date,
+        )
+        candidate = replace(candidate, schedule=schedule)
+        reconcile_schedule(candidate.draft, candidate.feasibility, schedule)
+        if candidate.feasibility is not None:
+            apply_profile_checks(
+                state["document"], candidate.draft, candidate.feasibility, self._analysis_date,
+                schedule=schedule,
+            )
         violations = _business_rule_violations(
             state["path"],
             state["required_tools"],
@@ -281,12 +301,7 @@ class DocumentAnalysisWorkflow:
                 "error": feedback,
             }
         return {
-            "candidate": AgentAnalysis(
-                draft=draft,
-                used_tools=candidate.used_tools,
-                model_name=candidate.model_name,
-                feasibility=candidate.feasibility,
-            ),
+            "candidate": replace(candidate, draft=draft),
             "feedback": "",
             "error": "",
         }
@@ -297,29 +312,55 @@ class DocumentAnalysisWorkflow:
         if candidate is None:
             return {"error": "최종 분석 결과가 없습니다."}
         draft = candidate.draft
-        return {
-            "result": DocumentAnalysisResult(
-                detection_id=document.detection_id,
-                document_id=document.document_id,
-                version_id=document.version_id,
-                summary=draft.summary,
-                key_points=draft.key_points,
-                importance=draft.importance,
-                reason=draft.reason,
-                eligibility=draft.eligibility,
-                favorable_or_not=draft.favorable_or_not,
-                proposal=draft.proposal,
-                opportunity=finalize_configured_score(
-                    draft.opportunity, document.evaluation_settings,
-                    draft.comparison_summary.application_deadline, self._analysis_date,
-                    evidence=candidate.feasibility, eligibility=draft.eligibility,
-                ),
-                used_tools=candidate.used_tools,
-                model_name=candidate.model_name,
-                comparison_summary=draft.comparison_summary,
-            ),
-            "error": "",
-        }
+        evidence = candidate.feasibility
+        schedule = candidate.schedule
+        saved = draft.opportunity.scoring_evidence
+        notice = saved.notice if saved else None
+        if document.evaluation_settings:
+            # Apply score-only rules after all eligibility and proposal validations.
+            if notice and evidence and candidate.score_preparation:
+                evidence = score_preparation(
+                    evidence, candidate.score_preparation, notice, current_sources(document)
+                )
+            if schedule and (not schedule.end or (notice and notice.dates)):
+                schedule = resolve_schedule(
+                    document, draft.comparison_summary.application_deadline, "",
+                    self._analysis_date, scoring=True, notice=notice,
+                )
+                if schedule.end or draft.comparison_summary.application_schedule:
+                    draft.comparison_summary.application_schedule = schedule
+        opportunity = finalize_configured_score(
+            draft.opportunity, document.evaluation_settings,
+            draft.comparison_summary.application_deadline, self._analysis_date,
+            evidence=evidence, eligibility=draft.eligibility, schedule=schedule,
+        )
+        # Only generated explanations use the settings label. Keep evidence and form names intact.
+        for dimension in opportunity.dimensions:
+            dimension.reason = _company_wording(dimension.reason, 500)
+        for section in draft.proposal.sections:
+            section.body = _company_wording(section.body, 1000)
+        remove_repetitions([
+            section for section in draft.proposal.sections
+            if section.body not in {_CLOSED_NARRATIVE_NOTE, _OMITTED_NARRATIVE_NOTE}
+        ])
+        draft.proposal.draft_reason = _company_wording(draft.proposal.draft_reason, 1000)
+        result = DocumentAnalysisResult(
+            detection_id=document.detection_id,
+            document_id=document.document_id,
+            version_id=document.version_id,
+            summary=_company_wording(draft.summary, 4000, minimum=20),
+            key_points=[_company_wording(point, 1000, minimum=1) for point in draft.key_points],
+            importance=draft.importance,
+            reason=_company_wording(draft.reason, 1000),
+            eligibility=draft.eligibility,
+            favorable_or_not=draft.favorable_or_not,
+            proposal=draft.proposal,
+            opportunity=opportunity,
+            used_tools=candidate.used_tools,
+            model_name=candidate.model_name,
+            comparison_summary=draft.comparison_summary,
+        )
+        return {"result": result, "error": ""}
 
     def _route_analysis_path(self, state: AnalysisGraphState) -> AnalysisPath:
         return state["path"]
@@ -350,6 +391,29 @@ class DocumentAnalysisWorkflow:
         }[state["path"]]
 
 
+_COMPANY_REFERENCE = re.compile(
+    r"(?<!\w)(?:현재[ \t]+)?(?:(?:우리[ \t]*)?회사(?:의)?[ \t]*(?:등록[ \t]*)?"
+    r"(?:정보|프로필(으로|은|을|과|이(?=\s|$|[.,]))?)|사용자[ \t]*등록[ \t]*정보)"
+)
+_REGISTRATION_REFERENCE = re.compile(
+    r"(?:^|(?<=[.!?]\s))(?:현재[ \t]+)?등록 정보(?=에는|에서|만으로)", re.M
+)
+_COMPANY_PARTICLES = {"으로": "로", "은": "는", "을": "를", "과": "와", "이": "가"}
+
+
+def _company_wording(text: str, maximum: int, *, minimum: int = 10) -> str:
+    value = _COMPANY_REFERENCE.sub(
+        lambda match: "우리 회사 정보" + _COMPANY_PARTICLES.get(match[1], ""), text
+    )
+    value = _REGISTRATION_REFERENCE.sub("우리 회사 정보", value)
+    value = re.sub(
+        r"우리 회사 정보에는 ([^.!?。,\n]{1,80}[이가]) 없어 우리 회사 정보에서 확인되지 않습니다",
+        r"우리 회사 정보에서 \1 확인되지 않습니다", value,
+    )
+    # Never truncate a completed sentence or trigger a paid retry just to change a label.
+    return value if minimum <= len(value) <= maximum else text
+
+
 def _analysis_path(change_type: AnalysisChangeType) -> AnalysisPath:
     return {
         AnalysisChangeType.NEW_DOCUMENT: "new",
@@ -367,7 +431,8 @@ def _business_rule_violations(
     _normalize_urgency_score(candidate, analysis_date)
     _normalize_internal_field_names(candidate)
     _normalize_opportunity_reason_style(candidate)
-    _normalize_expired_application(candidate)
+    if _application_expired(candidate):
+        candidate.draft.eligibility = Eligibility.INELIGIBLE
     _normalize_proposal_recommendation(candidate)
     violations = [
         f"필수 근거 도구 {tool_name}을 사용하지 않았습니다."
@@ -389,15 +454,17 @@ def _business_rule_violations(
 
 def _section_narrative_violations(section: ProposalSection) -> list[str]:
     violations = []
-    if not re.search(r"[.!?。][\"'’”)]*$", section.body.rstrip()):
+    paragraphs = re.split(r"(?:\r?\n[ \t]*){2,}", section.body.strip())
+    if any(not re.search(r"[.!?。][\"'’”)]*$", p.rstrip()) for p in paragraphs):
         violations.append(
-            f"공고 포인트 '{section.title}'의 마지막 문장이 미완성이거나 종결 부호가 없습니다. "
+            f"공고 포인트 '{section.title}'에 미완성이거나 종결 부호가 없는 문단이 있습니다. "
             "근거를 유지하여 1000자 이내의 완결된 합니다체 문장으로 다시 작성하세요. "
             "끝에 마침표만 붙이지 말고 미완성 내용을 확인해 문장 전체를 완성하세요."
         )
     if re.search(
-        r"(?:^|[.!?]\s+|\n)\s*(?:핵심 판단|근거|공고 근거|회사 정보와의 관계|"
-        r"적용 범위의 한계|평가 우선순위와 준비사항|마감·제출 요건|미확인 조건)\s*[:：]",
+        r"(?:^|[.!?]\s+|\n)\s*(?:핵심 판단|근거|공고 근거|(?:우리 )?회사 정보와의 관계|"
+        r"적용 범위의 한계|평가 우선순위와 준비사항|마감·제출 요건|미확인 조건|"
+        r"산업적 연관성|기술적 연관성|완료 실적|진행 중인 과제|경쟁력과 한계)\s*[:：]",
         section.body,
     ):
         violations.append(
@@ -427,11 +494,10 @@ def _build_narrative_fallback(
     """Omit only failed narrative fields, then revalidate evidence, policy and schema."""
     if any(tool not in candidate.used_tools for tool in required_tools):
         return None, []
-    fallback = AgentAnalysis(
+    fallback = replace(
+        candidate,
         draft=candidate.draft.model_copy(deep=True),
         used_tools=list(candidate.used_tools),
-        model_name=candidate.model_name,
-        feasibility=candidate.feasibility,
     )
     expired_fields = {
         field for field, _ in _expired_narrative_findings(fallback, analysis_date)
@@ -477,12 +543,7 @@ def _build_narrative_fallback(
         validated = AnalysisDraft.model_validate(draft.model_dump())
     except ValueError:
         return None, []
-    return AgentAnalysis(
-        draft=validated,
-        used_tools=fallback.used_tools,
-        model_name=fallback.model_name,
-        feasibility=fallback.feasibility,
-    ), omitted_fields
+    return replace(fallback, draft=validated), omitted_fields
 
 
 
@@ -519,7 +580,7 @@ def _normalize_deterministic_business_fields(
 
 
 def _normalize_proposal_recommendation(candidate: AgentAnalysis) -> None:
-    """Apply the deterministic 61-point proposal threshold before validation."""
+    """Apply the deterministic 60-point proposal threshold before validation."""
     proposal = candidate.draft.proposal
     if proposal.document_type != ProposalDocumentType.PROPOSAL_REQUEST:
         return
@@ -531,14 +592,20 @@ def _normalize_proposal_recommendation(candidate: AgentAnalysis) -> None:
         ),
         0,
     )
-    if company_fit > 60 and candidate.draft.eligibility != Eligibility.INELIGIBLE:
+    if company_fit >= 60 and candidate.draft.eligibility != Eligibility.INELIGIBLE:
+        if proposal.draft_status == ProposalDraftStatus.NOT_RECOMMENDED:
+            proposal.draft_status = ProposalDraftStatus.REVIEW_REQUIRED
+            proposal.draft_reason = (
+                "신청 요건과 제출 양식을 확인한 뒤 제안서 작성을 검토할 수 있습니다."
+            )
         return
     proposal.draft_status = ProposalDraftStatus.NOT_RECOMMENDED
     proposal.draft_reason = (
         "신청 접수기한이 지나 신규 접수가 불가능하므로 제안서 작성을 권장하지 않습니다."
         if _application_expired(candidate) else
-        "신청 자격이 없거나 회사 적합도가 제안 생성 기준인 61점에 미달하여 "
-        "제안 생성을 권장하지 않습니다."
+        "필수 신청 요건을 충족하지 않아 제안서 작성을 권장하지 않습니다."
+        if candidate.draft.eligibility == Eligibility.INELIGIBLE else
+        "회사 적합도가 제안 생성 기준인 60점에 미달하여 제안 생성을 권장하지 않습니다."
     )
     proposal.source_attachment_names = []
     proposal.template_sections = []
@@ -580,32 +647,9 @@ def _normalize_proposal_document_type(
     proposal.preparation = None
 
 
-def _normalize_expired_application(candidate: AgentAnalysis) -> None:
-    urgency = next(
-        (
-            dimension
-            for dimension in candidate.draft.opportunity.dimensions
-            if dimension.type == OpportunityDimensionType.URGENCY
-        ),
-        None,
-    )
-    if urgency is None or "마감 지남" not in urgency.reason:
-        return
-    candidate.draft.eligibility = Eligibility.INELIGIBLE
-    if candidate.draft.proposal.document_type != ProposalDocumentType.PROPOSAL_REQUEST:
-        return
-    candidate.draft.proposal.draft_status = ProposalDraftStatus.NOT_RECOMMENDED
-    candidate.draft.proposal.draft_reason = (
-        "신청 접수기한이 지나 신규 접수가 불가능하므로 제안서 작성을 권장하지 않습니다."
-    )
-    candidate.draft.proposal.source_attachment_names = []
-    candidate.draft.proposal.template_sections = []
-    candidate.draft.proposal.draft_sections = []
-    candidate.draft.proposal.preparation = None
-
-
-
 def _application_expired(candidate: AgentAnalysis) -> bool:
+    if candidate.schedule:
+        return candidate.schedule.status == "CLOSED"
     return any(
         item.type == OpportunityDimensionType.URGENCY and "마감 지남" in item.reason
         for item in candidate.draft.opportunity.dimensions
@@ -728,7 +772,7 @@ def _expired_narrative_feedback(candidate: AgentAnalysis, analysis_date: date) -
         for dimension in candidate.draft.opportunity.dimensions
         if dimension.type == OpportunityDimensionType.URGENCY
     ), "")
-    deadline = resolve_application_deadline(
+    deadline = candidate.schedule.end if candidate.schedule else resolve_application_deadline(
         candidate.draft.comparison_summary.application_deadline, reason,
     )
     context = {
@@ -774,7 +818,7 @@ def _normalize_urgency_score(
     )
     if urgency is None:
         return
-    deadline = resolve_application_deadline(
+    deadline = candidate.schedule.end if candidate.schedule else resolve_application_deadline(
         candidate.draft.comparison_summary.application_deadline, urgency.reason,
     )
     if deadline is not None:
@@ -898,9 +942,9 @@ def _normalize_internal_field_names(candidate: AgentAnalysis) -> None:
         "technologies": "보유 기술",
         "relevantProjectTypes": "관련 수행 분야",
         "caseStudies": "수행 사례",
-        "verifiedFacts": "확인된 회사 정보",
-        "unknownFields": "추가 확인이 필요한 회사 정보",
-        "evidenceLimitations": "회사 정보의 한계",
+        "verifiedFacts": "확인된 우리 회사 정보",
+        "unknownFields": "추가 확인이 필요한 우리 회사 정보",
+        "evidenceLimitations": "우리 회사 정보의 한계",
         "sourceUrls": "정보 출처",
         "analysisDate": "분석일",
     }

@@ -92,12 +92,18 @@ export type MonitoringSchedulePayload = Omit<MonitoringSchedule, 'pendingSchedul
 
 export type Importance = 'HIGH' | 'NORMAL' | 'LOW'
 export type OpportunityPriority = 'HIGH' | 'NORMAL' | 'LOW'
+
+export interface DocumentPageResponse extends PageResponse<DocumentDetection> {
+  priorityCounts: Record<'all' | Lowercase<OpportunityPriority>, number>
+}
 export type ChangeType = 'NEW_DOCUMENT' | 'UPDATED_DOCUMENT' | 'UNCHANGED_DOCUMENT'
 
 export type DocumentAnalysisStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+export type AnalysisAction = 'CHECKING' | 'ANALYZED' | 'REANALYZING' | 'REANALYZED' | 'REUSED' | 'REANALYSIS_FAILED'
 
 export interface DocumentDetection {
   analysisStatus: DocumentAnalysisStatus
+  analysisAction?: AnalysisAction | null
   runId: number
   detectionId: number
   documentId: number
@@ -137,6 +143,15 @@ export interface StrategyCapabilityMatch {
   strategicInterpretation: string
 }
 
+export interface ProposalPlan {
+  goal?: string | null
+  steps: Array<{ title: string; detail: string }>
+  outcome?: string | null
+  roles: Array<{ participant: string; responsibility: string; discussion: string }>
+  writing: Array<{ title: string; detail: string; evaluationCriterion?: string | null }>
+  actions: Array<{ title: string; detail: string; suggestedOwner: string; material: string; completionCriterion?: string | null }>
+}
+
 export interface DocumentAnalysis {
   businessSummary?: { purpose: string | null; supportScale: string | null } | null
   applicationDeadline?: string | null
@@ -149,7 +164,7 @@ export interface DocumentAnalysis {
   proposal: {
     sections: Array<{ title: string; body: string }>
     documentType: 'GENERAL_NOTICE' | 'BUSINESS_NOTICE' | 'PROPOSAL_REQUEST' | 'REVIEW_REQUIRED'
-    draftStatus: 'NOT_APPLICABLE' | 'READY' | 'REVIEW_REQUIRED' | 'NOT_RECOMMENDED' | 'GENERATING'
+    draftStatus: 'NOT_APPLICABLE' | 'READY' | 'REVIEW_REQUIRED' | 'NOT_RECOMMENDED' | 'GENERATING' | 'STRATEGY_READY'
     draftReason: string
     sourceAttachmentNames: string[]
     templateSections: string[]
@@ -163,6 +178,8 @@ export interface DocumentAnalysis {
       submissionDocuments: ProposalPreparationItem[]
       applicationDeadline?: string | null
       strategy: {
+        plan?: ProposalPlan | null
+        keyPhrases?: Partial<Record<'strategy' | 'idea' | 'roles' | 'materials' | 'actions' | 'agenda' | 'stops', string[]>> | null
         decision?: 'GO' | 'CONDITIONAL_GO' | 'HOLD' | 'NO_GO' | null
         decisionReason?: string | null
         recommendedProject?: string | null
@@ -196,6 +213,8 @@ export interface ProposalPreparationItem {
   source?: {
     origin: 'NOTICE_BODY' | 'ATTACHMENT' | 'COMPANY_PROFILE' | 'COMPANY_INPUT' | 'AI_RECOMMENDATION'
     attachmentName?: string | null
+    attachmentUrl?: string | null
+    preferredPdf?: { fileName: string; downloadUrl: string; location: string | null } | null
     sectionTitle: string
     location?: string | null
     excerpt: string
@@ -314,9 +333,14 @@ export interface ParticipationGuide {
 
 export type BusinessTypeCode = 'RND' | 'DEMONSTRATION' | 'COMMERCIALIZATION' | 'ADOPTION'
   | 'CERTIFICATION' | 'MARKET' | 'FINANCE' | 'WORKFORCE' | 'ADVISORY' | 'SPACE'
+  | 'EXPORT' | 'INVESTMENT' | 'EDUCATION' | 'SURVEY' | 'IP' | 'STARTUP' | 'TRANSFER' | 'SAFETY'
+  | 'COST_RELIEF' | 'QUALIFICATION' | 'WORK_EXPERIENCE' | 'DATA' | 'INTERNATIONAL' | 'NETWORKING' | 'COMPREHENSIVE'
+
+export type NoticeNatureCode = 'RESULT' | 'REGULATION' | 'AWARD' | 'DESIGNATION_RECRUITMENT' | 'GENERAL' | 'CONTEST'
+  | 'DEMAND_SURVEY' | 'ADMINISTRATIVE' | 'BRIEFING' | 'SUPPORT' | 'OPERATOR' | 'PROCUREMENT'
 
 export interface BusinessTypeSummary {
-  noticeNature?: { code: 'RESULT' | 'REGULATION' | 'AWARD' | 'DESIGNATION_RECRUITMENT' | 'GENERAL' | 'CONTEST'; label: string } | null
+  noticeNature?: { code: NoticeNatureCode; label: string } | null
   status: 'CLASSIFIED' | 'REVIEW_REQUIRED' | 'NOT_APPLICABLE'
   code: BusinessTypeCode | null
   label: string | null
@@ -328,6 +352,7 @@ export interface BusinessTypeSummary {
 
 export interface DocumentDetail {
   analysisStatus: DocumentAnalysisStatus
+  analysisAction?: AnalysisAction | null
   analysisFailureReason: string | null
   detectionId: number
   analysisPending: boolean

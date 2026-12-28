@@ -65,6 +65,26 @@ public class DocumentDetection extends BaseEntity {
     @Column(name = "change_type", nullable = false, length = 30)
     private DocumentChangeType changeType;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "analysis_action", length = 24)
+    private AnalysisAction analysisAction;
+
+    public void planExistingAnalysis(boolean refresh) {
+        if (analysisAction != AnalysisAction.REANALYZED && analysisAction != AnalysisAction.ANALYZED) {
+            analysisAction = refresh ? AnalysisAction.REANALYZING : AnalysisAction.REUSED;
+        }
+    }
+
+    public void recordAnalysis(boolean replaced) {
+        analysisAction = replaced ? AnalysisAction.REANALYZED : AnalysisAction.ANALYZED;
+    }
+
+    public void recordReanalysisFailure() {
+        if (analysisAction == AnalysisAction.REANALYZING) {
+            analysisAction = AnalysisAction.REANALYSIS_FAILED;
+        }
+    }
+
     @Column(name = "detected_at", nullable = false)
     private LocalDateTime detectedAt;
 

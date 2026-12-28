@@ -86,6 +86,50 @@ class BusinessTypeDiagnosticsTest {
         assertThat(diagnose("원문 안내입니다.", List.of(), null).storedReason()).isEqualTo("NO_SAVED_ANALYSIS");
     }
 
+    private static final String OUTLINE = "< 목 차 >\n1. 사업개요\n1-1. 사업목적\n2. 추진체계\n[별첨1] 작성 예시\n";
+    private static final String TABLE = "1-3. 사업비 지원 규모 및 기간\n[표]\n구분\tR&D\n지원규모\t총 10억원 내외";
+
+    @Test
+    void 목차의_별첨과_실제_별첨_사이에서_공고_지원규모를_확인한다() {
+        var body = OUTLINE + "1\n사업 개요\n" + TABLE + "\n[별첨1] 신청서\n□ 지원내용: " + QUOTE;
+        var result = diagnose(null, List.of(file("공고.hwpx", body, AttachmentParseStatus.COMPLETED)), null);
+        assertThat(result.summary().code()).isEqualTo("RND");
+        assertThat(result.summary().sources()).singleElement().satisfies(source -> {
+            assertThat(source.excerpt()).isEqualTo(TABLE);
+            assertThat(source.attachmentName()).isEqualTo("공고.hwpx");
+        });
+    }
+
+    @Test
+    void 한줄_본문도_공백을_바꾸지_않고_표의_활동과_금액을_함께_확인한다() {
+        String table = "1-3. 사업비 지원 규모 및 기간 * 금액은 변경 가능 구분 R&D 지원규모 총 10억원 내외";
+        String body = OUTLINE.replace('\n', ' ') + "1 사업 개요 " + "일반 안내 ".repeat(300) + table;
+        var result = diagnose(body, List.of(), null);
+        assertThat(result.summary().code()).isEqualTo("RND");
+        assertThat(result.summary().sources().getFirst().excerpt()).isEqualTo(table);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[별첨1] 신청서\n", "다른 사업 ", "작성 예시\n"})
+    void 참고자료의_지원규모는_제외한다(String prefix) {
+        assertThat(diagnose(prefix + TABLE, List.of(), null).summary().code()).isNull();
+    }
+
+    @Test
+    void 검증된_대표_활동은_유지하고_불일치한_부가_인용과_설명은_제거한다() {
+        String saved = mapper.writeValueAsString(Map.of("businessType", Map.of("primaryType", "ADOPTION",
+                "explanation", "교육도 지원합니다.", "details", List.of("추가 교육"), "sources", List.of(
+                Map.of("origin", "NOTICE_BODY", "excerpt", QUOTE),
+                Map.of("origin", "NOTICE_BODY", "excerpt", "원문에 없는 추가 교육입니다.")))));
+        var result = diagnose(QUOTE, List.of(), saved);
+        assertThat(result.storedReason()).isEqualTo("VALIDATED_PRIMARY");
+        assertThat(result.rejectedSourceIndex()).isEqualTo(1);
+        assertThat(result.summary().sources()).hasSize(1);
+        assertThat(result.summary().explanation()).isEqualTo(QUOTE);
+        assertThat(result.summary().details()).isEmpty();
+        assertThat(diagnose("원문에 없는 추가 교육입니다.", List.of(), saved).summary().code()).isNull();
+    }
+
     private BusinessTypeResolver.Resolution diagnose(String body, List<DocumentAttachment> files, String saved) {
         return BusinessTypeResolver.diagnose("사업 안내", body, files, saved, null, mapper);
     }

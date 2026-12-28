@@ -83,8 +83,11 @@ async def check(browser, sample, original, readable=False, required_ids=()):
         for button in await region.locator(".participation-guide__condition-toggle").all():
             await expect(button).to_have_attribute("aria-expanded", "false")
         if await region.locator("[data-criterion]").count() >= 4:
-            await expect(region.get_by_role("navigation", name="신청 자격 항목 바로가기", exact=True)).to_be_visible()
-            await expect(region.locator(".participation-guide__index-label")).to_have_text("자격 항목 바로가기")
+            nav = region.get_by_role("navigation", name="신청 자격 항목 바로가기", exact=True)
+            await expect(nav).to_be_visible()
+            labels = await region.locator("[data-criterion] h4").all_text_contents()
+            await expect(nav.get_by_role("link")).to_have_text(labels)
+            await expect(nav.locator("a svg")).to_have_count(len(labels))
         await expect(region.get_by_role("status")).to_have_count(0)
         await h.page.clock.run_for(300)
         OUT.mkdir(parents=True, exist_ok=True)
@@ -105,37 +108,45 @@ async def check(browser, sample, original, readable=False, required_ids=()):
             await h.page.screenshot(path=str(OUT / f"corrected-{sample['id']}-{width}.png"))
 
         # Each displayed condition retains its source evidence; there is no standalone unresolved card.
-        original_excerpts = {
-            source["excerpt"] for category in sample["guide"].get("categories", []) for row in category["rows"]
+        def evidence_target(source, sources):
+            pdf = source.get("preferredPdf")
+            if pdf and not any(item.get("attachmentName") == pdf["fileName"] for item in sources):
+                verified = [item for item in original["attachments"] if item["name"] == pdf["fileName"]
+                            and item.get("url") == pdf["downloadUrl"] and item["status"] == "COMPLETED"]
+                if len(verified) == 1 and re.match(r"^https?://", pdf.get("downloadUrl") or "", re.I):
+                    return pdf["downloadUrl"]
+            files = [item for item in original["attachments"]
+                     if source.get("origin") == "ATTACHMENT"
+                     and (not source.get("attachmentUrl") or source["attachmentUrl"] == item["url"])
+                     and item["name"].strip() == (source.get("attachmentName") or "").strip()]
+            if len(files) == 1 and re.match(r"^https?://", files[0].get("url") or "", re.I):
+                return files[0]["url"]
+            return None
+
+        targets = {
+            evidence_target(source, entry["rule"]["sources"]) for category in sample["guide"].get("categories", []) for row in category["rows"]
             if row["code"] in SUPPORTED for entry in row["entries"]
             if entry.get("displayStatus") == "VERIFIED" and entry["rule"]["text"].strip()
             and entry["rule"]["section"] in REQUIRED + ["PREFERENCE", "EXCLUSION"]
             for source in entry["rule"]["sources"] if (source.get("excerpt") or "").strip()
         }
-        displayed_excerpts = set()
-        allowed_urls = {item["url"] for item in original["attachments"]}
+        displayed = set()
         for button in await region.locator(".participation-guide__condition-toggle").all():
             await button.press("Enter")
-            evidence_toggle = region.locator('.participation-guide__source-toggle[aria-expanded="false"]')
-            if await evidence_toggle.count():
-                await expect(region.locator('blockquote')).to_have_count(0)
-                await evidence_toggle.press('Enter')
             selector = region.get_by_label("원문 선택", exact=True)
             options = await selector.locator("option").count()
             for index in range(max(1, options)):
                 if options:
                     await selector.select_option(str(index))
-                excerpt = await region.locator("blockquote").text_content()
-                displayed_excerpts.add(excerpt)
-                link = region.get_by_role("link", name="근거 문서 열기")
-                if await link.count():
-                    assert await link.get_attribute("href") in allowed_urls
+                link = region.get_by_role("link", name="첨부파일 바로가기", exact=True)
+                await expect(region.locator("blockquote")).to_have_count(0)
+                displayed.add(await link.get_attribute("href") if await link.count() else None)
             await button.press("Space")
-        assert original_excerpts <= displayed_excerpts, (sample["id"], "source excerpts missing")
+        assert targets == displayed, (sample["id"], "source evidence mismatch")
         await expect(region.locator("blockquote")).to_have_count(0)
         await h.stopped()
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
-        return dict(id=sample["id"], conditionRows=len(expected), originalExcerpts=len(displayed_excerpts),
+        return dict(id=sample["id"], conditionRows=len(expected), evidenceTargets=len(displayed),
                     scopes=list(dict.fromkeys(entry["rule"].get("scope") for entry in expected)),
                     viewports=[1440, 390, 320], readableChecked=readable, paidApiCalls=0)
     finally:

@@ -141,6 +141,38 @@ class AnalysisResultServiceTest {
     }
 
     @Test
+    void preserveSeparateNewApplicationAndConditionalEditTimes() {
+        given(analysisRepository.findByDocumentVersionIdForUpdate(40L)).willReturn(Optional.empty());
+        var mapper = new ObjectMapper();
+        var payload = mapper.valueToTree(request());
+        var summary = ((tools.jackson.databind.node.ObjectNode) payload.path("results").get(0))
+                .putObject("comparisonSummary");
+        summary.put("applicationDeadline", "온라인 접수 마감은 18시입니다.");
+        summary.put("purpose", "시제품 사업화를 지원합니다.");
+        summary.put("eligibility", "중소기업이 신청합니다.");
+        summary.put("requiredPartner", "협력 기업이 필요합니다.");
+        summary.put("supportScale", "지원규모는 원문을 확인합니다.");
+        var risks = summary.putArray("legalRisks");
+        for (String type : LegalReviewPolicy.TYPES) {
+            risks.addObject().put("type", type).put("status", "NOT_FOUND").put("summary", "확인된 위험 근거가 없습니다.");
+        }
+        summary.set("applicationSchedule", mapper.readTree("""
+                {
+                  "status":"UPCOMING","startDate":"2027-01-11","startTime":"09:00:00",
+                  "endDate":"2027-01-22","endTime":"18:00:00","editDeadlineDate":"2027-01-22",
+                  "editDeadlineTime":"20:00:00","requiresPriorSave":true,"earlyClosurePossible":false}
+                """));
+        service.receive(mapper.treeToValue(payload, AnalysisResultRequest.class));
+        var captor = ArgumentCaptor.forClass(DocumentAnalysis.class);
+        verify(analysisRepository).save(captor.capture());
+        var saved = mapper.readTree(captor.getValue().getComparisonSummary()).path("applicationSchedule");
+        assertThat(saved.path("startDate").asString()).isEqualTo("2027-01-11");
+        assertThat(saved.path("endTime").asString()).startsWith("18:00");
+        assertThat(saved.path("editDeadlineTime").asString()).startsWith("20:00");
+        assertThat(saved.path("requiresPriorSave").asBoolean()).isTrue();
+    }
+
+    @Test
     void 분석_결과를_문서_버전에_저장한다() {
         given(analysisRepository.findByDocumentVersionIdForUpdate(40L)).willReturn(Optional.empty());
 
@@ -189,6 +221,41 @@ class AnalysisResultServiceTest {
                 .isEqualTo(stored == 1 ? 2 : previousRevision);
         if (stored == 1) assertThat(existing.getOpportunityAssessment()).contains("GROWTH");
         else assertThat(existing.getSummary()).isEqualTo("기존 분석");
+    }
+
+    @Test
+    void recoveryRefreshPersistsEvidenceWithSamePolicy() {
+        var existing = DocumentAnalysis.create(detection.getDocumentVersion(), "기존 분석", "[]",
+                DocumentImportance.LOW, "기존 근거", AnalysisEligibility.REVIEW_REQUIRED,
+                AnalysisFavorability.NOT_APPLICABLE, "{}", 30, OpportunityPriority.LOW,
+                "{\"settingsRevision\":0,\"scoringPolicyVersion\":%d}".formatted(
+                        OpportunitySettingsMetadata.CURRENT_SCORING_POLICY_VERSION), "[]", "old-model", LocalDateTime.now());
+        given(analysisRepository.findByDocumentVersionIdForUpdate(40L)).willReturn(Optional.of(existing));
+        detection.planExistingAnalysis(true);
+        var mapper = new ObjectMapper();
+        var payload = mapper.valueToTree(request());
+        ((tools.jackson.databind.node.ObjectNode) payload.path("results").get(0).path("opportunity"))
+                .put("scoringPolicyVersion", OpportunitySettingsMetadata.CURRENT_SCORING_POLICY_VERSION)
+                .putObject("scoringEvidence").put("key", "verified");
+        assertThat(service.receive(mapper.treeToValue(payload, AnalysisResultRequest.class)).storedAnalysisCount()).isOne();
+        assertThat(OpportunitySettingsMetadata.matchingEvidence(existing.getOpportunityAssessment(), 0, mapper)
+                .path("key").asString()).isEqualTo("verified");
+    }
+
+    @Test
+    void forcedRefreshReplacesSamePolicyExactlyOnce() {
+        var existing = DocumentAnalysis.create(detection.getDocumentVersion(), "기존 분석", "[]",
+                DocumentImportance.LOW, "기존 근거", AnalysisEligibility.REVIEW_REQUIRED,
+                AnalysisFavorability.NEUTRAL, "{}", 30, OpportunityPriority.LOW,
+                "{}", "[]", "old-model", LocalDateTime.now());
+        ReflectionTestUtils.setField(run, "reanalysisEnabled", true);
+        detection.planExistingAnalysis(true);
+        given(analysisRepository.findByDocumentVersionIdForUpdate(40L)).willReturn(Optional.of(existing));
+        assertThat(service.receive(request()).storedAnalysisCount()).isEqualTo(1);
+        assertThat(existing.getSummary()).contains("지원사업");
+        assertThat(existing.getOpportunityScore()).isEqualTo(75);
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYZED);
+        assertThat(service.receive(request()).duplicateAnalysisCount()).isEqualTo(1);
     }
 
     @Test
@@ -256,6 +323,7 @@ class AnalysisResultServiceTest {
 
     @Test
     void 분석이_전부_실패하면_보고서_생성_이벤트를_발행하지_않는다() {
+        detection.planExistingAnalysis(true);
         AnalysisResultRequest failedRequest = new AnalysisResultRequest(
                 10L,
                 UUID.fromString("3ed1132b-8d61-45d9-bfab-06c1ed96f202"),
@@ -272,11 +340,14 @@ class AnalysisResultServiceTest {
 
         assertThat(response.storedAnalysisCount()).isZero();
         assertThat(response.failedAnalysisCount()).isEqualTo(1);
+        assertThat(detection.getAnalysisAction()).isEqualTo(com.publicmonitor.backend.domain.document.entity.AnalysisAction.REANALYSIS_FAILED);
+        org.mockito.Mockito.verifyNoInteractions(analysisRepository);
         verify(eventPublisher, never()).publishEvent(any(ProposalCompletedEvent.class));
     }
 
-    @Test
-    void 먼저_저장된_분석에_사업_제안만_갱신한다() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void 먼저_저장된_분석에_사업_제안만_갱신한다(boolean partial) {
         DocumentAnalysis existing = mock(DocumentAnalysis.class);
         given(analysisRepository.findByDocumentVersionId(40L)).willReturn(Optional.of(existing));
         ProposalResultRequest proposalRequest = new ProposalResultRequest(
@@ -293,13 +364,14 @@ class AnalysisResultServiceTest {
                                 )
                         )),
                         List.of("get_document_content", "build_proposal_preparation")
-                ))
+                )), partial
         );
 
         ProposalResultResponse response = service.receiveProposal(proposalRequest);
 
         verify(existing).updateProposal(any(), any(), any());
-        verify(eventPublisher).publishEvent(any(ProposalCompletedEvent.class));
+        if (partial) verify(eventPublisher, never()).publishEvent(any(ProposalCompletedEvent.class));
+        else verify(eventPublisher).publishEvent(any(ProposalCompletedEvent.class));
         assertThat(response.updatedProposalCount()).isEqualTo(1);
     }
 

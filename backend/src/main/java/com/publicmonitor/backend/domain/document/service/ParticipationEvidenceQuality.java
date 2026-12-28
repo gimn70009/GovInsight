@@ -11,7 +11,24 @@ final class ParticipationEvidenceQuality {
     private static final Pattern LIST = Pattern.compile("신청서류|제출서류|구비서류");
     private static final Pattern QUALIFICATION = Pattern.compile("(?:등록|허가|인가|지정)(?:을받|받|된|한)|자격|참여제한|등록되어|등록돼");
 
+    private static final Pattern UNKNOWN = Pattern.compile(
+            "(?:확인|파악|특정|판단)(?:할수없(?:습니다|음|다)|되지않(?:습니다|음|았다|았습니다)|"
+            + "하지못(?:했습니다|함)|불가(?:합니다|능합니다)?)\\.?$");
+    private static final Pattern SECTION_TITLE = Pattern.compile(
+            "[□■○◦]?(?:[0-9]+(?:[-.][0-9]+)*[.)]?)?"
+            + "(?:(?:신청|참여|참가|지원|모집)(?:자격|요건|조건|대상(?:분야)?|분야)|우대사항|지원제외대상)[:：]?");
+
+    static String missingCondition(String text, String quote) {
+        if (UNKNOWN.matcher(compact(text)).find()) return "UNCONFIRMED_CONDITION";
+        return SECTION_TITLE.matcher(compact(quote)).matches() ? "HEADING_ONLY" : null;
+    }
+
     static String rejection(String text, String quote, String kind, String heading, boolean detail) {
+        String missing = missingCondition(text, quote);
+        // Incomplete legacy fragments already go to REVIEW_REQUIRED. Preserve their original
+        // evidence while preventing a heading from supporting a displayable sentence.
+        if (missing != null && (!"HEADING_ONLY".equals(missing) || detail
+                || ParticipationPresentationQuality.completeSentence(text))) return missing;
         text = compact(text); quote = compact(quote); heading = compact(heading);
         var documents = DOCUMENT.matcher(text);
         while (documents.find()) if (!quote.contains(documents.group())) return "DOCUMENT_QUOTE_MISMATCH";

@@ -13,7 +13,8 @@ import com.publicmonitor.backend.domain.document.entity.DocumentVersion;
 import com.publicmonitor.backend.domain.document.service.DocumentBookmarkService;
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionQueryService;
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionSort;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRun;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringRunSource;
 import com.publicmonitor.backend.domain.monitoring.entity.MonitoringSource;
@@ -22,7 +23,6 @@ import com.publicmonitor.backend.domain.user.entity.Role;
 import com.publicmonitor.backend.domain.user.entity.User;
 import com.publicmonitor.backend.domain.user.repository.UserRepository;
 import com.publicmonitor.backend.global.config.JpaAuditingConfig;
-import com.publicmonitor.backend.global.response.PageResponse;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -136,7 +136,7 @@ public class DocumentPriorityPagingCostTest {
                 DocumentDetectionSort.LATEST, "지원", OpportunityPriority.HIGH));
     }
 
-    private void assertBoundedPages(IntFunction<PageResponse<DocumentDetectionSummaryResponse>> readPage) {
+    private void assertBoundedPages(IntFunction<DocumentPageResponse> readPage) {
         for (int page : new int[]{0, 1, CANDIDATES / 2 / PAGE_SIZE}) {
             em.clear();
             statistics.clear();
@@ -145,6 +145,8 @@ public class DocumentPriorityPagingCostTest {
             var result = readPage.apply(page);
 
             int expectedRows = page < CANDIDATES / 2 / PAGE_SIZE ? PAGE_SIZE : 0;
+            assertThat(result.priorityCounts()).isEqualTo(
+                    new DocumentPriorityCounts(CANDIDATES, CANDIDATES / 2, 0, CANDIDATES / 2));
             assertThat(result.totalElements()).isEqualTo(CANDIDATES / 2);
             assertThat(result.totalPages()).isEqualTo(CANDIDATES / 2 / PAGE_SIZE);
             assertThat(result.content()).hasSize(expectedRows)

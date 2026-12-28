@@ -7,6 +7,8 @@ import com.publicmonitor.backend.domain.document.entity.DocumentChangeType;
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionQueryService;
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionSort;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import com.publicmonitor.backend.domain.document.service.CollectionResultService;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -35,6 +37,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @MockitoBean(types = {
+        com.publicmonitor.backend.domain.settings.repository.AnalysisSettingsRepository.class,
         com.publicmonitor.backend.domain.settings.repository.EvaluationSettingsRepository.class,
         com.publicmonitor.backend.domain.settings.repository.EvaluationSettingsRevisionRepository.class,
         com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository.class,
@@ -190,17 +193,18 @@ class MonitoringRunControllerIntegrationTest {
     @Test
     void 감지_문서_목록을_조회한다() throws Exception {
         LocalDateTime checkedAt = LocalDateTime.of(2026, 8, 21, 13, 31, 55);
-        given(documentDetectionQueryService.findAll(0, 20, null, null, null, DocumentDetectionSort.LATEST, null, null)).willReturn(new PageResponse<>(
+        given(documentDetectionQueryService.findAll(0, 20, null, null, null, DocumentDetectionSort.LATEST, null, null)).willReturn(new DocumentPageResponse(
                 List.of(new DocumentDetectionSummaryResponse(
                         15L, 8L, 10L, "기후에너지환경부", "공지/공고", "기업 지원사업 모집 공고",
                         DocumentChangeType.NEW_DOCUMENT, 2, DocumentImportance.HIGH, checkedAt
                 )),
-                0, 20, 1, 1, true, true
+                0, 20, 1, 1, true, true, new DocumentPriorityCounts(1, 0, 0, 0)
         ));
 
         mockMvc.perform(get("/api/document-detections"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.priorityCounts.all").value(1))
                 .andExpect(jsonPath("$.data.content[0].detectionId").value(15))
                 .andExpect(jsonPath("$.data.content[0].organizationName").value("기후에너지환경부"))
                 .andExpect(jsonPath("$.data.content[0].boardName").value("공지/공고"))
@@ -225,7 +229,7 @@ class MonitoringRunControllerIntegrationTest {
     void 검색어와_우선순위를_조회서비스에_전달한다() throws Exception {
         given(documentDetectionQueryService.findAll(0, 20, null, null, 7L, DocumentDetectionSort.OPPORTUNITY_SCORE,
                 "스마트워치", com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority.HIGH))
-                .willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0, true, true));
+                .willReturn(new DocumentPageResponse(List.of(), 0, 20, 0, 0, true, true, new DocumentPriorityCounts(0, 0, 0, 0)));
         mockMvc.perform(get("/api/document-detections").param("query", "스마트워치").param("priority", "HIGH")
                         .param("runId", "7").param("sort", "OPPORTUNITY_SCORE"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
@@ -239,7 +243,7 @@ class MonitoringRunControllerIntegrationTest {
         org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 4L);
         given(bookmarkService.findAll(4L, 0, 20, null, null, DocumentDetectionSort.LATEST,
                 "AI", com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority.NORMAL))
-                .willReturn(new PageResponse<>(List.of(), 0, 20, 0, 0, true, true));
+                .willReturn(new DocumentPageResponse(List.of(), 0, 20, 0, 0, true, true, new DocumentPriorityCounts(0, 0, 0, 0)));
         mockMvc.perform(get("/api/bookmarks/documents").param("query", "AI").param("priority", "NORMAL")
                         .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(
                                 new com.publicmonitor.backend.global.security.CustomUserDetails(account))))

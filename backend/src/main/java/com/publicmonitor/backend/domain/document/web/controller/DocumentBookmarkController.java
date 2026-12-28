@@ -2,8 +2,7 @@ package com.publicmonitor.backend.domain.document.web.controller;
 
 import com.publicmonitor.backend.domain.document.service.DocumentBookmarkService;
 import com.publicmonitor.backend.domain.document.service.DocumentDetectionSort;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
-import com.publicmonitor.backend.global.response.PageResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
 import com.publicmonitor.backend.global.response.SuccessResponse;
 import com.publicmonitor.backend.global.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,9 +48,9 @@ public class DocumentBookmarkController {
         return SuccessResponse.empty();
     }
 
-    @Operation(summary = "저장한 게시글 조회", description = "내가 저장한 버전별 최신 감지 결과를 한 번씩 조회합니다. 기간·검색어(query, 최대 500자)·우선순위(priority: HIGH/NORMAL/LOW)를 전체 대상에 적용한 뒤 페이지를 반환합니다.")
+    @Operation(summary = "저장한 게시글 조회", description = "내가 저장한 버전별 최신 감지 결과를 한 번씩 조회합니다. 기간·검색어(query, 최대 500자)·우선순위(priority: HIGH/NORMAL/LOW)를 전체 대상에 적용한 뒤 페이지를 반환합니다. priorityCounts는 우선순위 선택 전의 전체·등급별 건수입니다.")
     @GetMapping("/documents")
-    public SuccessResponse<PageResponse<DocumentDetectionSummaryResponse>> documents(
+    public SuccessResponse<DocumentPageResponse> documents(
             @AuthenticationPrincipal CustomUserDetails principal,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,

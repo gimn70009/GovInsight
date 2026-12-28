@@ -5,9 +5,8 @@ import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionException;
 import com.publicmonitor.backend.domain.document.exception.DocumentDetectionResponseCode;
 import com.publicmonitor.backend.domain.document.repository.*;
-import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryResponse;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPageResponse;
 import com.publicmonitor.backend.domain.user.repository.UserRepository;
-import com.publicmonitor.backend.global.response.PageResponse;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -45,7 +44,7 @@ public class DocumentBookmarkService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             Long userId, int page, int size, LocalDateTime from, LocalDateTime to,
             DocumentDetectionSort sort
     ) {
@@ -53,7 +52,7 @@ public class DocumentBookmarkService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DocumentDetectionSummaryResponse> findAll(
+    public DocumentPageResponse findAll(
             Long userId, int page, int size, LocalDateTime from, LocalDateTime to,
             DocumentDetectionSort sort, String query, OpportunityPriority priority
     ) {
@@ -61,9 +60,12 @@ public class DocumentBookmarkService {
             throw new DocumentDetectionException(DocumentDetectionResponseCode.INVALID_DATE_RANGE);
         }
         String pattern = DocumentDetectionQueryService.searchPattern(query);
-        return PageResponse.from(detections.findFilteredBookmarkedSummaries(
+        var pageRequest = PageRequest.of(page, size);
+        var rows = detections.findFilteredBookmarkedSummaries(
                 userId, null, from, to, pattern, priority,
-                sort == DocumentDetectionSort.OPPORTUNITY_SCORE, PageRequest.of(page, size))
-                .map(queryService::toResponse));
+                sort == DocumentDetectionSort.OPPORTUNITY_SCORE, pageRequest);
+        var counts = detections.countBookmarkedPriorities(userId, null, from, to, pattern);
+        return DocumentPageResponse.from(rows.stream().map(queryService::toResponse).toList(),
+                pageRequest, priority, counts);
     }
 }

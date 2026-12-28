@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { inspectedSource, inspectSources, proposalSourceKey } from '../src/utils/proposalInspection.ts'
+import { displayTemplateText, inspectedSource, inspectSources, proposalSourceKey } from '../src/utils/proposalInspection.ts'
+
+test('display markers never replace submitted title text', () => {
+  const title = '\u{F02B1} 사업 목표'
+  assert.equal(displayTemplateText(title), '□ 사업 목표')
+  assert.notEqual(title, displayTemplateText(title))
+})
+
+test('blank and duplicate headings cannot produce ambiguous choices', async () => {
+  for (const sectionTitles of [[' '], ['실증 목표', '실증 목표']]) {
+    let result
+    await inspectSources([source(1)], async () => ({ ...writable, sectionTitles }),
+      (_, value) => { result = value }, new AbortController().signal)
+    assert.equal(result.status, 'UNAVAILABLE')
+  }
+})
 
 const source = (id, name = '사업계획서(하반기 공고).hwp') => ({
   attachmentId: id, partIndex: 0, fileName: name, attachmentName: name,

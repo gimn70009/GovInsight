@@ -1,4 +1,4 @@
-"""Semantic notes: pending/terminal refresh, source disclosures and narrow layouts.
+"""Semantic notes: pending/terminal refresh, static text and narrow layouts.
 Run the backend SubmissionNotesProjectionTest first to create the cross-language fixture.
 """
 import asyncio
@@ -48,13 +48,12 @@ async def states(browser):
         common = h.page.get_by_role("complementary", name="제출 유의사항", exact=True)
         await expect(common).to_be_visible()
         await expect(common).not_to_contain_text("1357")
-        await expect(common).not_to_contain_text("3개월")
+        await expect(common).to_contain_text("3개월")
+        await expect(common).to_contain_text("개인은 제출이 면제")
         row = h.page.get_by_role("table", name="제출서류 안내").locator("tbody tr").first
         await expect(row.locator(".business-summary__document-details")).to_be_hidden()
-        await row.get_by_role("button", name=re.compile("해당 시 제출 조건 보기$")).click()
-        await expect(row.locator(".business-summary__document-details")).to_be_visible()
-        await expect(row).to_contain_text("3개월")
-        await expect(row).to_contain_text("개인은 제출이 면제")
+        await expect(row.get_by_role("button", name=re.compile("해당 시 제출 조건 보기$"))).to_have_count(0)
+        await expect(row).not_to_contain_text("3개월")
         await h.stopped()
     finally:
         await h.close()
@@ -85,13 +84,8 @@ async def layouts(browser):
             h.states[1] = ready()
             await h.open(analysis_tab=False)
             common = h.page.get_by_role("complementary", name="제출 유의사항", exact=True)
-            button = common.get_by_role("button", name=re.compile(" 원문 근거 확인$"))
-            await button.focus()
-            await h.page.keyboard.press("Enter")
-            quote = next(n["source"]["excerpt"] for n in GUIDE["notes"] if n["appliesTo"] is None)
-            await expect(common.locator("blockquote")).to_have_text(quote)
-            await h.page.keyboard.press("Space")
-            await expect(common.locator("blockquote")).to_be_hidden()
+            await expect(common.locator("li")).to_have_text([note["text"] for note in GUIDE["notes"]])
+            await expect(common.locator("details, summary, button, a, blockquote")).to_have_count(0)
             await common.scroll_into_view_if_needed()
             assert await h.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             await h.page.screenshot(path=str(OUT / f"notes-{width}.png"), full_page=True)
@@ -116,17 +110,19 @@ async def grouped_conditions(browser):
             row = table.locator("tr.business-summary__document-row")
             await expect(row).to_have_count(1)
             await expect(row.locator(".business-summary__document-name")).to_have_text(title)
-            toggle = row.get_by_role("button", name=re.compile("해당 시 제출 조건 (보기|접기)$"))
+            toggle = row.get_by_role("button", name=re.compile("원문 근거 (확인|접기)$"))
             await toggle.focus()
             await h.page.keyboard.press("Enter")
-            panel = row.get_by_role("region", name=re.compile(" 제출 조건$"))
+            panel = table.get_by_role("region", name=re.compile(" 제출 조건$"))
             await expect(panel).to_be_visible()
             await expect(panel.get_by_text(title + ".", exact=True)).to_have_count(0)
-            await expect(panel.get_by_text(explanation, exact=True)).to_be_visible()
+            await expect(panel).not_to_contain_text(explanation)
             await expect(panel).to_contain_text(guide["documents"][0]["conditions"][0])
-            evidence = panel.get_by_role("button", name=re.compile(" 원문 근거 확인$"))
-            await evidence.click()
-            await expect(panel.locator("blockquote")).to_have_text(guide["notes"][0]["source"]["excerpt"])
+            memo = h.page.get_by_role("complementary", name="제출 유의사항")
+            await expect(memo).to_contain_text(explanation)
+            await memo.locator("li").first.click()
+            await expect(memo.locator("blockquote")).to_have_count(0)
+            await expect(panel).to_be_visible()
             assert await h.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             await panel.scroll_into_view_if_needed()
             await h.page.screenshot(path=str(OUT / f"grouped-condition-{width}.png"), full_page=True)
@@ -147,7 +143,7 @@ async def main():
             await grouped_conditions(browser)
         finally:
             await browser.close()
-    print("Submission notes refresh, scope, evidence, grouped explanations and keyboard/layout checks passed")
+    print("Submission notes refresh, scope, static notes, grouped explanations and keyboard/layout checks passed")
 
 
 asyncio.run(main())

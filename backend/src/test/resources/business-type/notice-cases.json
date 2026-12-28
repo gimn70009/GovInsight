@@ -129,11 +129,11 @@
     "sourceGroup": "synthetic-boundary",
     "title": "규정 개정 및 교육지원 참여기업 모집",
     "body": "개정된 규정에 따라 기업의 직무교육을 지원합니다. 참여기업을 모집합니다.",
-    "candidateType": "WORKFORCE",
+    "candidateType": "EDUCATION",
     "quote": "개정된 규정에 따라 기업의 직무교육을 지원합니다. 참여기업을 모집합니다.",
     "explanation": "현재 지원 활동을 확인했습니다.",
     "expectedStatus": "CLASSIFIED",
-    "expectedCode": "WORKFORCE",
+    "expectedCode": "EDUCATION",
     "expectedNature": null,
     "expectedAiReason": "VALIDATED"
   },

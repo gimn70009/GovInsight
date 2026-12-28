@@ -35,6 +35,7 @@ async def screen(browser):
         row = facts.locator('.business-summary__type-row')
         await expect(row.locator('.business-summary__type-label')).to_have_text('설비·시스템 도입')
         await expect(row.locator('td')).to_have_text('설비·시스템 도입')
+        await expect(row.locator('.business-summary__type-art[aria-hidden="true"] svg')).to_be_visible()
         await expect(facts.locator('tbody > tr')).to_have_count(6)
         await expect(row.locator('p, ul, details, blockquote, a, button')).to_have_count(0)
         OUT.mkdir(parents=True, exist_ok=True)
@@ -57,6 +58,7 @@ async def states(browser):
         await h.open(analysis_tab=False)
         row = h.page.locator('.business-summary__type-row')
         await expect(row).to_contain_text('분석 중')
+        await expect(row.locator('svg')).to_have_count(0)
         h.states[1] = classified()
         await h.tick()
         await expect(row.locator('.business-summary__type-label')).to_have_text('설비·시스템 도입')
@@ -68,6 +70,7 @@ async def states(browser):
         await h.wait_request(2, 1)
         await expect(row).to_contain_text('해당 없음')
         await expect(row.locator('td')).to_have_text('해당 없음')
+        await expect(row.locator('svg')).to_have_count(0)
     finally:
         await h.close()
 
@@ -76,11 +79,11 @@ async def long_label(browser):
     h = await refresh.Harness(browser).start()
     try:
         h.states[1] = classified()
-        h.states[1]['businessType'].update(code='ADVISORY', label='모델이 만든 임의 라벨',
-                                          description='전문가의 조사와 컨설팅을 지원합니다.')
+        h.states[1]['businessType'].update(code='SAFETY', label='모델이 만든 임의 라벨',
+                                          description='안전시설 설치를 지원합니다.')
         await h.open(analysis_tab=False)
         row = h.page.locator('.business-summary__type-row')
-        await expect(row.locator('strong')).to_have_text('조사·컨설팅·전문지원')
+        await expect(row.locator('strong')).to_have_text('안전·작업환경 개선')
         await expect(row).not_to_contain_text('임의 라벨')
         await h.page.set_viewport_size(dict(width=320, height=1100))
         assert await row.evaluate('el => el.scrollWidth <= el.clientWidth + 1')

@@ -12,9 +12,13 @@ final class ParticipationDisplayStatements {
     private static final Pattern QUALIFICATION = Pattern.compile("^(?:사업)?신청(?:자격|요건)(?:및신청요건)?$");
 
     static List<Statement> prepare(ParticipationRewriteProjection.Input input, List<Statement> grounded) {
+        return prepare(input, grounded, false);
+    }
+
+    static List<Statement> prepare(ParticipationRewriteProjection.Input input, List<Statement> grounded, boolean resolved) {
         var result = new LinkedHashMap<String, Statement>();
         // Preserve wording and review flags; the projection checks presentation separately from grounding.
-        for (var item : separatePrograms(input, grounded)) add(result, item);
+        for (var item : resolved ? grounded : separatePrograms(input, grounded)) add(result, item);
         var selected = ParticipationSourceSelection.select(input);
         for (var entry : input.evidence().entrySet()) for (var source : entry.getValue()) {
             if (!selected.includes(source) || !plainQualification(source)) continue;
@@ -30,7 +34,7 @@ final class ParticipationDisplayStatements {
                 if (code == null) continue;
                 String text = prose(quote);
                 if (text == null) continue;
-                String scope = input.scopes() == null ? null : input.scopes().displayScope(List.of(source), quote);
+                String scope = resolved || input.scopes() == null ? null : input.scopes().displayScope(List.of(source), quote);
                 if (coveredOrCompleted(result, entry.getKey(), code, scope, quote)) continue;
                 add(result, new Statement(List.of(entry.getKey()), code, text, source.sectionTitle(),
                         List.of(quote), "ELIGIBILITY", scope, null));

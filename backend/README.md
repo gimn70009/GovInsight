@@ -74,6 +74,15 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 `create`는 기존 테이블과 데이터를 초기화합니다. 생성 후 데이터를 유지하며 다시 실행할 때는 `none` 또는 `validate`로 전환합니다. 실제 Oracle 초기화는 이번 코드 작업에서 수행하지 않았습니다.
 
+## 모니터링 시 AI 재분석
+
+`AnalysisSettings` 엔티티는 `analysis_settings`에 공통 설정을 보관합니다. 수동·예약 실행을 생성할 때의 설정값은 `monitoring_runs.reanalysis_enabled`에 저장합니다. 과거 실행은 꺼짐으로 처리하고 과거 감지 기록의 `document_detections.analysis_action`은 비워 둡니다.
+
+- 관리자용 `GET /api/evaluation-settings/analysis`의 초기 응답 데이터는 `{"revision":0,"reanalysisEnabled":false}`입니다. 같은 경로에 `PUT`으로 조회한 revision과 원하는 값을 전달합니다. 다른 관리자가 먼저 변경했으면 409로 응답하므로 다시 조회합니다.
+- 설정은 회사 정보 및 점수 기준의 revision과 독립적입니다. 켜면 매 실행에서 분석 가능한 변경 없는 문서도 전체 분석합니다. 끄면 기존 재사용 및 필요한 갱신 규칙을 따릅니다. 저장만으로 모니터링을 시작하지 않습니다.
+- 같은 파일명과 주소에 하나씩 대응하는 첨부의 다운로드 실패는 수집 경고에 남기고 기존 해시와 본문을 보존합니다. 복구 시 마지막으로 확인한 해시와 다르면 수정입니다. 이전 해시가 없거나 동일하면 기존 버전에 반영합니다. 실패했던 첨부 본문을 새로 읽으면 재분석 설정을 꺼도 이번 회차에 전체 분석합니다.
+- 감지 목록·상세 응답의 `changeType`은 수집 결과, `analysisStatus`는 저장 결과의 이용 가능 상태, `analysisAction`은 해당 감지의 작업을 나타냅니다. 기존 결과가 있으면 대상 확인 중은 `CHECKING`, 기존 분석 활용은 `REUSED`, 재분석 중은 `REANALYZING`, 재분석 성공은 `REANALYZED`, 실패는 `REANALYSIS_FAILED`입니다. 최초 저장 성공은 `ANALYZED`입니다. 작업 정보가 없으면 null입니다. 이전 성공 결과가 있으면 재분석에 실패해도 `analysisStatus`는 `COMPLETED`입니다.
+
 ## 수집 결과 대기 시간과 복구
 
 수집 결과가 유실되거나 AI 프로세스가 중단되어도 다음 자동 실행을 막지 않도록, 수집 단계가 기본 1시간을 넘기면 실행·소스를 실패로 정리합니다. 시작 10초 후부터 1분마다 최대 100건을 확인하며 예약 실행 직전에도 정리합니다. 기존 데이터베이스 스키마를 그대로 사용합니다.
@@ -185,6 +194,42 @@ if (!(Test-Path src/main/resources/application.properties)) {
 
 설정 충돌·이미 처리된 재전송·변경된 수신자는 409, 중복 주소·잘못된 입력·기간은 400, 미설정 계정·발송 꺼짐은 422를 반환합니다. 발신 인증 비밀번호와 SMTP 원본 예외는 응답하지 않습니다.
 
+## 기회 점수와 근거
+
+분석 결과 콜백과 공고 상세 조회의 `opportunity.dimensions[]`는 `type`, `score`, `reason` 외에 선택 항목 `breakdown`을 지원합니다. 세부 항목은 최대 5개이며 `label`, `score`, `maximum`, `description`, `quote`를 포함합니다. 인용이 없으면 빈 문자열이고, 세부 항목이 없는 기존 결과는 빈 목록으로 반환합니다. 세부 합계에는 상한이 적용되기 전 점수가 담기므로 최종 가중 합계는 기존과 같이 각 지표의 `score`를 사용합니다.
+
+`evaluationSettings.data.criteria.roles`는 최대 9개입니다. [선택지 목록](src/main/resources/opportunity-settings-catalog.json)에 지원사업 수혜기업·사업화 추진기업·기술 수요조사 제안기업을 추가했습니다. 사용자가 선택해 저장한 역할만 기존 설정에 추가합니다.
+
+채점 정책 버전 19와 선택 필드 `comparisonSummary.applicationSchedule`은 기존 JSON에 저장합니다. 신규 접수 시작과 마감(`startDate`, `startTime`, `endDate`, `endTime`), 저장 건 수정 마감(`editDeadlineDate`, `editDeadlineTime`)은 ISO 날짜와 지역 시각으로 받습니다. `status`, `requiresPriorSave`, `earlyClosurePossible`은 접수 상태, 사전 저장 조건, 조기 마감 가능성을 나타냅니다. 기존 `applicationDeadline` 문장은 유지합니다. 정책 10에서 수정·저장 문구가 있는 기한을 긴급도에서 놓친 건과 예산 소진 안내에서 같은 마감 날짜를 요약에 반복한 건은 재수집 시 한 번 갱신합니다. 정책 9에서 날짜가 있는 기한과 현재 신청 가능·불가, 접수 종료, 과거형 기한 또는 수정 제출 문구가 함께 있는 결과를 다음 수집 시 한 번 갱신합니다. 정책 8에서 과업·역할 일치와 낮은 산업 점수, 관련 실적·과업 일치와 기술 대응 0점, 설비와 시설·입주 혼동이 기록된 결과는 다음 재수집 시 한 번 갱신합니다. 기존 가중치는 유지합니다. 정책 4~7의 일부 결과에서 법령이 포함된 기업 유형을 미확인으로 처리한 문구, 접수 상태 이중 부정, 지원 내용과 유형 점수의 불일치 또는 과업 예시를 직접 일치로 판단했을 가능성이 보이면 재수집 시 한 번 갱신합니다. 조기 마감 경고 때문에 고정 기한이 누락된 경우도 갱신 대상입니다. 정책 4~6에서 산업 0점과 과업 20점이 함께 기록된 경우와 ‘공급’이 없는 ‘참여기업’ 인용으로 공급기업 역할에 만점을 준 경우는 재분석 옵션이 꺼져 있어도 다음 재수집 시 한 번 갱신합니다. 설정을 저장했고 기존 자격이 추가 검토인 정책 버전 2·3·4의 사업 공고와 제안 요청은 다음 모니터링에서 다시 수집될 때 갱신합니다. 이전 정책에서 기한 뒤 서비스명 등의 붙임표로 긴급도가 기한 미확인으로 처리된 건은 일반 안내도 다시 수집될 때 한 번 갱신합니다. 상세 조회 시에는 기존 점수를 유지하고 누락된 기한과 미반영 사실을 표시합니다. 단순 조회 시 재분석하지 않습니다.
+
+정책 12부터 전체 분석 콜백은 선택 필드 `opportunity.scoringEvidence`에 평가 근거와 입력 식별값을 담습니다. 같은 버전의 변경 없는 문서를 전체 재분석할 때 회사 설정 버전과 채점 정책이 일치하면 저장한 객체를 `documents[].scoringEvidence`로 전달합니다. AI 모듈이 실제 입력의 일치 여부를 다시 검사합니다. 정책 14부터 접수 일정, 설비 사업화, 기술 교육의 판정 기준이 변경되었습니다. 정책 13의 근거를 새 분석에 전달하지 않습니다. 재분석을 꺼두면 버전 13이라는 이유만으로 전체 분석을 다시 실행하지 않습니다.
+
+정책 15에서는 채용·교육 지원과 운영기관 인건비를 구분합니다. 기존 가중치와 점수 상한을 유지합니다. 전체 재분석 시 정책 14의 판단 근거는 재사용하지 않습니다. 재분석이 꺼져 있으면 정책 14라는 이유만으로 다시 분석하지 않습니다.
+
+정책 16은 선택적 협업, 기술 사업화 과업, 실행 가능성 설명의 판정 기준을 반영합니다. 다음 전체 분석에서 이전 정책의 판단 근거를 재사용하지 않습니다. 재분석이 꺼져 있으면 정책 버전 변경만으로 기존 결과를 일괄 갱신하지 않습니다.
+
+정책 17은 현재 모집 단계의 근거와 복수 사업의 신청 기한을 구분합니다. 선택한 사업명은 긴급도 설명에 표시하고 기존 일정 필드에 해당 신청 기간을 저장합니다. 기존 가중치와 재분석 설정을 유지합니다. 정책 16의 근거는 다음 전체 분석에 전달하지 않습니다.
+
+정책 18에서는 기존 `opportunity.scoringEvidence` 객체 안의 `notice`에 채점용 공고 사실과 절차별 인용을 보관합니다. 네 평가 항목, 가중치, 제안 준비안 생성 기준, 신청 자격과 제출 서류의 계약은 유지합니다. 이전 정책의 판단 근거를 다음 전체 분석에 넘기지 않습니다. 재분석이 꺼져 있으면 정책 변경만으로 재분석하지 않습니다.
+
+정책 19는 별도 절차가 포함된 접수 일정과 참고용 첨부파일의 채점 방식을 보완합니다. 요청과 응답 형식은 유지하며, 다음 전체 분석에서 정책 18의 근거를 재사용하지 않습니다. 기존 저장 결과는 그대로 유지합니다.
+
+## 사업 제안 실행안
+
+`proposal.preparation.strategy.keyPhrases`는 선택적인 표시용 객체다. 자동·수동 제안 저장과 공고 상세 조회에 동일한 객체를 사용한다. 기존 준비안 JSON에 포함하며 이전 버전에서는 생략 또는 null일 수 있다. 배열별 한도는 `strategy` 4개, `idea` 5개, `roles` 3개, `materials` 7개, `actions` 5개, `agenda` 3개, `stops` 4개다. 각 구절은 3~40자로 제한한다. 빈 배열은 해당 영역에 강조할 구절이 없다는 뜻이다.
+
+분석·제안 콜백과 문서 상세 응답에서 `proposal.preparation.strategy.plan`은 선택 항목이다. 기존 제안 JSON에 함께 저장한다. 준비안 버전 23과 테이블 구조는 유지한다. 이전 결과의 `plan`은 null일 수 있다.
+
+| 필드 | 값 |
+|---|---|
+| goal, outcome | 각각 제안 목적과 활용 방안. 근거가 없으면 null |
+| steps | 최대 3개의 title, detail |
+| writing | 최대 3개의 title, detail, evaluationCriterion(선택) |
+| roles | 최대 3개의 participant, responsibility, discussion |
+| actions | 우선순위순 최대 5개의 title, detail, suggestedOwner, material, completionCriterion(선택) |
+
+실행안이 있으면 각 목록은 빈 배열을 허용한다. 공고 평가항목과 실행 완료 기준은 이전 저장본에서 null일 수 있다. 최대 5건의 실행 계획을 수신할 수 있도록 백엔드를 먼저 반영한다. 업무 담당과 준비 자료는 AI 제안이며 공식 의무에 포함하지 않는다.
+
 ## 분석·제안 중단 복구
 
 수집 커밋 전에 실행별 분석 작업을 DB에 남깁니다. Python 중단·접수 실패·콜백 유실은 최대 3회 재시도하고, 소진되면 실행을 FAILED로 정리해 다음 실행을 허용합니다. 분석 저장 후 제안 결과가 유실된 경우도 포함합니다. 이전 시도 또는 만료된 콜백은 409이며, 완료된 동일 시도는 결과·발송을 반복하지 않습니다.
@@ -223,10 +268,20 @@ GET /api/document-detections/{id} 응답의 participationGuide.categories는 8�
 참여 조건 재작성은 AI의 `/internal/monitoring/participation-rewrite/stream`에서 검증된 중간 결과를 받습니다. `PENDING`에도 `VERIFIED` 문장이 포함될 수 있고 상세 화면은 처리 완료까지 자동 갱신합니다. HWP/PDF의 같은 원문은 한 번 처리하되 모든 근거를 유지합니다. 후속 장애가 먼저 검증된 문장을 지우지 않으며 최종 결과만 영속 캐시에 기록합니다. 일시적인 `UNAVAILABLE`은 5분 후 재조회나 서버 재시작 시 재시도할 수 있습니다.
 
 
+## 첨부 쪽수 저장
+
+`DocumentAttachment` 엔티티는 수집 결과의 선택 필드 [pageTextsJson](../ai/README.md#첨부파일의-쪽별-텍스트)을 `document_attachments.page_texts_json`에 저장합니다. 이전 공고는 재수집과 상세 안내 갱신 후 쪽별 대조를 사용합니다. 원본 문서나 기존 분석을 삭제할 필요는 없습니다.
+
 ## 제출 유의사항 문맥 정리 (2026-11-04)
 
-상세 화면의 `submissionGuide.notes`는 현재 공고 원문을 Python 전용 프롬프트로 읽고 원문·서류 ID·수치/단위·적용 범위를 검증한 문장입니다. 서류 목록은 기존 파서로 유지합니다. 최초 조회는 비동기 `notesStatus=PENDING`, 이후 `READY/PARTIAL/UNAVAILABLE`이며 화면이 완료까지 갱신합니다. 실패/부분 누락은 원문 확인을 안내합니다. 메일용 상세 조회는 새 모델 작업을 시작하지 않습니다.
+제출 안내는 코드가 먼저 서류명·수량과 필수 여부를 추출하고 모델이 누락을 검수합니다. `missingDocuments`는 원문에서 검증한 행 전체를 기준으로 코드가 제목을 만들고 중복을 확인해 원문 순서에 추가합니다. `conditionAdditions`는 원문과 ID를 대조해 기존 서류의 조건만 보완합니다. 기존 서류명·필수 여부·제출 시기는 검수로 바뀌지 않습니다. 개별 설명은 `submissionGuide.documents[].conditions`, 공통 안내는 `submissionGuide.notes`에 표시합니다. 대기·실패 시에도 기존 서류를 유지합니다. `notesStatus`는 PENDING, READY, PARTIAL, UNAVAILABLE 중 하나입니다. 메일용 상세 조회는 새 모델 작업을 시작하지 않습니다.
 
-Python `POST /internal/monitoring/submission-notes`의 요청·응답과 한도는 [설계 문서](../docs/DESIGN.md)의 ‘제출 유의사항의 문맥 기반 정리’를 따릅니다. 버전별 입력 SHA-256과 최종 결과를 저장하며 동시 조회는 DB의 이전 키 조건으로 선점해 중복 유료 호출을 방지합니다. 실패/중단된 같은 입력을 자동 재시도하지 않습니다.
+Python `POST /internal/monitoring/submission-notes`의 [요청·응답과 한도](../ai/README.md#제출-유의사항-전용-문맥-정리-2026-11-04)에 따라 서류별 `conditions`를 함께 보내고 `rewrites`를 받습니다. 서류 ID와 0부터 시작하는 조건 번호가 일치하고 원래 대상·수량·문구 순서가 보존될 때만 표시 문장을 교체합니다. 기존 상세 응답의 `submissionGuide.documents[].conditions` 구조는 유지합니다. 버전별 입력 SHA-256과 최종 결과를 저장하며 동시 조회는 DB의 이전 키 조건으로 선점해 중복 유료 호출을 방지합니다. 실패/중단된 같은 입력을 자동 재시도하지 않습니다.
 
 `document_versions`에 `submission_notes_key`, `submission_notes_json` 컬럼이 필요합니다. 로컬 `ddl-auto=update` 설정은 다음 시작 시 자동 추가합니다. 기존 `none/validate` 환경은 [추가 컬럼 SQL](schema/submission-notes.sql)을 먼저 한 번 적용하세요. 데이터 초기화는 필요하지 않습니다. Python·백엔드·프런트엔드를 함께 반영합니다.
+
+### 공고별 사업 제안 처리
+
+- `POST /api/document-detections/{detectionId}/proposal-prepare`는 회사 적합도 40~59점 공고에 사용한다. 별도 요청 본문 없이 호출한다. 저장본 재사용 또는 생성·저장 성공 시 `data=true`를 반환하고 상세를 다시 조회한다. 대상이 아니거나 생성 도중 재분석된 경우 409, 생성 실패 시 502다. 저장된 설정 버전과 문서 버전으로 `POST /internal/monitoring/proposal-prepare`를 호출한다.
+- 60점 이상은 전체 분석 중 자동 생성한다. 40점 미만은 생성 대상에서 제외한다. `draftStatus=STRATEGY_READY`는 신청 자격·제출서류 체크리스트가 없는 활용 전략이다. 제안서 초안 작성 기능은 별도다. `criticalGaps`는 확인할 조건이 없으면 빈 배열일 수 있다.
+- `POST /internal/monitoring/proposal-results`의 `partial=true`는 현재 작업을 유지한 채 전달된 공고의 결과만 저장한다. 생략하거나 false이면 최종 전달로 처리하고 기존 보고서 절차를 실행한다. 백엔드를 먼저 배포한 뒤 AI와 프런트엔드를 함께 반영한다.

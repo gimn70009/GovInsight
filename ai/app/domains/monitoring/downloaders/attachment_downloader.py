@@ -9,7 +9,9 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS, ATTACHMENT_MAX_SIZE_BYTES
+from app.domains.monitoring.downloaders.document_variants import DocumentVariants, actual_name
 from app.domains.monitoring.parsers import AttachmentParseError, AttachmentParserRegistry
+from app.domains.monitoring.parsers.proposal_ocr import remember_source
 from app.domains.monitoring.schemas.collected_document import (
     AttachmentParseStatus,
     CollectedAttachment,
@@ -29,6 +31,7 @@ class DownloadedMetadata:
     content_type: str | None
     file_size: int
     file_hash: str
+    disposition: str = ""
 
 
 class AttachmentDownloader:
@@ -71,10 +74,17 @@ class AttachmentDownloader:
     ) -> CollectedDocument:
         document_key = hashlib.sha256(document.original_url.encode("utf-8")).hexdigest()[:12]
         self.parser_registry.start_document(document_key)
+        variants = DocumentVariants()
         attachments = [
-            await self._download(client, attachment, document.original_url)
-            for attachment in document.attachments
+            await self._download(client, attachment, document.original_url, variants)
+            for attachment in document.attachments if not attachment.is_body_image
         ]
+        if not (document.content_text or "").strip() and not any(
+            (item.extracted_text or "").strip() for item in attachments
+        ):
+            for image in document.attachments:
+                if image.is_body_image:
+                    attachments.append(await self._download(client, image, document.original_url))
         return document.model_copy(update={"attachments": attachments})
 
     async def _download(
@@ -82,6 +92,7 @@ class AttachmentDownloader:
         client: httpx.AsyncClient,
         attachment: CollectedAttachment,
         referer: str,
+        variants: DocumentVariants | None = None,
     ) -> CollectedAttachment:
         metadata: DownloadedMetadata | None = None
         try:
@@ -93,14 +104,29 @@ class AttachmentDownloader:
                     referer,
                     file_path,
                 )
-                parser = self.parser_registry.find(attachment.file_name)
-                parsed = await run_in_threadpool(parser.parse, file_path) if parser else None
+                if attachment.is_body_image:
+                    parser = self.parser_registry.body_image_parser()
+                    parsed = await run_in_threadpool(parser.parse, file_path)
+                else:
+                    variants = variants or DocumentVariants()
+                    name = await run_in_threadpool(
+                        actual_name, file_path, attachment.file_name, metadata.disposition
+                    )
+                    attachment = attachment.model_copy(update={"file_name": name})
+                    parser = self.parser_registry.find(name)
+                    parsed = (await run_in_threadpool(variants.parse, file_path, name, parser)
+                              if parser else None)
+                if parsed is not None and parsed.text:
+                    await remember_source(
+                        file_path, attachment.file_name, metadata.file_hash, metadata.file_size
+                    )
             return attachment.model_copy(
                 update={
                     "content_type": metadata.content_type,
                     "file_size": metadata.file_size,
                     "file_hash": metadata.file_hash,
                     "extracted_text": parsed.text if parsed is not None else None,
+                    "page_texts_json": getattr(parsed, "page_texts_json", None),
                     "archive_entries_json": json.dumps(parsed.archive_entries, ensure_ascii=False)
                     if parsed is not None and parsed.archive_entries else None,
                     "parse_status": _successful_parse_status(attachment.file_name, parsed),
@@ -126,6 +152,7 @@ class AttachmentDownloader:
                     "file_size": metadata.file_size if metadata is not None else None,
                     "file_hash": metadata.file_hash if metadata is not None else None,
                     "extracted_text": None,
+                    "page_texts_json": None,
                     "archive_entries_json": None,
                     "parse_status": AttachmentParseStatus.FAILED,
                     "error_message": _safe_error_message(exception),
@@ -160,6 +187,7 @@ class AttachmentDownloader:
                 content_type=_content_type(response),
                 file_size=file_size,
                 file_hash=digest.hexdigest(),
+                disposition=response.headers.get("content-disposition", ""),
             )
 
 

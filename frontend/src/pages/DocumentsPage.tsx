@@ -1,16 +1,29 @@
 import { useSearchParams } from 'react-router-dom'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ArrowDownWideNarrow,
+  Building2,
+  ChartNoAxesColumnIncreasing,
+  ChartNoAxesCombined,
+  ClipboardCheck,
+  Gem,
+  type LucideIcon,
+  Landmark,
+  Layers,
+  Check,
+  Clock3,
   Bookmark,
   CalendarDays,
-  CircleHelp,
   ChevronDown,
   Download,
   ExternalLink,
   File,
   FileSearch2,
   FileWarning,
+  Info,
+  Lightbulb,
+  List,
   Paperclip,
   RefreshCw,
   RotateCcw,
@@ -22,31 +35,42 @@ import {
 import { api, ApiError } from '../api/client'
 import { ProposalWriter } from '../components/ProposalWriter'
 import { BusinessSummary } from '../components/BusinessSummary'
-import { visibleMeetingAgenda } from '../utils/meetingAgenda'
-import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
+import { ProposalBrief, ProposalPreview, ProposalSpinner } from '../components/ProposalBrief'
+import type { ChangeType, DocumentAnalysis, DocumentDetail, DocumentDetection, DocumentPageResponse, MonitoringRun, OpportunityDimensionType, OpportunityPriority, SimilarNoticeResult } from '../api/types'
 import { Badge, EmptyState, InlineError, Loading, Pagination } from '../components/ui'
 
-import { isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
-import { companyCapabilities } from '../utils/companyCapabilities'
+import { companyWording, insightParts, isApplicationExpired, normalizeLegalNarrative } from '../utils/noticePresentation'
 import { analysisStatusPresentation, missingAnalysisNotice } from '../utils/analysisStatus'
 
-const opportunityLabels: Record<OpportunityDimensionType, string> = {
-  COMPANY_FIT: '회사 적합도',
-  BUSINESS_VALUE: '사업 매력도',
-  FEASIBILITY: '실행 가능성',
-  URGENCY: '긴급도',
-}
-const opportunityOrder: OpportunityDimensionType[] = [
-  'COMPANY_FIT',
-  'BUSINESS_VALUE',
-  'FEASIBILITY',
-  'URGENCY',
+const opportunityMetrics: { type: OpportunityDimensionType; label: string; icon: LucideIcon; weight: number }[] = [
+  { type: 'COMPANY_FIT', label: '회사 적합도', icon: Building2, weight: 50 },
+  { type: 'BUSINESS_VALUE', label: '사업 매력도', icon: Gem, weight: 20 },
+  { type: 'FEASIBILITY', label: '실행 가능성', icon: ClipboardCheck, weight: 20 },
+  { type: 'URGENCY', label: '긴급도', icon: Clock3, weight: 10 },
 ]
 const opportunityPriority = {
   HIGH: ['우선 검토', 'danger'],
   NORMAL: ['검토 권장', 'warning'],
   LOW: ['참고', 'neutral'],
 } as const
+
+const analysisActions = {
+  CHECKING: ['분석 대상 확인 중', 'neutral'],
+  ANALYZED: ['분석 완료', 'success'],
+  REANALYZING: ['재분석 중', 'info'],
+  REANALYZED: ['재분석 완료', 'success'],
+  REUSED: ['기존 분석 활용', 'neutral'],
+  REANALYSIS_FAILED: ['재분석 실패', 'warning'],
+}
+
+function awaitingAnalysisAction(action: DocumentDetection['analysisAction']) {
+  return action === 'REANALYZING' || action === 'CHECKING'
+}
+
+function AnalysisActionBadge({ action }: { action: DocumentDetection['analysisAction'] }) {
+  const presentation = action && analysisActions[action]
+  return presentation ? <Badge tone={presentation[1]}>{presentation[0]}</Badge> : null
+}
 
 const changeLabel: Record<ChangeType, string> = {
   NEW_DOCUMENT: '신규',
@@ -92,19 +116,6 @@ function proposalHeading() {
   return '우리 회사가 주목할 공고 포인트'
 }
 
-const strategyDecision = {
-  GO: ['지원 권장', 'success'],
-  CONDITIONAL_GO: ['조건부 지원 권장', 'warning'],
-  HOLD: ['판단 보류', 'warning'],
-  NO_GO: ['지원 비권장', 'danger'],
-} as const
-const strategyProjectHeading = {
-  GO: '추천 세부 과제',
-  CONDITIONAL_GO: '추천 세부 과제',
-  HOLD: '과제 확정 조건',
-  NO_GO: '재검토 조건',
-} as const
-
 const isProposalSummary = (title: string) =>
   /(?:^|[>·\s])(?:요약문|요약서|사업\s*요약|제안\s*요약)(?:$|[>·\s])/u.test(title)
 
@@ -114,6 +125,126 @@ const formatProposalDraftBody = (body: string) =>
     (_, item: string) => `${item.trim()}에 관한 내용은 회사 내부 검토 후 확정이 필요합니다.`,
   )
   .replace(/\.\s*\./gu, '.')
+type RunFilter = 'ALL' | number
+
+function RunPicker({ runs, value, onChange }: {
+  runs: MonitoringRun[]
+  value: RunFilter | null
+  onChange: (value: RunFilter) => void
+}) {
+  const latest = runs[0]
+  const choices: { id: RunFilter, title: string, run?: MonitoringRun }[] = [
+    { id: 'ALL', title: '전체 실행 결과' },
+  ]
+  if (typeof value === 'number' && value !== latest?.runId) {
+    choices.push({ id: value, title: `선택한 실행 #${value}`, run: runs.find(run => run.runId === value) })
+  }
+  if (latest) choices.push({ id: latest.runId, title: '최근 실행 결과', run: latest })
+  return (
+    <DocumentPicker
+      name="run"
+      label="표시할 실행"
+      value={value}
+      onChange={onChange}
+      choices={choices.map(({ id, title, run }) => ({
+        id, title, icon: id === 'ALL' ? Layers : Clock3,
+        description: id === 'ALL' ? '모든 실행에서 감지된 게시글'
+          : run ? `${formatDateTime(run.requestedAt)} · 소스 ${run.totalSourceCount}개 · ${run.detectedDocumentCount}건`
+            : '선택한 실행에서 감지된 게시글',
+      }))}
+    />
+  )
+}
+
+type DocumentSort = 'LATEST' | 'OPPORTUNITY_SCORE'
+
+function DocumentPicker<T extends string | number>({ name, label, value, choices, onChange }: {
+  name: 'run' | 'sort'
+  label: string
+  value: T | null
+  choices: { id: T, title: string, icon: LucideIcon, description?: string }[]
+  onChange: (value: T) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const selected = choices.find(choice => choice.id === value)
+  const SelectedIcon = name === 'sort' ? ArrowDownWideNarrow : selected?.icon ?? Clock3
+  const optionsId = `document-${name}-options`
+
+  useEffect(() => {
+    if (!open) return
+    if (trigger.current?.matches(':focus-visible')) {
+      root.current?.querySelector<HTMLButtonElement>('.document-picker__option[aria-pressed=true]')?.focus()
+    }
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <div
+      className={`document-picker ${name}-picker`}
+      ref={root}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault()
+          close()
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        if (!open) {
+          setOpen(true)
+          return
+        }
+        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.document-picker__option'))
+        const index = options.indexOf(event.target as HTMLButtonElement)
+        const next = event.key === 'ArrowDown' ? index + 1 : index < 1 ? options.length - 1 : index - 1
+        options[next % options.length]?.focus()
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className={`document-picker__trigger ${name}-select${value === 'OPPORTUNITY_SCORE' ? ' active' : ''}`}
+        aria-expanded={open}
+        aria-controls={optionsId}
+        disabled={value === null}
+        onClick={() => setOpen(!open)}
+      >
+        <SelectedIcon size={16} aria-hidden="true" />
+        {selected?.title ?? '실행 불러오는 중'}
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      <div id={optionsId} className="document-picker__options" role="group" aria-label={label} hidden={!open}>
+        {choices.map(({ id, title, icon: Icon, description }) => (
+          <button
+            key={id}
+            type="button"
+            className="document-picker__option"
+            aria-pressed={value === id}
+            onClick={() => { close(); onChange(id) }}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span>{title}{description && <small>{description}</small>}</span>
+            {value === id && <Check size={16} strokeWidth={2.5} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DocumentsPage() {
   const [searchParams] = useSearchParams()
   const linkedRunId = Number(searchParams.get('runId'))
@@ -126,7 +257,7 @@ export default function DocumentsPage() {
   const loadAbort = useRef<AbortController | null>(null)
   const [documents, setDocuments] = useState<DocumentDetection[]>([])
   const [runs, setRuns] = useState<MonitoringRun[]>([])
-  const [selectedRunId, setSelectedRunId] = useState<number | 'ALL' | null>(() => Number.isSafeInteger(linkedRunId) && linkedRunId > 0 ? linkedRunId : null)
+  const [selectedRunId, setSelectedRunId] = useState<RunFilter | null>(() => Number.isSafeInteger(linkedRunId) && linkedRunId > 0 ? linkedRunId : null)
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(0)
   const [total, setTotal] = useState(0)
@@ -135,7 +266,8 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState('')
   const [appliedQuery, setAppliedQuery] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | OpportunityPriority>('ALL')
-  const [orderByOpportunityScore, setOrderByOpportunityScore] = useState(false)
+  const [priorityCounts, setPriorityCounts] = useState<DocumentPageResponse['priorityCounts']>()
+  const [sort, setSort] = useState<DocumentSort>('LATEST')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [appliedFrom, setAppliedFrom] = useState('')
@@ -171,7 +303,7 @@ export default function DocumentsPage() {
         appliedFrom || undefined,
         appliedTo || undefined,
         savedOnly || selectedRunId === 'ALL' ? undefined : selectedRunId,
-        orderByOpportunityScore ? 'OPPORTUNITY_SCORE' : 'LATEST',
+        sort,
         savedOnly,
         appliedQuery,
         priorityFilter === 'ALL' ? undefined : priorityFilter,
@@ -181,12 +313,13 @@ export default function DocumentsPage() {
       setDocuments(data.content)
       setPages(data.totalPages)
       setTotal(data.totalElements)
+      setPriorityCounts(data.priorityCounts)
     } catch (cause) {
       if (sequence === loadSequence.current) setError(cause instanceof Error ? cause.message : '감지 문서를 불러오지 못했습니다.')
     } finally {
       if (sequence === loadSequence.current) setLoading(false)
     }
-  }, [page, appliedFrom, appliedTo, selectedRunId, orderByOpportunityScore, savedOnly, appliedQuery, priorityFilter])
+  }, [page, appliedFrom, appliedTo, selectedRunId, sort, savedOnly, appliedQuery, priorityFilter])
 
   const currentLoad = useRef(load)
   useEffect(() => { currentLoad.current = load }, [load])
@@ -206,7 +339,7 @@ export default function DocumentsPage() {
   }, [load, cancelLoad])
 
   useEffect(() => {
-    if (loading || selectedId || !documents.some(item => item.analysisStatus === 'PENDING')) return
+    if (loading || selectedId || !documents.some(item => item.analysisStatus === 'PENDING' || awaitingAnalysisAction(item.analysisAction))) return
     let active = true
     let timer: number
     async function refresh() {
@@ -280,91 +413,69 @@ export default function DocumentsPage() {
     setShowDateFilter(false)
   }
 
-  const selectedRun = selectedRunId === 'ALL' ? null : runs.find((run) => run.runId === selectedRunId)
   const dateFilterLabel = appliedFrom || appliedTo
     ? `${appliedFrom ? appliedFrom.slice(5).replace('T', ' ') : '처음'} – ${appliedTo ? appliedTo.slice(5).replace('T', ' ') : '현재'}`
     : '기간 설정'
 
   return (
     <div className="page">
-      <header className="page-header">
+      <header className="page-header documents-heading">
         <div>
           <span className="eyebrow">DOCUMENTS</span>
-          <h1>감지된 게시글</h1>
-          <p>새로 올라오거나 달라진 공고를 확인하고, 우리 회사에 필요한 내용을 살펴보세요.</p>
+          <div className="documents-heading__title">
+            <h1>감지된 게시글</h1>
+            <div className="header-stat" aria-live="polite">
+              <strong>{total.toLocaleString()}건</strong>
+            </div>
+          </div>
+          <p>{savedOnly ? '저장한 모든 버전을 보여드려요. 변경 없이 다시 수집된 글은 한 번만 표시됩니다.'
+            : '새로 올라오거나 달라진 공고를 확인하고, 우리 회사에 필요한 내용을 살펴보세요.'}</p>
         </div>
-        <div className="header-stat">
-          <small>{savedOnly ? '저장한 게시글' : '확인된 문서'}</small>
-          <strong>{total.toLocaleString()}<em>건</em></strong>
-        </div>
+        {!savedOnly && (
+          <RunPicker
+            runs={runs}
+            value={selectedRunId}
+            onChange={id => { setPage(0); setSelectedRunId(id) }}
+          />
+        )}
       </header>
 
       {error && <InlineError message={error} />}
 
       <section className="panel documents-panel">
-        <div className="run-filter-bar">
-          <div className="run-filter-bar__copy">
-            <span>{savedOnly ? '내 북마크' : '표시할 실행'}</span>
-            <strong>{savedOnly ? '저장한 게시글' : selectedRunId === 'ALL' ? '전체 실행 결과' : '최근 실행 결과'}</strong>
-            <small>
-              {savedOnly ? '저장한 모든 버전을 보여드려요. 변경 없이 다시 수집된 글은 한 번만 표시됩니다.' : selectedRun
-                ? `${formatDateTime(selectedRun.requestedAt)} · ${selectedRun.totalSourceCount}개 소스 · ${selectedRun.detectedDocumentCount}건`
-                : '모든 실행에서 감지한 게시글을 함께 보여드려요.'}
-            </small>
-          </div>
-          {!savedOnly && <label className="run-select">
-            <select
-              value={selectedRunId ?? ''}
-              onChange={(event) => {
-                setPage(0)
-                setSelectedRunId(event.target.value === 'ALL' ? 'ALL' : Number(event.target.value))
-              }}
-              disabled={selectedRunId === null}
-            >
-              <option value="ALL">전체 실행 결과</option>
-              {typeof selectedRunId === 'number' && selectedRunId !== runs[0]?.runId && (
-                <option value={selectedRunId}>선택한 실행 #{selectedRunId}</option>
-              )}
-              {runs[0] && (
-                <option value={runs[0].runId}>
-                  최근 실행 결과 · {formatDateTime(runs[0].requestedAt)} · {runs[0].detectedDocumentCount}건
-                </option>
-              )}
-            </select>
-            <ChevronDown size={15} />
-          </label>}
-        </div>
-        <div className="panel-header document-filter-header">
+        <div className="document-filter-header">
           <div className="document-filter-header__filters">
+            <div className="filter-tabs" role="group" aria-label="대응 우선순위">
+              {([['ALL', 'all'], ['HIGH', 'high'], ['NORMAL', 'normal'], ['LOW', 'low']] as const).map(([value, key]) => {
+                const [label, tone] = value === 'ALL' ? ['전체', 'info'] : opportunityPriority[value]
+                const count = priorityCounts?.[key]
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`badge badge--${tone}`}
+                    aria-label={label}
+                    aria-description={count != null ? `${count.toLocaleString()}건` : undefined}
+                    aria-pressed={priorityFilter === value}
+                    onClick={() => { setPage(0); setPriorityFilter(value) }}
+                  >
+                    {label}
+                    {count != null && <span className="filter-tabs__count">{count.toLocaleString()}</span>}
+                  </button>
+                )
+              })}
+            </div>
             <button className={`saved-filter${savedOnly ? ' active' : ''}`} aria-pressed={savedOnly}
               onClick={() => { setSavedOnly(!savedOnly); setPage(0); setQuery(''); setAppliedQuery(''); setPriorityFilter('ALL'); resetDateRange() }}>
               <Bookmark size={15} fill={savedOnly ? 'currentColor' : 'none'} />저장한 게시글
               {bookmarkReady && <span>{bookmarkIds.length}</span>}
             </button>
-            <div className="filter-tabs">
-              {(['ALL', 'HIGH', 'NORMAL', 'LOW'] as const).map((value) => (
-                <button
-                  key={value}
-                  className={priorityFilter === value ? 'active' : ''}
-                  onClick={() => { setPage(0); setPriorityFilter(value) }}
-                >
-                  {value === 'ALL' ? '전체' : opportunityPriority[value][0]}
-                </button>
-              ))}
-            </div>
-            <label className="score-sort-option">
-              <input
-                type="checkbox"
-                checked={orderByOpportunityScore}
-                onChange={(event) => {
-                  setPage(0)
-                  setOrderByOpportunityScore(event.target.checked)
-                }}
-              />
-              <span>기회 점수 높은 순</span>
-            </label>
           </div>
-          <div className="panel-actions">
+          <div className="document-filter-header__tools">
+            <label className="search-box">
+              <Search size={17} />
+              <input aria-label="기관, 게시판, 제목 검색" maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="기관, 게시판, 제목 검색" />
+            </label>
             <div className="date-filter-menu">
               <button
                 className={`date-filter-trigger${appliedFrom || appliedTo ? ' active' : ''}`}
@@ -398,11 +509,17 @@ export default function DocumentsPage() {
                 </div>
               )}
             </div>
-            <label className="search-box">
-              <Search size={17} />
-              <input maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="기관, 게시판, 제목 검색" />
-            </label>
-            <button className="icon-button" onClick={() => void load()} title="새로고침">
+            <DocumentPicker<DocumentSort>
+              name="sort"
+              label="정렬 기준"
+              value={sort}
+              choices={[
+                { id: 'LATEST', title: '최신순', icon: Clock3 },
+                { id: 'OPPORTUNITY_SCORE', title: '기회 점수 높은 순', icon: ChartNoAxesColumnIncreasing },
+              ]}
+              onChange={next => { setPage(0); setSort(next) }}
+            />
+            <button className="icon-button" onClick={() => void load()} aria-label="새로고침" title="새로고침">
               <RefreshCw size={17} />
             </button>
           </div>
@@ -422,7 +539,9 @@ export default function DocumentsPage() {
               <div className="document-row-shell" key={item.detectionId}>
               <button className="document-row" onClick={() => { setSelectedId(item.detectionId); setSelectedVersionId(item.versionId); setBookmarkError('') }}>
                 <div className="document-row__org">
-                  <span className="source-logo">{item.organizationName.slice(0, 1)}</span>
+                  <span className="document-row__org-icon" aria-hidden="true">
+                    <Landmark size={21} strokeWidth={1.75} />
+                  </span>
                   <span><strong>{item.organizationName}</strong><small>{item.boardName}</small></span>
                 </div>
                 <div className="document-row__title">
@@ -431,6 +550,7 @@ export default function DocumentsPage() {
                     <Badge tone={item.changeType === 'UPDATED_DOCUMENT' ? 'warning' : item.changeType === 'NEW_DOCUMENT' ? 'info' : 'neutral'}>
                       {changeLabel[item.changeType]}
                     </Badge>
+                    <AnalysisActionBadge action={item.analysisAction} />
                     <small><Paperclip size={13} />{item.attachmentCount}개</small>
                   </span>
                 </div>
@@ -470,6 +590,8 @@ export default function DocumentsPage() {
   )
 }
 
+const manualProposals = new Map<number, Promise<boolean>>()
+
 function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, bookmarkError, onToggleBookmark }: {
   detectionId: number
   onClose: () => void
@@ -482,6 +604,29 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [manual, setManual] = useState(() => manualProposals.get(detectionId))
+  const [manualError, setManualError] = useState('')
+
+  function prepareProposal() {
+    const job = manualProposals.get(detectionId) ?? api.prepareProposal(detectionId)
+      .finally(() => manualProposals.delete(detectionId))
+    manualProposals.set(detectionId, job)
+    setManualError('')
+    setManual(job)
+  }
+
+  useEffect(() => {
+    if (!manual) return
+    let active = true
+    manual.then(() => {
+      if (active) setReload(current => current + 1)
+    }, error => {
+      if (active) setManualError(error instanceof ApiError ? error.message : '사업 제안을 생성하지 못했습니다. 다시 시도해 주세요.')
+    }).finally(() => {
+      if (active) setManual(undefined)
+    })
+    return () => { active = false }
+  }, [manual])
   const [similarNotices, setSimilarNotices] = useState<SimilarNoticeResult | null>(null)
   const [similarLoading, setSimilarLoading] = useState(true)
   const hasAnalysis = Boolean(detail?.analysis)
@@ -508,6 +653,7 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
         setError('')
         refreshAllowed = value.participationGuide?.rewriteStatus === 'PENDING'
           || value.submissionGuide?.notesStatus === 'PENDING'
+          || awaitingAnalysisAction(value.analysisAction)
           || (value.analysisPending && (!value.analysis || value.analysis.proposal.draftStatus === 'GENERATING'))
       } catch (cause) {
         if (!active) return
@@ -585,71 +731,111 @@ function DocumentDrawer({ detectionId, onClose, bookmarked, bookmarkPending, boo
             setReload((current) => current + 1)
           }}><RefreshCw size={16} />다시 불러오기</button>
         </>}
-        {loading ? <Loading label="문서 내용을 정리하고 있어요" /> : detail && <DocumentContent detail={detail} similarNotices={similarNotices} similarLoading={similarLoading} />}
+        {loading ? <Loading label="문서 내용을 정리하고 있어요" /> : detail && <DocumentContent detail={detail} pending={Boolean(manual)} manualError={manualError} onGenerate={prepareProposal} similarNotices={similarNotices} similarLoading={similarLoading} />}
       </aside>
     </div>
   )
 }
 
-function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAnalysis['opportunity']> }) {
-  const [showScoreGuide, setShowScoreGuide] = useState(false)
-  const dimensions = opportunityOrder
-    .map((type) => opportunity.dimensions.find((dimension) => dimension.type === type))
-    .filter((dimension): dimension is NonNullable<typeof dimension> => Boolean(dimension))
-  const priority = opportunityPriority[opportunity.priority]
+function opportunityExplanation(reason: string) {
+  // Older analyses saved the scoring arithmetic as the final sentence.
+  return companyWording(reason)
+    .replace(/\s*세부 점수의 합은 \d+점이지만 (.+?) 실행 가능성을 \d+점으로 제한했습니다\.$/, ' $1 실행에 제약이 있습니다.')
+    .replace(/\s*산업과 과업 중 일치 근거가 없는 항목이 있어 회사 적합도를 \d+점으로 제한했습니다\.$/, '')
+    .replace(/\s*행사·홍보·교류 기회만 확인되어 사업 매력도를 \d+점으로 제한했습니다\.$/, ' 지원은 행사·홍보·교류 기회에 한정됩니다.')
+    .replace('신청 마감일을 명확히 확인하지 못해 기한 미확인 상태입니다.', '신청 마감일이 명확하지 않아 남은 기간을 계산할 수 없습니다.')
+}
 
+function AnalysisHeading({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
   return (
-    <section className="detail-section opportunity-card">
-      <div className="opportunity-card__header">
-        <div>
-          <small>AI OPPORTUNITY SCORE</small>
-          <h3>우리 회사의 기회 분석</h3>
-          <p>공고 내용과 분석에 사용한 회사 정보를 기준으로 평가했어요.{opportunity.settingsRevision ? ` (설정 버전 ${opportunity.settingsRevision})` : ''}</p>
-        </div>
-        <div className="opportunity-total">
-          <strong>{opportunity.totalScore}</strong><span>/100</span>
-          <Badge tone={priority[1]}>{priority[0]}</Badge>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        className={`score-guide-toggle${showScoreGuide ? ' is-open' : ''}`}
-        onClick={() => setShowScoreGuide((current) => !current)}
-        aria-expanded={showScoreGuide}
-      >
-        <CircleHelp size={15} />
-        기회 점수는 어떻게 계산하나요?
-        <ChevronDown size={15} />
-      </button>
-      {showScoreGuide && (
-        <div className="score-guide">
-          <dl>
-            {['회사 적합도', '사업 매력도', '실행 가능성', '긴급도'].map((label, index) => (
-              <div key={label}><dt>{label}</dt><dd>{opportunity.weights?.[index] ?? [50, 20, 20, 10][index]}%</dd></div>
-            ))}
-          </dl>
-          <p>화면에는 사업 기회 판단에 직접 사용하는 네 지표를 보여드려요. 회사 적합도가 40점 이하이면 종합 점수는 최대 49점이에요.</p>
-        </div>
-      )}
-
-      <div className="opportunity-bars">
-        {dimensions.map((dimension) => (
-          <div className="opportunity-row" key={dimension.type}>
-            <div className="opportunity-row__label">
-              <strong>{opportunityLabels[dimension.type]}</strong>
-              <span>{dimension.score}</span>
-            </div>
-            <div className="opportunity-track"><i style={{ width: `${dimension.score}%` }} /></div>
-            <p>{dimension.reason}</p>
-          </div>
-        ))}
-      </div>
-    </section>
+    <header className="analysis-heading">
+      <h3><Icon size={20} aria-hidden="true" />{title}</h3>
+      {children}
+    </header>
   )
 }
 
-function DocumentContent({ detail, similarNotices, similarLoading }: { detail: DocumentDetail; similarNotices: SimilarNoticeResult | null; similarLoading: boolean }) {
+function OpportunityReason({ reason }: { reason: string }) {
+  const parts = opportunityExplanation(reason).split(/(‘[^’\n]{1,50}’|\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*\d{1,2}시(?:\s*\d{1,2}분)?)?|\d+일(?!자|정))/)
+  return (
+    <p>{parts.map((part, index) => {
+      if (index % 2 === 0 || index > 5) return part
+      return <strong key={index} className={/^\d+일$/.test(part) ? 'opportunity-days' : undefined}>{part}</strong>
+    })}</p>
+  )
+}
+
+function OpportunityScore({ opportunity }: { opportunity: NonNullable<DocumentAnalysis['opportunity']> }) {
+  const [showScoreGuide, setShowScoreGuide] = useState(false)
+  const guideId = useId()
+  const priority = opportunityPriority[opportunity.priority]
+  const weights = opportunityMetrics.map(({ weight }, index) => opportunity.weights?.[index] ?? weight)
+
+  return (
+    <>
+      <AnalysisHeading icon={ChartNoAxesCombined} title="우리 회사의 기회 분석">
+        <div className="opportunity-card__tools">
+          <button
+            type="button"
+            className="score-guide-toggle"
+            onClick={() => setShowScoreGuide((current) => !current)}
+            aria-expanded={showScoreGuide}
+            aria-controls={guideId}
+          >
+            점수 산정 기준
+            <ChevronDown size={12} aria-hidden="true" />
+          </button>
+          <div className="opportunity-total">
+            <span><strong>{opportunity.totalScore}</strong> / 100</span>
+            <Badge tone={priority[1]}>{priority[0]}</Badge>
+          </div>
+        </div>
+      </AnalysisHeading>
+
+      <div className="score-guide" id={guideId} hidden={!showScoreGuide}>
+        <h4>항목별 반영 비율</h4>
+        <p>분석 당시 우리 회사의 평가 설정에 따라 네 항목의 점수를 아래 비율로 합산합니다.</p>
+        <div className="score-guide__bar" aria-hidden="true">
+          {opportunityMetrics.map(({ type }, index) => (
+            <span key={type} style={{ flex: weights[index] }} />
+          ))}
+        </div>
+        <dl>
+          {opportunityMetrics.map(({ type, label }, index) => (
+            <div key={type}><dt>{label}</dt><dd>{weights[index]}%</dd></div>
+          ))}
+        </dl>
+        <div className="score-guide__limit">
+          <Info size={16} aria-hidden="true" />
+          <p>회사 적합도가 <strong>40점 이하</strong>이면 종합 점수는 <strong>최대 49점</strong>입니다.</p>
+        </div>
+      </div>
+
+      <div className="opportunity-bars">
+        {opportunityMetrics.map(({ type, label, icon: Icon }) => {
+          const dimension = opportunity.dimensions.find((item) => item.type === type)
+          if (!dimension) return null
+          return (
+            <div className="opportunity-row" key={type}>
+              <div className="opportunity-row__metric">
+                <div className="opportunity-row__label">
+                  <strong><Icon size={18} aria-hidden="true" />{label}</strong>
+                  <span>{dimension.score}</span>
+                </div>
+                <div className="opportunity-track" aria-hidden="true"><i style={{ width: `${dimension.score}%` }} /></div>
+              </div>
+              <OpportunityReason reason={dimension.reason} />
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function DocumentContent({ detail, pending, manualError, onGenerate, similarNotices, similarLoading }: {
+  pending: boolean; manualError: string; onGenerate: () => void
+  detail: DocumentDetail; similarNotices: SimilarNoticeResult | null; similarLoading: boolean }) {
   const [activeDetailTab, setActiveDetailTab] = useState<'SUMMARY' | 'ANALYSIS' | 'PROPOSAL' | 'SIMILAR'>('SUMMARY')
   const analysis = detail.analysis
   const analysisNotice = missingAnalysisNotice(detail)
@@ -666,18 +852,9 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
   const hasNoticeInsights = proposalSections.length === 2
     && proposalSections.every((section, index) => section.title === insightTitles[index])
   const proposalDraft = analysis?.proposal
-  const showProposalTab = Boolean(proposalDraft)
-  const showProposalWriter = proposalDraft?.draftStatus === 'READY'
-    && Boolean(proposalDraft.preparation || proposalDraft.draftSections.length > 0)
+  const showProposalTab = Boolean(proposalDraft) || analysisNotice.pending
   const proposalSummary = proposalDraft?.draftSections.find((section) => isProposalSummary(section.title))
   const proposalWritingSections = proposalDraft?.draftSections.filter((section) => !isProposalSummary(section.title)) ?? []
-  const proposalUnavailableReason = analysis && proposalDraft
-    ? getProposalUnavailableReason(detail, analysis)
-    : ''
-  const meetingAgenda = visibleMeetingAgenda(proposalDraft?.preparation?.meetingAgenda)
-  const preparation = proposalDraft?.preparation
-  const capabilities = companyCapabilities(preparation?.strategy.capabilityMatches)
-  const hasLegacyCapabilities = (preparation?.strategy.capabilityMatches?.length ?? 0) > capabilities.length
   useEffect(() => {
     setActiveDetailTab('SUMMARY')
   }, [detail.detectionId])
@@ -691,8 +868,11 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         <div className="document-meta">
           <span><CalendarDays size={15} />{formatDate(detail.publishedAt)}</span>
           <Badge tone={detail.changeType === 'UPDATED_DOCUMENT' ? 'warning' : detail.changeType === 'NEW_DOCUMENT' ? 'info' : 'neutral'}>{changeLabel[detail.changeType]}</Badge>
+          <AnalysisActionBadge action={detail.analysisAction} />
           <span>마지막 확인 {formatDateTime(detail.lastCheckedAt)}</span>
         </div>
+        {detail.analysisAction === 'REANALYZING' && <p role="status">재분석이 끝날 때까지 이전 분석 결과를 표시합니다.</p>}
+        {detail.analysisAction === 'REANALYSIS_FAILED' && <p role="status">재분석에 실패해 이전 분석 결과를 표시합니다.</p>}
       </header>
 
       <nav className="detail-tabs detail-tabs--summary" aria-label="문서 상세 보기">
@@ -706,40 +886,36 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         <>
           {activeDetailTab === 'ANALYSIS' ? (
           <>
-          <section className="analysis-hero">
-            <div className="analysis-hero__title">
-              <span><Sparkles size={18} /></span>
-              <div><small>AI ANALYSIS</small><h3>이 문서, 이렇게 이해하면 돼요</h3></div>
-            </div>
+          <section className="analysis-panel analysis-hero">
+            <AnalysisHeading icon={Sparkles} title="이 문서, 이렇게 이해하면 돼요" />
             <div className="summary-text">
-              {analysis.summary.split(/(?:\r?\n[ \t]*){2,}/u)
+              {companyWording(analysis.summary).split(/(?:\r?\n[ \t]*){2,}/u)
                 .map(paragraph => paragraph.trim()).filter(Boolean)
                 .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
             </div>
           </section>
-          <section className="detail-section">
-            <h3>핵심 내용</h3>
-            <ul className="key-points">
-              {analysis.keyPoints.map((point, index) => <li key={`${point}-${index}`}><span>{index + 1}</span><p>{point}</p></li>)}
-            </ul>
+          <section className="analysis-panel">
+            <AnalysisHeading icon={List} title="핵심 내용" />
+            <ol className="key-points">
+              {analysis.keyPoints.map((point, index) => <li key={`${point}-${index}`}><span>{index + 1}</span><p>{companyWording(point)}</p></li>)}
+            </ol>
           </section>
-          {analysis.opportunity && <OpportunityScore opportunity={analysis.opportunity} />}
-          <div className="insight-grid">
-            <section className="insight-card">
-              <small>지원 가능성</small>
-              <div><Badge tone={eligible![1]}>{eligible![0]}</Badge></div>
-              <p>공개된 회사 정보와 공고 조건을 기준으로 판단했어요.</p>
-            </section>
-            <section className="insight-card">
-              <small>변경 영향</small>
-              <div><Badge tone={changeImpact!.tone}>{changeImpact!.label}</Badge></div>
-              <p>{changeImpact!.description}</p>
-            </section>
-          </div>
-          <section className="detail-section proposal-box notice-insights">
-            <span className="proposal-box__icon"><Sparkles size={18} /></span>
-            <div className="proposal-box__content">
-              <h3>{proposalHeading()}</h3>
+          <section className="analysis-panel opportunity-card">
+            {analysis.opportunity && <OpportunityScore opportunity={analysis.opportunity} />}
+            <div className="insight-grid">
+              <section className="insight-card">
+                <h4>지원 가능성 <Badge tone={eligible![1]}>{eligible![0]}</Badge></h4>
+                <p>우리 회사 정보와 공고의 신청 조건을 비교했어요.</p>
+              </section>
+              <section className="insight-card">
+                <h4>변경 영향 <Badge tone={changeImpact!.tone}>{changeImpact!.label}</Badge></h4>
+                <p>{changeImpact!.description}</p>
+              </section>
+            </div>
+          </section>
+          <section className="analysis-panel notice-insights">
+            <AnalysisHeading icon={Lightbulb} title={proposalHeading()} />
+            <div className="notice-insights__body">
               {!hasNoticeInsights && <p className="notice-insights__legacy-note">이전에 생성된 분석 내용입니다. 새 공고 포인트는 다음 분석부터 제공됩니다.</p>}
               <div className="proposal-steps">
                 {proposalSections.map((section, index) => (
@@ -747,9 +923,14 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
                     <span>{index + 1}</span>
                     <div>
                       <h4>{section.title}</h4>
-                      {section.body.split(/(?:\r?\n[ \t]*){2,}/u)
+                      {companyWording(section.body).split(/(?:\r?\n[ \t]*){2,}/u)
                         .map(paragraph => paragraph.trim()).filter(Boolean)
-                        .map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}
+                        .map((paragraph, paragraphIndex) => (
+                          <p key={paragraphIndex}>
+                            {insightParts(paragraph).map((part, i) => part.bold
+                              ? <strong key={i}>{part.text}</strong> : part.text)}
+                          </p>
+                        ))}
                     </div>
                   </article>
                 ))}
@@ -757,94 +938,34 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
             </div>
           </section>
           </>
-          ) : activeDetailTab === 'PROPOSAL' && proposalDraft ? (
-            <section className="detail-section proposal-draft-panel">
-              {proposalDraft.preparation ? (
-                <div className="proposal-preparation">
-                  <details className="preparation-block preparation-block--collapsible" id="proposal-agenda">
-                    <summary className="preparation-block__header"><span>02</span><div><h4>회의 안건</h4><p>제안서 작성 전에 관계자들과 먼저 결정할 내용입니다.</p></div><em>{meetingAgenda.length}건 <ChevronDown size={16} /></em></summary>
-                    {meetingAgenda.length === 0 && <p className="preparation-empty">별도로 정리된 회의 안건이 없습니다.</p>}
-                    <ol className="meeting-agenda">
-                      {meetingAgenda.map((agenda) => <li key={agenda}>{agenda}</li>)}
-                    </ol>
-                  </details>
-                  <section className="preparation-block strategy-one-page" id="proposal-strategy">
-                    <div className="preparation-block__header"><span>01</span><div><h4>제안 전략 한 장 <em className="ai-recommendation-label">AI 제안</em></h4><p>공고 근거와 회사 정보를 바탕으로 제안한 방향이며 담당자 확정이 필요합니다.</p></div></div>
-                    {proposalDraft.preparation.strategy.decision ? (
-                      <>
-                        <div className="strategy-decision">
-                          <Badge tone={strategyDecision[proposalDraft.preparation.strategy.decision][1]}>{strategyDecision[proposalDraft.preparation.strategy.decision][0]}</Badge>
-                          <p>{proposalDraft.preparation.strategy.decisionReason}</p>
-                        </div>
-                        <div className="strategy-project">
-                          <small>{strategyProjectHeading[proposalDraft.preparation.strategy.decision]}</small>
-                          <h5>{proposalDraft.preparation.strategy.recommendedProject}</h5>
-                        </div>
-                        <div className="strategy-roles">
-                          <div><strong>추천 참여 방식</strong><p>{proposalDraft.preparation.strategy.recommendedParticipation}</p></div>
-                          <div><strong>조건 미충족 시 대안</strong><p>{proposalDraft.preparation.strategy.alternativeParticipation}</p></div>
-                        </div>
-                        <details className="strategy-supporting-details">
-                          <summary>기업 역량·활용 방향 및 지원 중단 기준 보기 <ChevronDown size={15} /></summary>
-                          <div className="strategy-capabilities">
-                            <h6>기업 역량과 활용 방향</h6>
-                            {capabilities.map((item) => (
-                              <div key={item.companyEvidenceId}><p><span>회사 역량·사례</span>{item.confirmedFact}</p><p><span>공고 활용 방향</span>{item.strategicInterpretation}</p></div>
-                            ))}
-                            {hasLegacyCapabilities && (
-                              <p className="strategy-capability-note">이전 분석은 회사 역량과 공고 조건을 구분하지 않아 해당 항목을 표시하지 않습니다. 다음 모니터링에서 새 사업 제안이 생성되면 확인할 수 있습니다.</p>
-                            )}
-                            {!capabilities.length && !hasLegacyCapabilities && (
-                              <p className="strategy-capability-note">이 공고와 연결해 제시할 회사 역량·사례가 확인되지 않았습니다.</p>
-                            )}
-                          </div>
-                          <div className="strategy-stop">
-                            <h6>지원 중단 기준</h6>
-                            {proposalDraft.preparation.strategy.stopCriteria?.map((item) => (
-                              <article key={item.condition}><span>{item.type === 'OFFICIAL_REQUIREMENT' ? '공고 필수조건' : 'AI 내부 권장 기준'}</span><strong>{item.condition}</strong><p>{item.rationale}</p></article>
-                            ))}
-                          </div>
-                        </details>
-                      </>
-                    ) : (
-                      <p className="strategy-upgrade-notice">다음 모니터링 실행에서 참여 의사결정 중심의 새 전략으로 갱신됩니다.</p>
-                    )}
-                  </section>
-                </div>
-              ) : proposalDraft.draftSections.length > 0 ? (
-                <>
-                  {proposalSummary && (
-                    <article className="proposal-executive-summary">
-                      <small>PROPOSAL SUMMARY</small>
-                      <h4>제안 요약</h4>
-                      <p>{formatProposalDraftBody(proposalSummary.body)}</p>
-                    </article>
-                  )}
-                  {proposalWritingSections.length > 0 && (
-                    <div className="proposal-draft-sections">
-                      {proposalWritingSections.map((section, index) => (
-                        <article key={`${section.title}-${index}`}><span>{index + 1}</span><div><h4>{section.title}</h4><p>{formatProposalDraftBody(section.body)}</p></div></article>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="proposal-draft-empty">
-                  {applicationExpired
-                    ? '접수기한이 지나 제안 준비안을 생성하지 않았습니다. 향후 재공고 여부를 확인해 주세요.'
-                    : proposalDraft.draftStatus === 'GENERATING'
-                      ? detail.analysisPending
-                        ? '공고 분석은 완료되었습니다. 사업 제안을 별도로 준비하고 있으며 완료되면 이 화면이 자동으로 갱신됩니다.'
-                        : '사업 제안 준비가 종료되었지만 결과를 저장하지 못했습니다. 원문을 확인하거나 다시 모니터링해 주세요.'
-                      : proposalUnavailableReason}
-                </p>
-              )}
-            </section>
+          ) : activeDetailTab === 'PROPOSAL' && proposalDraft && !proposalDraft.preparation ? (
+            proposalDraft.draftSections.length > 0 ? (
+              <section className="detail-section proposal-draft-panel">
+                {proposalSummary && (
+                  <article className="proposal-executive-summary">
+                    <small>PROPOSAL SUMMARY</small>
+                    <h4>제안 요약</h4>
+                    <p>{formatProposalDraftBody(proposalSummary.body)}</p>
+                  </article>
+                )}
+                {proposalWritingSections.length > 0 && (
+                  <div className="proposal-draft-sections">
+                    {proposalWritingSections.map((section, index) => (
+                      <article key={`${section.title}-${index}`}><span>{index + 1}</span><div><h4>{section.title}</h4><p>{formatProposalDraftBody(section.body)}</p></div></article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <ProposalPreview analysis={analysis} pending={pending || (proposalDraft.draftStatus === 'GENERATING' && detail.analysisPending)}
+                refreshing={awaitingAnalysisAction(detail.analysisAction)}
+                error={manualError} onGenerate={onGenerate} />
+            )
           ) : activeDetailTab === 'SIMILAR' ? (
             <SimilarNoticeComparison currentId={detail.detectionId} result={similarNotices} loading={similarLoading} currentTitle={detail.title} currentOriginalUrl={detail.originalUrl} />
           ) : null}
         </>
-      ) : (
+      ) : activeDetailTab === 'PROPOSAL' && analysisNotice.pending ? <ProposalSpinner /> : (
         <div className={analysisNotice.pending ? undefined : 'analysis-failure'}>
           <EmptyState icon={analysisNotice.pending ? <Sparkles /> : <FileWarning />}
             title={analysisNotice.title}
@@ -852,15 +973,20 @@ function DocumentContent({ detail, similarNotices, similarLoading }: { detail: D
         </div>
       )}
 
-      {showProposalWriter && <ProposalWriter key={detail.detectionId} detectionId={detail.detectionId} active={activeDetailTab === 'PROPOSAL'} expired={applicationExpired} />}
+      {proposalDraft?.preparation && (
+        <ProposalBrief preparation={proposalDraft.preparation} keyPoints={analysis?.keyPoints}
+          advisory={proposalDraft.draftStatus === 'STRATEGY_READY'} businessType={detail.businessType}
+          active={activeDetailTab === 'PROPOSAL'} deadline={analysis?.applicationDeadline} expired={applicationExpired} />
+      )}
+      {showProposalTab && <ProposalWriter key={detail.detectionId} detectionId={detail.detectionId}
+        active={activeDetailTab === 'PROPOSAL'} expired={applicationExpired} />}
 
-      {activeDetailTab === 'ANALYSIS' && <section className="detail-section attachments">
-        {detail.attachments.length > 0 && <div className="section-title-row"><h3>첨부파일</h3><Badge>{detail.attachments.length}개</Badge></div>}
+      {activeDetailTab === 'ANALYSIS' && <section className="analysis-panel attachments">
+        <AnalysisHeading icon={Paperclip} title="첨부파일">
+          {detail.attachments.length > 0 && <Badge>{detail.attachments.length}개</Badge>}
+        </AnalysisHeading>
         {detail.attachments.length === 0 ? (
-          <div className="attachments-empty">
-            <span className="attachments-empty__icon" aria-hidden="true"><Paperclip size={20} strokeWidth={1.7} /></span>
-            <div><h3>첨부파일</h3><p>등록된 첨부파일이 없어요.</p></div>
-          </div>
+          <p className="attachments-empty">등록된 첨부파일이 없어요.</p>
         ) : (
           detail.attachments.map((file) => (
             <a key={file.downloadUrl} href={file.downloadUrl} target="_blank" rel="noreferrer" className="attachment-row">
@@ -1094,40 +1220,4 @@ function splitLegalComparison(value: string) {
     return { current: '', similar: normalized.slice(similarPrefix.length).trim() }
   }
   return { current: normalized, similar: '' }
-}
-
-function getProposalUnavailableReason(detail: DocumentDetail, analysis: DocumentAnalysis) {
-  const proposal = analysis.proposal
-  if (proposal.documentType !== 'PROPOSAL_REQUEST') return proposal.draftReason
-
-  const companyFit = analysis.opportunity?.dimensions.find(
-    (dimension) => dimension.type === 'COMPANY_FIT',
-  )?.score
-  if (companyFit == null) return proposal.draftReason
-
-  const hasAnalyzedAttachment = detail.attachments.some(
-    (attachment) => attachment.parseStatus === 'COMPLETED',
-  )
-  const blockers: string[] = []
-  if (companyFit < 61) {
-    blockers.push(
-      `회사 적합도는 ${companyFit}점으로 사업 제안 준비안 생성 기준인 61점에 미달했습니다.`,
-    )
-  }
-  if (analysis.eligibility === 'INELIGIBLE') {
-    blockers.push(
-      '신청 자격 또는 접수기한 조건상 현재 회사가 신청할 수 없는 공고로 판정했습니다.',
-    )
-  }
-  if (!hasAnalyzedAttachment) {
-    blockers.push(
-      '내용 분석이 완료된 첨부 양식이 없어 제출 요구사항의 원문 근거를 확인할 수 없습니다.',
-    )
-  }
-  if (blockers.length === 0) return proposal.draftReason
-  if (analysis.eligibility === 'REVIEW_REQUIRED') {
-    blockers.push('신청 자격은 회사의 공식 증빙으로 추가 확인해야 합니다.')
-  }
-  blockers.push('따라서 현재 확인된 조건으로는 사업 제안 준비안을 생성할 수 없습니다.')
-  return blockers.join(' ')
 }

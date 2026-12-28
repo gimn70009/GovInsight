@@ -132,6 +132,23 @@ class ProposalWriteControllerTest {
         verifyNoInteractions(writer);
     }
 
+    @Test
+    void inspectionRetryAndFieldSelectionAreExplicit() throws Exception {
+        var retry = new ProposalWriteRequest(2L, 0, null, true);
+        when(writer.inspect(1L, retry)).thenReturn(new ProposalTemplateResponse("WRITABLE", List.of("실증 목표"), ""));
+        mvc.perform(post("/api/document-detections/1/proposal-sources/inspect").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"attachmentId\":2,\"partIndex\":0,\"forceRefresh\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sectionTitles[0]").value("실증 목표"));
+        var choice = new ProposalWriteRequest(2L, 0, List.of("실증 목표"), false);
+        when(writer.write(7L, 1L, choice)).thenReturn(ProposalWriteResponse.unavailable());
+        mvc.perform(post("/api/document-detections/1/proposal-draft").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"attachmentId\":2,\"partIndex\":0,\"selectedTitles\":[\"실증 목표\"]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("UNAVAILABLE"));
+        mvc.perform(post("/api/document-detections/1/proposal-draft").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"attachmentId\":2,\"partIndex\":0,\"selectedTitles\":[]}"))
+                .andExpect(status().isBadRequest());
+    }
+
     @AfterEach
     void clearAuthentication() { SecurityContextHolder.clearContext(); }
 

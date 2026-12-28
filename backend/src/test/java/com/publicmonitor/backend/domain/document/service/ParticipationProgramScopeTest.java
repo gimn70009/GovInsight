@@ -12,6 +12,43 @@ import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 class ParticipationProgramScopeTest {
+    @Test void outlineSurvivesQualificationSelectionButInstructionsAreNotPrograms() {
+        String requirement = "국내 중소기업이 신청할 수 있습니다.";
+        String text = "2. 지원과제 유형\n□ (과제유형) 수행 주체별 특성을 고려하여 2개의 유형 중 선택하여 지원\n"
+                + "[표]\n지원내용\t지원과제 유형\t지원과제 유형\n설치 지원\t일반\t교체\n설치 지원\tAI 기술 활용\t구축\n[/표]\n"
+                + "3. 신청기간·방법 및 자격 등\n□ 신청기간‧방법\n온라인 접수\n□ 신청자격\n" + requirement;
+        var data = ParticipationConditionResolver.candidatesWithScopes(text, List.of(), null);
+        var input = ParticipationRewriteProjection.input(data.guide(), false, data.scopes());
+        var request = ParticipationSourceSelection.select(input).outbound(input);
+        var source = request.sources().stream().filter(s -> s.excerpt().contains(requirement)).findFirst().orElseThrow();
+        assertThat(source.groupLabel()).doesNotContain("선택하여 지원");
+        assertThat(request.programContext()).anySatisfy(context -> {
+            assertThat(context.sourceIds()).contains(source.id());
+            assertThat(context.lines()).containsSequence("설치 지원\t일반\t교체", "설치 지원\tAI 기술 활용\t구축");
+        });
+        assertThat(project(text, requirement, null).scope()).isNull();
+        assertThat(project(text, requirement, "지원과제 유형 · (과제유형) 조건을 확인하여 선택 지원").scope()).isNull();
+    }
+
+    @Test void outlinePreservesEmptyColumnsAndOmitsContactTablesAndLongInstructions() {
+        var lines = ParticipationProgramOutline.extract("1. 사업 유형\n[표]\n사업명\t유형\t내용\n"
+                + "\t실증\t" + "긴 설명".repeat(40) + "\n[/표]\n[표]\n사업명\t문의처\n별도사업\t별도기관\n[/표]");
+        assertThat(lines).containsExactly("1. 사업 유형", "사업명\t유형\t내용", "\t실증\t");
+    }
+
+    @Test void catalogScopesIncludingAbsenceAreNeverOverwrittenByAHeading() {
+        var data = ParticipationConditionResolver.candidatesWithScopes(body, List.of(), null);
+        var input = ParticipationRewriteProjection.input(data.guide(), false, data.scopes());
+        var source = input.availableSources().stream().filter(s -> s.excerpt().contains(quote)).findFirst().orElseThrow();
+        for (String scope : new String[]{null, "공통", "일반 / AI 기술 활용", "가공사업 · 수출형"}) {
+            var item = new Statement(List.of(source.id()), "BUSINESS_FORM",
+                    "도입기업은 중간1 이상 스마트공장 구축기업이어야 합니다.", "", List.of(quote), "ELIGIBILITY", scope, "도입기업");
+            var response = new Response(List.of(item), List.of(), "READY", List.of(), java.util.Map.of(), true);
+            var guide = ParticipationRewriteProjection.guide(data.guide(), input, response, "READY");
+            assertThat(guide.rules().getFirst().scope()).isEqualTo(scope);
+        }
+    }
+
     private final String quote = "- (도입기업) 국내 중소·중견 제조기업 중 중간1 이상 스마트공장 구축기업";
     private final String body = "1 스마트공장 구축\n③ 자율형공장\n□ 사업개요\n◦ 지원 대상\n" + quote + "\n";
 

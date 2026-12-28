@@ -58,6 +58,46 @@ def test_original_context_reaches_model_and_contacts_do_not_enter_display():
     runner.ainvoke.assert_awaited_once()
 
 
+def test_conditions_share_note_call_and_reject_wrong_quantities_scopes_and_duplicates():
+    conditions = ["시스템 사양서(자유양식)", "견적서 1부 이상", "중소기업 제출 면제", "대표자 서명"]
+    excerpt = "사업계획서 " + " ".join(conditions)
+    doc = Document(
+        id="d0", title="사업계획서", sourceId="s0", excerpt=excerpt, stage="APPLICATION",
+        appliesTo=None, conditions=conditions,
+    )
+    req = request("제출 유의사항\n" + QUOTE + "\n" + excerpt, [doc])
+    draft = NotesDraft(
+        notes=[note()], complete=True,
+        rewrites=[
+            dict(
+                documentId="d0", conditionIndex=0,
+                text="시스템 사양서는 자유양식으로 작성해 주세요.",
+            ),
+            dict(documentId="d0", conditionIndex=1, text="견적서 1부 이하를 준비해 주세요."),
+            dict(documentId="d0", conditionIndex=2, text="중소기업이 제출합니다."),
+            dict(documentId="d0", conditionIndex=3, text="대표자가 서명합니다."),
+            dict(documentId="d0", conditionIndex=3, text="대표자 서명을 준비해 주세요."),
+            dict(documentId="d1", conditionIndex=0, text="기타 서류를 제출합니다."),
+            dict(documentId="d0", conditionIndex=-1, text="대표자가 서명합니다."),
+        ],
+    )
+    result, runner = run(req, draft)
+    runner.ainvoke.assert_awaited_once()
+    sent = NotesRequest.model_validate_json(runner.ainvoke.call_args.args[0][1][1])
+    assert sent.documents[0].conditions == conditions
+    assert result.notes == [note()]
+    assert result.rewrites == draft.rewrites[:1]
+
+
+def test_old_request_needs_no_conditions_and_cannot_introduce_new_ones():
+    draft = NotesDraft(
+        notes=[], complete=True,
+        rewrites=[dict(documentId="d0", conditionIndex=0, text="원본을 제출합니다.")],
+    )
+    result, _ = run(request(), draft)
+    assert result.rewrites == []
+
+
 @pytest.mark.parametrize(
     "changes",
     [

@@ -5,7 +5,11 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from app.domains.monitoring.parsers.base import AttachmentParseError, ParsedAttachment
+from app.domains.monitoring.parsers.base import (
+    AttachmentParseError,
+    ParsedAttachment,
+    page_texts_json,
+)
 
 MAX_PAGE_COUNT = 2_000
 
@@ -27,7 +31,8 @@ class PdfParser:
             if len(reader.pages) > MAX_PAGE_COUNT:
                 raise PdfParseError("PDF 페이지 수가 허용된 범위를 초과했습니다.")
 
-            pages = [self._extract_page_text(page) for page in reader.pages]
+            native = [self._extract_page_text(page) for page in reader.pages]
+            pages = native.copy()
             if self.ocr is not None:
                 pages, warning = self.ocr.enhance(reader, pages)
         except PdfParseError:
@@ -40,7 +45,10 @@ class PdfParser:
             if warning:
                 raise PdfParseError(warning + " PDF에서 읽을 텍스트가 없습니다.")
             raise PdfParseError("PDF 파일에서 텍스트를 찾지 못했습니다.")
-        return ParsedAttachment(text=text, warning=warning)
+        return ParsedAttachment(
+            text=text, warning=warning,
+            page_texts_json=page_texts_json(native, pages, converted=False),
+        )
 
     def _extract_page_text(self, page: object) -> str:
         extract_text = getattr(page, "extract_text", None)

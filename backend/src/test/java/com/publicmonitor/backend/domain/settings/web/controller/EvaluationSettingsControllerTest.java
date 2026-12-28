@@ -40,6 +40,26 @@ class EvaluationSettingsControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @MockitoBean EvaluationSettingsService service;
+    @MockitoBean com.publicmonitor.backend.domain.settings.service.AnalysisSettingsService analysisSettings;
+
+    @Test void analysisPreferencesAreSeparateAndRequireExplicitValues() throws Exception {
+        given(analysisSettings.find()).willReturn(
+                new com.publicmonitor.backend.domain.settings.web.dto.AnalysisSettingsResponse(0, false));
+        mvc.perform(get("/api/evaluation-settings/analysis")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reanalysisEnabled").value(false));
+        mvc.perform(put("/api/evaluation-settings/analysis").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revision\":0}")).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/evaluation-settings/analysis").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revision\":0,\"reanalysisEnabled\":true}")).andExpect(status().isOk());
+        verify(analysisSettings).update(
+                new com.publicmonitor.backend.domain.settings.web.dto.UpdateAnalysisSettingsRequest(0L, true));
+    }
+
+    @Test @WithMockUser(roles = "USER") void analysisPreferencesRequireAdministrator() throws Exception {
+        mvc.perform(get("/api/evaluation-settings/analysis")).andExpect(status().isForbidden());
+        mvc.perform(put("/api/evaluation-settings/analysis").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revision\":0,\"reanalysisEnabled\":true}")).andExpect(status().isForbidden());
+    }
     @MockitoBean UserDetailsService users;
 
     private ObjectNode payload() throws Exception {

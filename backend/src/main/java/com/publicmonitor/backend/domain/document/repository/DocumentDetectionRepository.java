@@ -3,7 +3,9 @@ package com.publicmonitor.backend.domain.document.repository;
 import com.publicmonitor.backend.domain.analysis.entity.OpportunityPriority;
 import com.publicmonitor.backend.domain.document.entity.DocumentDetection;
 import com.publicmonitor.backend.domain.document.web.dto.DocumentDetectionSummaryRow;
+import com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,7 +21,8 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
                 source.organizationName, source.boardName, version.title,
                 detection.changeType, version.attachmentCount, analysis.importance,
                 analysis.opportunityScore, analysis.opportunityPriority, detection.detectedAt,
-                latestDetection.monitoringRunSource.monitoringRun.status, analysisTask.state
+                latestDetection.monitoringRunSource.monitoringRun.status, analysisTask.state,
+                detection.analysisAction, latestDetection.monitoringRunSource.monitoringRun.id
             )
             from DocumentDetection detection
             join detection.document document
@@ -38,8 +41,7 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
               and (:toDateTime is null or detection.detectedAt <= :toDateTime)
             """;
 
-    String SUMMARY_COUNT_QUERY = """
-            select count(detection)
+    String COUNT_FROM = """
             from DocumentDetection detection
             join detection.documentVersion version
             join detection.monitoringRunSource runSource
@@ -49,6 +51,15 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
               and (:fromDateTime is null or detection.detectedAt >= :fromDateTime)
               and (:toDateTime is null or detection.detectedAt <= :toDateTime)
             """;
+
+    String SUMMARY_COUNT_QUERY = "select count(detection) " + COUNT_FROM;
+    String PRIORITY_COUNTS = """
+            select new com.publicmonitor.backend.domain.document.web.dto.DocumentPriorityCounts(
+                count(detection),
+                count(case when analysis.opportunityPriority = HIGH then 1 end),
+                count(case when analysis.opportunityPriority = NORMAL then 1 end),
+                count(case when analysis.opportunityPriority = LOW then 1 end))
+            """ + COUNT_FROM;
 
     boolean existsByMonitoringRunSourceIdAndDocumentId(Long runSourceId, Long documentId);
 
@@ -111,9 +122,19 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
                      detection.detectedAt desc, detection.id desc
             """;
 
-    @Query(value = SUMMARY_QUERY + SEARCH_FILTER + PRIORITY_FILTER + SEARCH_ORDER,
-            countQuery = SUMMARY_COUNT_QUERY + SEARCH_FILTER + PRIORITY_FILTER)
-    Page<DocumentDetectionSummaryRow> findFilteredSummaries(
+    @Query(PRIORITY_COUNTS + SEARCH_FILTER)
+    DocumentPriorityCounts countPriorities(
+            @Param("runId") Long runId, @Param("fromDateTime") LocalDateTime fromDateTime,
+            @Param("toDateTime") LocalDateTime toDateTime, @Param("searchPattern") String searchPattern);
+
+    @Query(PRIORITY_COUNTS + BOOKMARK_FILTER + SEARCH_FILTER)
+    DocumentPriorityCounts countBookmarkedPriorities(
+            @Param("userId") Long userId, @Param("runId") Long runId,
+            @Param("fromDateTime") LocalDateTime fromDateTime, @Param("toDateTime") LocalDateTime toDateTime,
+            @Param("searchPattern") String searchPattern);
+
+    @Query(SUMMARY_QUERY + SEARCH_FILTER + PRIORITY_FILTER + SEARCH_ORDER)
+    List<DocumentDetectionSummaryRow> findFilteredSummaries(
             @Param("runId") Long runId,
             @Param("fromDateTime") LocalDateTime fromDateTime,
             @Param("toDateTime") LocalDateTime toDateTime,
@@ -121,9 +142,8 @@ public interface DocumentDetectionRepository extends JpaRepository<DocumentDetec
             @Param("priority") OpportunityPriority priority,
             @Param("byScore") boolean byScore, Pageable pageable);
 
-    @Query(value = SUMMARY_QUERY + BOOKMARK_FILTER + SEARCH_FILTER + PRIORITY_FILTER + SEARCH_ORDER,
-            countQuery = SUMMARY_COUNT_QUERY + BOOKMARK_FILTER + SEARCH_FILTER + PRIORITY_FILTER)
-    Page<DocumentDetectionSummaryRow> findFilteredBookmarkedSummaries(
+    @Query(SUMMARY_QUERY + BOOKMARK_FILTER + SEARCH_FILTER + PRIORITY_FILTER + SEARCH_ORDER)
+    List<DocumentDetectionSummaryRow> findFilteredBookmarkedSummaries(
             @Param("userId") Long userId, @Param("runId") Long runId,
             @Param("fromDateTime") LocalDateTime fromDateTime,
             @Param("toDateTime") LocalDateTime toDateTime,

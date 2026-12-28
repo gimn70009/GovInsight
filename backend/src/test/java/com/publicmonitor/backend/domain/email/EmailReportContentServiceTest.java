@@ -33,7 +33,7 @@ class EmailReportContentServiceTest {
                 defaultSettings(),
                 java.time.Clock.fixed(java.time.Instant.parse("2026-11-03T00:00:00Z"), java.time.ZoneOffset.UTC), mock(com.publicmonitor.backend.domain.report.client.PythonEmailReviewClient.class)).build(report);
 
-        assertThat(content.plainText()).contains("신규 1건  |  수정 0건  |  변경 없음 0건", "조사·컨설팅·전문지원", "2026-11-13 17:00");
+        assertThat(content.plainText()).contains("신규 1건  |  수정 0건  |  변경 없음 0건", "컨설팅·전문지원", "2026-11-13 17:00");
         verify(details, times(1)).findSummaryById(1L);
         verify(details, never()).findSummaryById(2L);
         verify(report, never()).getSummary();

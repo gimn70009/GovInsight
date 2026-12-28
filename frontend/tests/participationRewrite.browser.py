@@ -51,6 +51,16 @@ def guide(status="READY"):
                 categories=[dict(code="COMPANY_REQUIREMENTS", label="신청 자격", rows=rows)])
 
 
+async def assert_attachment_link(region, url=None):
+    await expect(region.locator("blockquote")).to_have_count(0)
+    link = region.get_by_role("link", name="첨부파일 바로가기", exact=True)
+    if url is None:
+        await expect(region.locator(".business-summary__evidence-file a")).to_have_count(0)
+        return
+    await expect(link).to_have_attribute("href", url)
+    await expect(link).to_have_attribute("target", "_blank")
+
+
 async def assert_responsive_condition_groups(region, width):
     await expect(region.get_by_role("table")).to_have_count(0)
     await expect(region.locator(".participation-guide__notes-button, .participation-guide__evidence-button")).to_have_count(0)
@@ -65,7 +75,7 @@ async def assert_responsive_condition_groups(region, width):
 
 
 async def assert_collapsed_notes(region):
-    for rule in await region.locator('.participation-guide__rule').filter(has=region.page.locator('.participation-guide__notes')).all():
+    for rule in await region.locator('.participation-guide__rule').filter(has=region.page.locator('.participation-guide__notes li')).all():
         button=rule.locator('.participation-guide__condition-toggle')
         notes=rule.locator('.participation-guide__notes')
         count=await notes.locator('li').count()
@@ -76,7 +86,7 @@ async def assert_collapsed_notes(region):
 
 
 async def set_all_notes(region, opened):
-    for rule in await region.locator('.participation-guide__rule').filter(has=region.page.locator('.participation-guide__notes')).all():
+    for rule in await region.locator('.participation-guide__rule').filter(has=region.page.locator('.participation-guide__notes li')).all():
         button=rule.locator('.participation-guide__condition-toggle')
         notes=rule.locator('.participation-guide__notes')
         originals=await notes.locator('li').all_text_contents()
@@ -113,7 +123,7 @@ async def check(browser):
         await expect(region.locator('.participation-guide__condition-toggle')).to_have_count(7)
         await expect(region.locator('.participation-guide__group-heading h4')).to_have_text([
             '신청 주체','업력','매출·수출','특허·인증·지정','업종·품목·서비스','실적·수행 역량','지원 제외 대상'])
-        await expect(region.locator('.participation-guide__number')).to_have_count(0)
+        await expect(region.locator('.participation-guide__number')).to_have_text(['01'] * 7)
         await expect(region.locator('[data-condition-kind="preference"]')).to_have_count(1)
         await expect(region.locator('[data-condition-kind="exclusion"]')).to_have_count(1)
         await expect(region.locator('[data-criterion] [data-condition-kind="exclusion"]')).to_have_count(0)
@@ -128,11 +138,14 @@ async def check(browser):
         await toggle.focus()
         await toggle.press('Enter')
         await expect(age.locator('.participation-guide__notes li')).to_have_text([AGE_NOTE])
-        await expect(region.locator('blockquote')).to_have_count(0)
-        await age.locator('.participation-guide__source-toggle').press('Enter')
-        await expect(region.locator('blockquote')).to_have_text(AGE_QUOTE)
+        await expect(age.locator('.business-summary__evidence-location')).to_have_text('쪽수를 찾지 못했어요')
+        await assert_attachment_link(age)
+        await expect(age).not_to_contain_text('□ (신청자격)')
         await region.get_by_label('원문 선택',exact=True).select_option('1')
-        await expect(region.get_by_role('link',name='근거 문서 열기')).to_have_attribute('href','https://example.org/notice.pdf')
+        await expect(age.locator('.business-summary__evidence-location')).to_have_text('3쪽')
+        await expect(age.locator('.business-summary__evidence-icon span')).to_have_text('PDF')
+        await expect(age.locator('blockquote, summary')).to_have_count(0)
+        await assert_attachment_link(age, 'https://example.org/notice.pdf')
         await toggle.press('Space')
         await expect(age.locator('.participation-guide__notes')).to_be_hidden()
         await expect(region.locator('blockquote')).to_have_count(0)
@@ -147,9 +160,8 @@ async def check(browser):
             await h.page.screenshot(path=str(OUT/f'verified-{width}.png'))
             await toggle.press('Enter')
             await expect(age.locator('.participation-guide__notes')).to_be_visible()
-            await expect(region.locator('blockquote')).to_have_count(0)
-            await age.locator('.participation-guide__source-toggle').press('Enter')
-            await expect(region.locator('blockquote')).to_have_text(AGE_QUOTE)
+            await expect(age.locator('.business-summary__evidence-location')).to_have_text('쪽수를 찾지 못했어요')
+            await assert_attachment_link(age)
             await assert_responsive_condition_groups(region,width)
             await toggle.press('Space')
         await toggle.press('Enter')
@@ -218,14 +230,15 @@ async def server_text_and_exact_duplicates(browser):
         await h.open(analysis_tab=False)
         region = h.page.get_by_role("region", name="신청 자격", exact=True)
         await expect(region.locator(".participation-guide__main")).to_have_text([text, different["rule"]["text"], text])
-        await expect(region.locator(".participation-guide__number")).to_have_text(["1", "2", "3"])
+        await expect(region.locator(".participation-guide__number")).to_have_text(["01", "02", "03"])
         await expect(region.get_by_role("navigation")).to_have_count(0)
         await expect(region.locator("img")).to_have_count(0)
         assert await h.page.evaluate("window.__injected === undefined")
         await region.locator(".participation-guide__condition-toggle").first.press("Enter")
         await expect(region.get_by_label("원문 선택", exact=True).locator("option")).to_have_count(2)
         await region.get_by_label("원문 선택", exact=True).select_option("1")
-        await expect(region.locator("blockquote")).to_have_text("다른 형식의 실제 원문")
+        await expect(region.locator("blockquote")).to_have_count(0)
+        await assert_attachment_link(region, "https://example.org/notice.pdf")
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
     finally:
         await h.close()
@@ -250,17 +263,14 @@ async def selected_program_retains_common_conditions(browser):
         await region.get_by_label("해당 사업", exact=True).select_option("사업유형3")
         await expect(region.locator(".participation-guide__main")).to_have_count(3)
         await expect(region.locator(".participation-guide__program:visible")).to_have_text(["사업유형3", "전체 사업 공통"])
-        await expect(region.locator(".participation-guide__filter-count")).to_have_text("3개 표시 / 전체 8개 조건")
+        await expect(region.locator(".participation-guide__number")).to_have_text(["01", "02", "03"])
         await assert_collapsed_notes(region)
         await set_all_notes(region, True)
-        await expect(region.locator(".participation-guide__notes")).to_be_visible()
+        await expect(region.locator(".participation-guide__notes:visible")).to_have_count(1)
         await expect(region.locator(".participation-guide__notes li")).to_have_text(["최근 3개년(’23~’25년) 실적을 기준으로 확인", "창업 3년 미만 추천기업도 신청대상에 포함"])
-        await expect(region.locator("blockquote")).to_have_count(0)
-        await region.locator('.participation-guide__source-toggle').press('Enter')
-        await expect(region.locator("blockquote")).to_have_count(1)
+        await assert_attachment_link(region)
         await expect(region).to_contain_text("기업부설연구소를 보유한 기업이 지원 대상입니다.")
-        await region.get_by_role("button", name="전체 보기", exact=True).focus()
-        await h.page.keyboard.press("Enter")
+        await region.get_by_label("해당 사업", exact=True).select_option(label="전체 사업")
         await expect(region.locator(".participation-guide__main")).to_have_count(8)
         assert h.counts[1] == before
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
@@ -325,7 +335,7 @@ async def cached_business_labels(browser):
             await region.scroll_into_view_if_needed()
             await region.screenshot(path=str(OUT / f"business-labels-{width}.png"))
         await region.locator(".participation-guide__condition-toggle").first.press("Enter")
-        await expect(region.locator("blockquote")).to_have_text(text)
+        await assert_attachment_link(region)
         await h.stopped()
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
     finally:
@@ -402,7 +412,7 @@ async def business_scope_absence_and_uncertainty(browser):
                 await region.scroll_into_view_if_needed()
                 await region.screenshot(path=str(OUT / f"scope-{case}-{width}.png"))
             await region.locator(".participation-guide__condition-toggle").press("Enter")
-            await expect(region.locator("blockquote")).to_have_text(text)
+            await assert_attachment_link(region)
             await h.stopped()
             assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
         finally:
@@ -425,7 +435,7 @@ async def exclusions_only(browser):
         await expect(region.locator(".participation-guide__business-context")).to_have_count(0)
         await expect(region.get_by_text("정리된 신청 조건을 찾지 못했습니다.")).to_have_count(0)
         await region.locator(".participation-guide__condition-toggle").press("Enter")
-        await expect(region.locator("blockquote")).to_have_text(value["rule"]["text"])
+        await assert_attachment_link(region)
         for width in (900, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1000))
             await assert_responsive_condition_groups(region, width)
@@ -458,7 +468,7 @@ async def applicant_categories(browser):
             await assert_responsive_condition_groups(region, width)
             await region.screenshot(path=str(OUT / f"applicant-categories-{width}.png"))
         await region.locator(".participation-guide__condition-toggle").last.press("Enter")
-        await expect(region.locator("blockquote")).to_have_text(values[-1]["rule"]["sources"][0]["excerpt"])
+        await assert_attachment_link(region)
         await expect(region.locator(".participation-guide__audience")).to_have_text(labels)
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
     finally:
@@ -493,25 +503,18 @@ async def parent_explanations(browser):
         await button.press('Enter')
         await expect(rule.locator('.participation-guide__notes li')).to_have_text(explanations)
         await expect(rule.locator('.participation-guide__notes')).to_be_visible()
-        await expect(rule.locator('blockquote')).to_have_count(0)
-        evidence_toggle = rule.get_by_role('button', name='원문 근거 펼치기', exact=True)
-        await expect(evidence_toggle).to_have_attribute('aria-expanded', 'false')
-        assert await rule.evaluate("""element => {
-            const notes = element.querySelector('.participation-guide__notes');
-            const evidence = element.querySelector('.participation-guide__evidence-panel');
-            return notes.parentElement === evidence.parentElement
-                && notes.getBoundingClientRect().bottom < evidence.getBoundingClientRect().top
-                && getComputedStyle(notes).backgroundColor !== getComputedStyle(evidence).backgroundColor;
-        }"""), 'explanations and sources have distinct sibling surfaces with whitespace'
-        await evidence_toggle.press('Space')
-        await expect(rule.locator('blockquote')).to_contain_text(explanations[0])
-        await rule.locator('.participation-guide__source-toggle').press('Enter')
-        await expect(rule.locator('blockquote')).to_have_count(0)
-        await expect(rule.locator('.participation-guide__notes')).to_be_visible()
+        await assert_attachment_link(rule)
+        await expect(rule.locator('.business-summary__evidence-file')).to_be_visible()
         await expect(region.locator('.participation-guide__exclusions .participation-guide__main')).to_have_count(1)
         for width in (1440, 768, 390, 320):
             await h.page.set_viewport_size(dict(width=width, height=1000))
             await assert_responsive_condition_groups(region, width)
+            left, right = await rule.locator('.participation-guide__details').evaluate(
+                'el => Array.from(el.children, n => n.getBoundingClientRect())')
+            if width == 1440:
+                assert left['right'] <= right['left'] and abs(left['width'] - right['width']) <= 1
+            if width <= 390:
+                assert left['bottom'] <= right['top']
         await button.press('Space')
         await expect(rule.locator('.participation-guide__notes')).to_be_hidden()
         assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
@@ -552,10 +555,92 @@ async def long_detail_notes(browser):
         await h.close()
 
 
+async def equivalent_pdf(browser):
+    h = await summary.refresh.Harness(browser).start()
+    try:
+        data = summary.ready()
+        pdf = dict(fileName='공고.pdf', downloadUrl='https://example.org/export.pdf', location='3쪽')
+        data['attachments'] = [dict(fileName='공고.' + ext, fileExtension=ext, parseStatus='COMPLETED',
+                                    downloadUrl='https://example.org/export.' + ext, fileSize=350)
+                               for ext in ('hwpx', 'pdf')]
+        value = entry('참여기업은 중소기업이어야 합니다.')
+        source = value['rule']['sources'][0]
+        source.update(origin='ATTACHMENT', attachmentName='공고.hwpx', location='변환본 5쪽', preferredPdf=pdf)
+        value['rule']['sources'].append(dict(source, attachmentName='공고.pdf', location='3쪽', preferredPdf=None))
+        data['participationGuide'] = dict(rewriteStatus='READY', categories=[dict(
+            code='COMPANY_REQUIREMENTS', rows=[dict(code='EXPERIENCE', entries=[value])])])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        group = h.page.locator('[data-criterion="EXPERIENCE"]')
+        await group.locator('.participation-guide__condition-toggle').press('Enter')
+        await assert_attachment_link(group, pdf['downloadUrl'])
+        await expect(group.locator('.business-summary__evidence-icon span')).to_have_text('PDF')
+        await expect(group.locator('.business-summary__evidence-location')).to_have_text('3쪽')
+        await group.get_by_label('원문 선택', exact=True).select_option('0')
+        await assert_attachment_link(group, 'https://example.org/export.hwpx')
+        await expect(group.locator('.business-summary__evidence-location')).to_have_text('5쪽')
+    finally:
+        await h.close()
+
+
+async def evidence_page_numbers(browser):
+    h = await summary.refresh.Harness(browser).start()
+    try:
+        data = summary.ready()
+        name = 'AI Co-Scientist Challenge Korea 2027 경진대회 공고.hwpx'
+        data['attachments'].append(dict(fileName=name, fileExtension='hwpx', fileSize=124,
+                                        parseStatus='COMPLETED', downloadUrl='https://example.org/other.hwpx'))
+        data['attachments'].append(dict(fileName=name, fileExtension='hwpx', fileSize=512,
+                                        parseStatus='COMPLETED', downloadUrl='https://example.org/notice.hwpx'))
+        first = entry('트랙1 팀 대표는 신진연구자 또는 이공계 학사·석사·박사여야 합니다.',
+                      scope='Track 1', audience='팀 대표', notes=['신진연구자는 박사학위를 취득한 지 7년 이내인 사람입니다.'])
+        second = entry('Track 2 참가팀은 검토·검증 가능한 연구 결과물을 내야 합니다.', scope='Track 2')
+        for item, location in [(first, '변환본 5쪽 · 표의 2행'), (second, None)]:
+            item['rule']['sources'][0].update(origin='ATTACHMENT', attachmentName=name,
+                                              sectionTitle='□ 우대사항(가점 항목당 2점, 최대 6점 가점 부여)', location=location)
+        first['rule']['sources'][0].update(attachmentUrl='https://example.org/notice.hwpx')
+        second['rule']['sources'][0].update(attachmentUrl='https://example.org/other.hwpx', excerpt='□ (참가 대상) 원문 전체 내용')
+        data['participationGuide'] = dict(rewriteStatus='READY', categories=[dict(
+            code='COMPANY_REQUIREMENTS', rows=[dict(code='EXPERIENCE', entries=[first, second])])])
+        h.states[1] = data
+        await h.open(analysis_tab=False)
+        group = h.page.locator('[data-criterion="EXPERIENCE"]')
+        toggles = group.locator('.participation-guide__condition-toggle')
+        await expect(toggles).to_have_count(2)
+        for toggle in await toggles.all():
+            await toggle.press('Enter')
+        await expect(group.locator('.participation-guide__number')).to_have_text(['01', '02'])
+        await expect(group.locator('.business-summary__evidence-file > strong')).to_have_text(['원문 근거', '원문 근거'])
+        await expect(group.locator('.participation-guide__notes b')).to_have_text('7년 이내')
+        await expect(group.locator('blockquote, summary')).to_have_count(0)
+        await expect(group).not_to_contain_text('원문 발췌')
+        await expect(group.locator('.business-summary__evidence-info .business-summary__evidence-location')).to_have_text(['5쪽', '쪽수를 찾지 못했어요'])
+        await expect(group.locator('.business-summary__evidence-location + b')).to_have_count(2)
+        await expect(group.locator('.business-summary__evidence-location svg[aria-hidden="true"]')).to_have_count(1)
+        await expect(group).not_to_contain_text('□ 우대사항')
+        await expect(group).not_to_contain_text('표의 2행')
+        await expect(group.locator('.business-summary__conditions-empty')).to_have_text('별도로 표시할 세부 설명이 없어요.')
+        await expect(group.locator('.business-summary__evidence-icon span')).to_have_text(['HWPX', 'HWPX'])
+        cards = group.locator('.business-summary__evidence-file')
+        await assert_attachment_link(cards.first, 'https://example.org/notice.hwpx')
+        await assert_attachment_link(cards.last, 'https://example.org/other.hwpx')
+        await expect(cards.last).not_to_contain_text('원문 전체 내용')
+        OUT.mkdir(parents=True, exist_ok=True)
+        for width in (1440, 1120, 768, 390, 320):
+            await h.page.set_viewport_size(dict(width=width, height=1300))
+            await assert_responsive_condition_groups(group, width)
+            await group.screenshot(path=str(OUT / f'qualification-evidence-{width}.png'))
+        assert not h.errors and not h.unexpected, (h.errors, h.unexpected)
+    finally:
+        await h.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="msedge", headless=True)
         try:
+            await evidence_page_numbers(browser)
+            await equivalent_pdf(browser)
             await applicant_categories(browser)
             await parent_explanations(browser)
             await long_detail_notes(browser)
@@ -570,7 +655,7 @@ async def main():
             await disappearing_program_filter_restores_all_conditions(browser)
         finally:
             await browser.close()
-    print("PASS seven server-owned fields; row evidence retained with no standalone card; empty/failed/pending states; exact duplicate citations; escaped text; separate explanation and evidence disclosures; grouped numbering; no empty scope badge; keyboard; four widths; filters without API calls; terminal polling stopped.")
+    print("PASS seven server-owned fields; row evidence retained with no standalone card; empty/failed/pending states; exact duplicate citations; escaped text; paired explanation and evidence panels; grouped numbering; no empty scope badge; keyboard; four widths; filters without API calls; terminal polling stopped.")
 
 
 asyncio.run(main())

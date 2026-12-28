@@ -18,6 +18,7 @@ final class ParticipationRawSources {
 
     static ScopedSources collectWithScopes(String body, List<DocumentAttachment> attachments) {
         var current = collectWithScopes(body, attachments, false);
+        current.scopes().indexPages(new AttachmentPageIndex(attachments));
         current.scopes().compatibility(collectWithScopes(body, attachments, true));
         for (var linked : ParticipationChecklistSources.collect(body, attachments))
             current.scopes().addSupplemental(linked.source(), linked.recruitment());
@@ -40,6 +41,18 @@ final class ParticipationRawSources {
         int start = result.size();
         collect(document, file, result, frozen);
         scopes.addDocument(document, result.subList(start, result.size()));
+        // An OCR preview can reach an appendix before the full extraction even starts.
+        // Use supplemental ids so paid statements keep their original source numbering.
+        int restart = document.indexOf("[문서 전체 텍스트 추출]");
+        if (frozen || restart < 0 || result.subList(start, result.size()).stream()
+                .anyMatch(rule -> rule.sources().getFirst().excerpt().contains("[문서 전체 텍스트 추출]"))) return;
+        String original = document.substring(restart + "[문서 전체 텍스트 추출]".length()).stripLeading();
+        var recovered = new ArrayList<ParticipationRule>();
+        collect(original, file, recovered, false);
+        scopes.addDocument(original, recovered);
+        String recruitment = ParticipationRecruitmentContext.from(original);
+        for (var rule : recovered) for (var source : rule.sources())
+            if (ParticipationSourceSelection.explicit(source)) scopes.addSupplemental(source, recruitment);
     }
 
     private static void collect(String document, String file, List<ParticipationRule> result, boolean frozen) {

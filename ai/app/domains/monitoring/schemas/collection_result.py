@@ -6,6 +6,7 @@ from pydantic import Field
 from app.core.schemas import CamelCaseModel
 from app.domains.monitoring.schemas.collected_document import (
     AttachmentParseStatus,
+    CollectionShortfall,
     SourceCollectionResult,
 )
 
@@ -23,6 +24,7 @@ class CollectionAttachmentRequest(CamelCaseModel):
     file_hash: str | None = Field(default=None, min_length=64, max_length=64)
     extracted_text: str | None = None
     archive_entries_json: str | None = Field(default=None, max_length=100_000)
+    page_texts_json: str | None = Field(default=None, max_length=2_000_000)
     parse_status: AttachmentParseStatus
     error_message: str | None = Field(default=None, max_length=2000)
 
@@ -39,6 +41,7 @@ class CollectionDocumentRequest(CamelCaseModel):
 class CollectionSourceResultRequest(CamelCaseModel):
     source_id: int = Field(gt=0)
     status: CollectionSourceStatus
+    shortfall: CollectionShortfall | None = None
     error_message: str | None = Field(default=None, max_length=2000)
     documents: list[CollectionDocumentRequest] = Field(default_factory=list)
 
@@ -46,6 +49,7 @@ class CollectionSourceResultRequest(CamelCaseModel):
     def from_collected(cls, result: SourceCollectionResult) -> "CollectionSourceResultRequest":
         return cls(
             source_id=result.source_id,
+            shortfall=result.shortfall,
             status=(
                 CollectionSourceStatus.COMPLETED
                 if result.succeeded
@@ -72,6 +76,7 @@ class CollectionSourceResultRequest(CamelCaseModel):
                             file_hash=attachment.file_hash,
                             extracted_text=attachment.extracted_text,
                             archive_entries_json=attachment.archive_entries_json,
+                            page_texts_json=attachment.page_texts_json,
                             parse_status=attachment.parse_status,
                             error_message=attachment.error_message,
                         )

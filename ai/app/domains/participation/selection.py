@@ -2,14 +2,16 @@
 
 import re
 
-from . import requirements, scope_ownership
+from . import grounding, requirements, scope_ownership
 
 QUALIFICATION = re.compile(
-    r"(?:사업\s*)?(?:(?:신청|참여|모집|기업)\s*(?:자격|대상|요건|조건)"
+    r"(?:사업\s*)?(?:(?:신청(?:\s*[(（]추천[)）])?|참여|참가|모집|추천|포상|기업)\s*(?:자격|대상|요건|조건)"
     r"|지원\s*(?:대상|자격|요건)|선정\s*대상|(?:자격|구성)\s*요건|입찰\s*참가\s*자격)"
     r"(?=\s|[:：()（）·ㆍ]|$)"
 )
-EXCLUSION_HEADING = re.compile(r"(?:지원|신청|참여)\s*(?:제외|제한)|제외\s*대상")
+EXCLUSION_HEADING = re.compile(
+    r"(?:지원|신청|참여|참가|추천)\s*(?:제외|제한)|재포상\s*금지|제외\s*대상"
+)
 # Preserve explicit applicant exclusions even when nested under general precautions.
 APPLICANT_EXCLUSION = re.compile(
     r"(?:기업|기관|사업자|대표자|참여하는\s*자)[^\n]{0,100}"
@@ -96,7 +98,10 @@ def qualification_heading(line):
 
 def applicant_labels(text, *, table_only=False):
     """Retain explicit target rows/columns inside mixed support tables for model interpretation."""
-    label = r"(?:사업\s*)?(?:신청|참여|모집|지원)\s*(?:대상|자격|요건)"
+    label = (
+        r"(?:사업\s*)?(?:신청(?:\s*[(（]추천[)）])?|참여|참가|모집|추천|포상|지원)"
+        r"\s*(?:대상|자격|요건)"
+    )
     for line in text.splitlines():
         if "\t" in line and any(re.fullmatch(label, cell.strip()) for cell in line.split("\t")):
             return True
@@ -242,7 +247,8 @@ def prepare(source, source_fields):
     # Direct applicant qualifications come before broad target tables and exclusion checks.
     direct = heading(source) + "\n" + source.excerpt.splitlines()[0]
     if (priority <= 1 or qualification_heading(heading(source))) and re.search(
-        r"신청\s*(?:자격|요건)|입찰\s*참가\s*자격|자격\s*요건", direct
+        r"신청\s*(?:자격|요건)|입찰\s*참가\s*자격|자격\s*요건|(?:참가|참여|추천|포상)\s*대상"
+        r"|신청\s*[(（]추천[)）]\s*자격", direct
     ):
         priority = 0
     # Retain restrictions buried in application instructions, but do not let a long
@@ -264,7 +270,30 @@ def program_key(source):
     return label if label and " / " not in label and not qualification_heading(label) else None
 
 
-def candidates(request, source_fields):
+NUMBERED_SECTION = re.compile(r"(?<!\S)[0-9]{1,2}(?:-[0-9]{1,2})?\.\s+(?=[가-힣A-Za-z])")
+APPLICANT_BLOCK = re.compile(
+    r"(?:신청|참여|지원|모집)\s*(?:자격|요건|대상(?:\s*분야)?|분야)\s*[:：]?\s*[□■○◦]"
+)
+
+
+def flat_applicant_sections(source):
+    """Recover complete, numbered applicant sections from an oversized single-line notice."""
+    text = source.excerpt
+    if source.scope_regions or "\t" in text or len(text.splitlines()) != 1:
+        return None
+    headings = list(NUMBERED_SECTION.finditer(text))
+    # Require a body bullet after the label and a next heading to delimit the original quote.
+    blocks = [
+        text[start.start():end.start()].strip()
+        for start, end in zip(headings, headings[1:])
+        if APPLICANT_BLOCK.match(text, start.end())
+    ]
+    if not blocks:
+        return None
+    return source.model_copy(update={"excerpt": "\n[다음 원문 구간]\n".join(blocks)})
+
+
+def candidates(request, source_fields, max_bytes=None):
     """All distinct eligible inputs, including those that exceed the bounded call."""
     candidates = []
     seen = set()
@@ -274,7 +303,12 @@ def candidates(request, source_fields):
             continue
         source, priority = prepared
         size = len(source.excerpt.encode("utf-8"))
-        if not source.excerpt.strip():
+        if max_bytes is not None and size > max_bytes:
+            recovered = flat_applicant_sections(source)
+            if recovered is not None:
+                source, priority = recovered, 0
+                size = len(source.excerpt.encode("utf-8"))
+        if not source.excerpt.strip() or grounding.title_only(source.excerpt):
             continue
         # Keep different scopes and all qualifiers; deduplicate formatting variants only.
         scope = re.search(r"\[적용 유형\]([^\n]*)", source.group_label)
@@ -310,7 +344,7 @@ def select(request, source_fields, codes, max_bytes, max_sources, fits=None):
                     if not context or not recruitment(s) or recruitment(s) == context]
         return set(required) <= {s.id for s in chosen}
 
-    prepared_candidates = candidates(request, source_fields)
+    prepared_candidates = candidates(request, source_fields, max_bytes)
     # This is input ordering only: never remove a condition because its extraction looks noisy.
     noisy = {
         index for _, index, _, _ in prepared_candidates

@@ -41,6 +41,7 @@ class DocumentDetailSnapshotIntegrationTest {
     @Autowired EntityManager em;
     @Autowired DocumentDetailSnapshotRepository snapshots;
     @Autowired DocumentVersionRepository versions;
+    @Autowired com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository analyses;
     @Autowired DocumentAttachmentRepository attachments;
     @Autowired ObjectMapper mapper;
     @Autowired ApplicationEventPublisher events;
@@ -61,6 +62,44 @@ class DocumentDetailSnapshotIntegrationTest {
                 new SubmissionGuide(List.of(), List.of(), "READY"),
                 new ParticipationGuide(List.of(), List.of(), List.of(), List.of(), "PARTIAL"), null);
     }
+    @Test void recoverOnlyUnresolvedBusinessTypeWithoutRegeneratingOtherFields() {
+        Long id = version();
+        var version = versions.findById(id).orElseThrow();
+        ReflectionTestUtils.setField(version, "contentText", "지원 규모\n구분 R&D\n지원규모 총 8억원");
+        var store = store();
+        store.enqueueMissing(id);
+        var previous = ready("진흥원");
+        var pending = new BusinessTypeSummary("REVIEW_REQUIRED", null, null, null, "확인 필요", List.of(), List.of());
+        assertThat(store.complete(store.claim(id), new DocumentDetailPayload(previous.responsibleOrganizations(),
+                previous.submissionGuide(), previous.participationGuide(), pending))).isTrue();
+        em.flush(); em.clear();
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).contains(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var current = reader().read(id);
+        assertThat(current.businessType().code()).isEqualTo("RND");
+        assertThat(current.submissionGuide()).isEqualTo(previous.submissionGuide());
+        assertThat(current.participationGuide()).isEqualTo(previous.participationGuide());
+        assertThat(current.responsibleOrganizations()).isEqualTo(previous.responsibleOrganizations());
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
+    }
+
+    @Test void oldSignatureInstructionDisappearsOnReadWithoutRebuildingTheSnapshot() {
+        Long id = version();
+        var store = store();
+        store.enqueueMissing(id);
+        var previous = ready("한국전자통신연구원");
+        var instruction = new ResponsibleOrganization("대표자는 참여연구원", "주관기관", "ATTACHMENT",
+                "사업공고.hwpx", "* 주관기관 대표자는 참여연구원이 아닌 경우에도 반드시 작성");
+        var saved = new DocumentDetailPayload(List.of(instruction, previous.responsibleOrganizations().getFirst()),
+                previous.submissionGuide(), previous.participationGuide(), previous.businessType());
+        assertThat(store.complete(store.claim(id), saved)).isTrue();
+        em.flush(); em.clear();
+        assertThat(reader().read(id)).isEqualTo(previous);
+        assertThat(snapshots.findById(id).orElseThrow().getPayloadJson()).isEqualTo(mapper.writeValueAsString(saved));
+    }
+
     @Test void missingSnapshotReadsNeverEnqueueOrWrite() {
         Long id = version();
         assertThat(reader().read(id).participationGuide().rewriteStatus()).isEqualTo("PENDING");
@@ -79,6 +118,150 @@ class DocumentDetailSnapshotIntegrationTest {
         assertThat(attachments.findMetadataByDocumentVersionId(id)).singleElement().satisfies(a -> assertThat(a.getFileName()).isEqualTo("공고.pdf"));
         assertThat(snapshots.findDue(now(), DocumentDetailSnapshotStore.POLICY, PageRequest.of(0, 10))).isEmpty();
     }
+    @Test void supplementsOnlyMissingParticipationPagesInCompletedDisplays() {
+        Long id = version();
+        String quote = "제조기반 중소기업만 신청할 수 있습니다.";
+        var file = DocumentAttachment.create(versions.getReferenceById(id), "공고.hwpx", "https://example.org/file",
+                "hwpx", null, 10L, "c".repeat(64), "□ 지원 대상\n" + quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("""
+                        {"converted":true,"pages":[["표지"],["제조기반 중소기업만 신청할 수 있습니다."]]}
+                        """);
+        em.persist(file);
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), "공고.hwpx", "https://example.org/other",
+                "hwpx", null, 20L, "d".repeat(64), "다른 첨부 문서", AttachmentParseStatus.COMPLETED, null));
+        var original = new RequirementSource("ATTACHMENT", "공고.hwpx", "□ 지원 대상", null, "□ 지원 대상\n" + quote);
+        var known = new RequirementSource("ATTACHMENT", "공고.hwpx", "안내", "1쪽", "표지");
+        var rule = new ParticipationRule("BASIC", "신청 주체", quote, null, null, List.of(), List.of(), List.of(),
+                List.of(), List.of(original, known));
+        var entry = new ParticipationCriterionEntry(rule, null, null, List.of(), "VERIFIED", List.of(quote));
+        var row = new ParticipationCriterionRow("BUSINESS_FORM", "신청 주체", "STATED", List.of(entry));
+        var category = new ParticipationCategory("COMPANY_REQUIREMENTS", "신청 자격", List.of(row));
+        var guide = new ParticipationGuide(List.of(), List.of(rule), List.of(), List.of(category), "PARTIAL");
+        var other = ready("가람진흥원");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(other.responsibleOrganizations(), other.submissionGuide(), guide, null));
+        em.flush(); em.clear();
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).contains(id);
+        assertThat(snapshots.findSupplementCandidates(id, PageRequest.of(0, 2))).doesNotContain(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        var display = result.participationGuide();
+        var updated = display.categories().getFirst().rows().getFirst().entries().getFirst();
+        assertThat(updated.rule().sources().getFirst().location()).isEqualTo("변환본 2쪽");
+        assertThat(updated.rule().sources().getFirst().attachmentUrl()).isEqualTo("https://example.org/file");
+        assertThat(updated.rule().sources().getLast()).isEqualTo(known);
+        assertThat(updated.supportingQuotes()).containsExactly(quote);
+        assertThat(display.rules()).containsExactly(updated.rule());
+        assertThat(display.rewriteStatus()).isEqualTo("PARTIAL");
+        assertThat(result.responsibleOrganizations()).isEqualTo(other.responsibleOrganizations());
+        assertThat(result.submissionGuide()).isEqualTo(other.submissionGuide());
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+        assertThat(snapshots.findDue(now(), DocumentDetailSnapshotStore.POLICY, PageRequest.of(0, 10))).isEmpty();
+        snapshots.invalidate(id, now());
+        em.flush(); em.clear();
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 2))).doesNotContain(id);
+    }
+    @Test void existingSubmissionGetsPdfLinkWithoutCopyingTheHwpPage() {
+        Long id = version();
+        String quote = "사업계획서 1부를 제출합니다.";
+        for (String format : List.of("pdf", "hwpx")) {
+            em.persist(DocumentAttachment.create(versions.getReferenceById(id), "공고." + format, "https://example.org/" + format,
+                    format, null, 10L, "c".repeat(64), quote, AttachmentParseStatus.COMPLETED, null));
+        }
+        var source = new RequirementSource("ATTACHMENT", "공고.hwpx", "제출서류", "변환본 4쪽", quote);
+        var item = new SubmissionDocument("사업계획서", "", "MANDATORY", null, null, source);
+        var guide = new SubmissionGuide(List.of(item), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        assertThat(snapshots.findSupplementCandidates(Long.MAX_VALUE, PageRequest.of(0, 10))).contains(id);
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var displayed = reader().read(id).submissionGuide().documents().getFirst().source();
+        assertThat(displayed.location()).isEqualTo("변환본 4쪽");
+        assertThat(displayed.preferredPdf()).isEqualTo(new PdfReference("공고.pdf", "https://example.org/pdf", null));
+    }
+    @Test void existingSubmissionRecoversOnlyMissingPageWithoutRebuildingTheGuide() {
+        Long id = version();
+        String quote = "사업계획서 1부를 제출합니다.";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), "안내.hwpx", "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("{\"converted\":true,\"pages\":[[\"표지\"],[\"" + quote + "\"]]}"));
+        var source = new RequirementSource("ATTACHMENT", "안내.hwpx", "제출서류", "표의 3행", quote);
+        var item = new SubmissionDocument("사업계획서", "", "MANDATORY", null, null, source);
+        var guide = new SubmissionGuide(List.of(item), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        assertThat(result.submissionGuide().documents().getFirst().source().location()).isEqualTo("변환본 2쪽 · 표의 3행");
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
+    @Test void storedSubmissionUsesThePrintedFolioAfterRestart() {
+        Long id = version();
+        String quote = "사업 신청서 1부";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), "안내.hwpx", "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), quote, AttachmentParseStatus.COMPLETED, null)
+                .recordPageTexts("""
+                        {"converted":true,"pages":[["표지"],["사업 신청서 1부\\n-1-"],["본문\\n- 2 -"]]}
+                        """));
+        var source = new RequirementSource("ATTACHMENT", "안내.hwpx", "제출서류", "변환본 2쪽 · 표의 3행", quote);
+        var item = new SubmissionDocument(quote, "", "MANDATORY", null, null, source);
+        var guide = new SubmissionGuide(List.of(item), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        assertThat(result.submissionGuide().documents().getFirst().source().location()).isEqualTo("1쪽 · 표의 3행");
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
+    @Test void storedVisualDuplicateIsRemovedOnlyWhenOriginalSurvives() {
+        Long id = version();
+        String visual = SubmissionTableReadingsTest.table(SubmissionTableReadingsTest.SPLIT + "\n" + SubmissionTableReadingsTest.OTHER);
+        String local = SubmissionTableReadingsTest.table(SubmissionTableReadingsTest.MERGED + "\n" + SubmissionTableReadingsTest.OTHER);
+        String name = "안내.hwpx";
+        em.persist(DocumentAttachment.create(versions.getReferenceById(id), name, "https://example.org/guide",
+                "hwpx", null, 10L, "c".repeat(64), SubmissionTableReadingsTest.readings(visual, local),
+                AttachmentParseStatus.COMPLETED, null));
+        var seen = StructuredSubmissionTable.read(visual, name).documents();
+        var original = StructuredSubmissionTable.read(local, name).documents();
+        var guide = new SubmissionGuide(List.of(seen.getFirst(), seen.getLast(), original.getFirst()), List.of(), "READY");
+        var store = store();
+        store.enqueueMissing(id);
+        store.complete(store.claim(id), new DocumentDetailPayload(List.of(), guide, ready("기관").participationGuide(), null));
+        em.flush(); em.clear();
+        var task = new DocumentDetailBackfill(snapshots, attachments, analyses, mapper);
+        task.supplement(id);
+        em.flush(); em.clear();
+        var result = reader().read(id);
+        var other = original.getLast();
+        var located = new RequirementSource("ATTACHMENT", name, "제출서류 표", "변환본 30쪽 · 표의 4행",
+                SubmissionTableReadingsTest.OTHER);
+        assertThat(result.submissionGuide().documents()).containsExactly(original.getFirst(),
+                new SubmissionDocument(other.title(), other.detail(), other.requirementLevel(), other.stage(),
+                        other.appliesTo(), located, other.documentNames(), other.conditions(), other.formats()));
+        task.supplement(id);
+        assertThat(reader().read(id)).isEqualTo(result);
+    }
+
     @Test void sourceChangeCannotBeOverwrittenByAnOlderBuilder() {
         Long id = version(); var store = store(); store.enqueueMissing(id); var old = store.claim(id); em.flush();
         snapshots.invalidate(id, now()); em.clear();

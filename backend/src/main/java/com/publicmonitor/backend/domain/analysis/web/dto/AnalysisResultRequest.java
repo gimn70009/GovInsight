@@ -12,6 +12,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.validator.constraints.CodePointLength;
@@ -92,8 +94,15 @@ public record AnalysisResultRequest(
             @NotBlank @CodePointLength(max = 1000) String requiredPartner,
             @NotNull @Size(min = 5, max = 5) List<@Valid LegalRiskFinding> legalRisks,
             @Valid BusinessTypeAssessment businessType,
-            @Valid BusinessTypeReview businessTypeReview
+            @Valid BusinessTypeReview businessTypeReview,
+            @Valid ApplicationSchedule applicationSchedule
     ) {
+        public ComparisonSummary(String purpose, String supportScale, String applicationDeadline, String eligibility,
+                                 String requiredPartner, List<LegalRiskFinding> legalRisks,
+                                 BusinessTypeAssessment businessType, BusinessTypeReview businessTypeReview) {
+            this(purpose, supportScale, applicationDeadline, eligibility, requiredPartner, legalRisks,
+                    businessType, businessTypeReview, null);
+        }
         public ComparisonSummary(String purpose, String supportScale, String applicationDeadline, String eligibility,
                                  String requiredPartner, List<LegalRiskFinding> legalRisks, BusinessTypeAssessment businessType) {
             this(purpose, supportScale, applicationDeadline, eligibility, requiredPartner, legalRisks, businessType, null);
@@ -104,12 +113,21 @@ public record AnalysisResultRequest(
         }
     }
 
+    public enum IntakeStatus { UPCOMING, OPEN, DEADLINE_ONLY, CLOSED, UNKNOWN }
+
+    public record ApplicationSchedule(
+            @NotNull IntakeStatus status,
+            LocalDate startDate, LocalTime startTime, LocalDate endDate, LocalTime endTime,
+            LocalDate editDeadlineDate, LocalTime editDeadlineTime,
+            boolean requiresPriorSave, boolean earlyClosurePossible
+    ) {}
+
     public record BusinessTypeReview(
             @NotBlank @CodePointLength(max = 80) String validatorVersion,
             BusinessType candidateType,
             @NotBlank @Size(max = 40) @jakarta.validation.constraints.Pattern(regexp = "[A-Z_]+") String reason,
             @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(3) Integer sourceIndex,
-            @jakarta.validation.constraints.Pattern(regexp = "RESULT|REGULATION|AWARD|DESIGNATION_RECRUITMENT|GENERAL|CONTEST") String noticeKind
+            @jakarta.validation.constraints.Pattern(regexp = "RESULT|REGULATION|AWARD|DESIGNATION_RECRUITMENT|GENERAL|CONTEST|DEMAND_SURVEY|ADMINISTRATIVE|BRIEFING|SUPPORT|OPERATOR|PROCUREMENT") String noticeKind
     ) {}
 
     public record BusinessTypeAssessment(
@@ -226,8 +244,10 @@ public record AnalysisResultRequest(
             @NotBlank @CodePointLength(max = 500) String recommendedParticipation,
             @NotBlank @CodePointLength(max = 500) String alternativeParticipation,
             @NotNull @Size(max = 4) List<@Valid StrategyCapabilityMatch> capabilityMatches,
-            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyGap> criticalGaps,
-            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyStopCriterion> stopCriteria
+            @NotNull @Size(max = 4) List<@Valid StrategyGap> criticalGaps,
+            @NotNull @Size(min = 1, max = 4) List<@Valid StrategyStopCriterion> stopCriteria,
+            @Valid ProposalPlan plan,
+            @Valid ProposalKeyPhrases keyPhrases
     ) {
     }
 
@@ -266,8 +286,18 @@ public record AnalysisResultRequest(
     public record Opportunity(
             @NotNull @Size(min = 4, max = 4) List<@Valid OpportunityDimension> dimensions,
             @jakarta.validation.constraints.Min(0) Long settingsRevision,
-            @jakarta.validation.constraints.Min(0) Integer scoringPolicyVersion
+            @jakarta.validation.constraints.Min(0) Integer scoringPolicyVersion,
+            tools.jackson.databind.JsonNode scoringEvidence
     ) {
+        public Opportunity(List<OpportunityDimension> dimensions, Long settingsRevision, Integer scoringPolicyVersion) {
+            this(dimensions, settingsRevision, scoringPolicyVersion, null);
+        }
+        @AssertTrue(message = "채점 근거 형식을 확인하세요.")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isScoringEvidenceValid() {
+            return scoringEvidence == null || scoringEvidence.isNull()
+                    || scoringEvidence.isObject() && scoringEvidence.toString().length() <= 16000;
+        }
         public Opportunity {
             settingsRevision = settingsRevision == null ? 0L : settingsRevision;
             scoringPolicyVersion = scoringPolicyVersion == null ? 0 : scoringPolicyVersion;
@@ -288,8 +318,26 @@ public record AnalysisResultRequest(
     public record OpportunityDimension(
             @NotNull OpportunityDimensionType type,
             @NotNull @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100) Integer score,
-            @NotBlank @CodePointLength(max = 500) String reason
+            @NotBlank @CodePointLength(max = 500) String reason,
+            @Size(max = 5) List<@NotNull @Valid ScoreComponent> breakdown
     ) {
+        public OpportunityDimension(OpportunityDimensionType type, Integer score, String reason) {
+            this(type, score, reason, List.of());
+        }
+    }
+
+    public record ScoreComponent(
+            @NotBlank @CodePointLength(max = 30) String label,
+            @NotNull @jakarta.validation.constraints.Min(0) Integer score,
+            @NotNull @Positive @jakarta.validation.constraints.Max(100) Integer maximum,
+            @NotBlank @CodePointLength(max = 250) String description,
+            @CodePointLength(max = 200) String quote
+    ) {
+        @AssertTrue
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isWithinMaximum() {
+            return score == null || maximum == null || score <= maximum;
+        }
     }
 
     public record AnalysisFailure(

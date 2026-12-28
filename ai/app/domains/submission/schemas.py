@@ -21,6 +21,8 @@ class Document(StrictModel):
     excerpt: str = Field(max_length=8000)
     stage: str | None
     appliesTo: str | None
+    requirementLevel: str | None = None
+    conditions: list[str] = Field(default_factory=list, max_length=24)
 
 
 class NotesRequest(StrictModel):
@@ -37,6 +39,9 @@ class NotesRequest(StrictModel):
             raise ValueError("Duplicate document IDs")
         if any(d.sourceId not in ids for d in self.documents):
             raise ValueError("Unknown document source")
+        conditions = [c for d in self.documents for c in d.conditions]
+        if len(conditions) > 24 or any(len(c) > 200 for c in conditions):
+            raise ValueError("Condition budget exceeded")
         return self
 
 
@@ -50,11 +55,43 @@ class Note(StrictModel):
     appliesTo: str | None
 
 
-class NotesDraft(StrictModel):
+class ConditionRewrite(StrictModel):
+    documentId: str
+    conditionIndex: int
+    text: str
+
+
+class SelectedCondition(StrictModel):
+    quote: str = Field(min_length=1, max_length=2000)
+    text: str = Field(min_length=1, max_length=800)
+
+
+class MissingDocument(StrictModel):
+    sourceId: str
+    heading: str = Field(min_length=1, max_length=160)
+    quote: str = Field(min_length=1, max_length=8000)
+    requirementLevel: Literal["MANDATORY", "CONDITIONAL", "OPTIONAL"]
+    conditions: list[SelectedCondition] = Field(max_length=12)
+
+
+class ConditionAddition(StrictModel):
+    documentId: str = Field(min_length=1, max_length=40)
+    quote: str = Field(min_length=1, max_length=8000)
+    conditions: list[SelectedCondition] = Field(min_length=1, max_length=12)
+
+
+class SubmissionReview(StrictModel):
+    missingDocuments: list[MissingDocument] = Field(default_factory=list, max_length=100)
+    conditionAdditions: list[ConditionAddition] = Field(default_factory=list, max_length=100)
+
+
+class NotesDraft(SubmissionReview):
     notes: list[Note] = Field(max_length=30)
     complete: bool
+    rewrites: list[ConditionRewrite] = Field(default_factory=list, max_length=24)
 
 
-class NotesResponse(StrictModel):
+class NotesResponse(SubmissionReview):
     notes: list[Note] = Field(default_factory=list, max_length=30)
+    rewrites: list[ConditionRewrite] = Field(default_factory=list, max_length=24)
     status: Literal["READY", "PARTIAL", "UNAVAILABLE"] = "UNAVAILABLE"

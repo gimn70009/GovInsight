@@ -38,22 +38,22 @@ public class ProposalWriteController {
     }
 
     @Operation(summary = "제안서 작성에 사용할 첨부 및 ZIP 내부 문서 목록",
-            description = "본문 읽기 가능 여부를 반환합니다. 작성 대상 여부는 별도 본문 판별 API로 확인합니다.")
+            description = "본문 읽기 가능 여부를 반환합니다. 작성 항목은 별도 본문 판별 API로 확인합니다.")
     @GetMapping("/proposal-sources")
     public SuccessResponse<List<ProposalSourceResponse>> sources(@PathVariable @Min(1) Long detectionId) {
         return SuccessResponse.ok(sources.list(detectionId));
     }
 
     @Operation(summary = "첨부 본문에서 실제 서술형 작성란 확인",
-            description = "파일명으로 제외하지 않습니다. WRITABLE, NOT_WRITABLE, UNAVAILABLE과 확인한 항목명을 반환합니다.")
+            description = "forceRefresh가 참이면 선택 파일의 저장 결과를 건너뜁니다. WRITABLE, NOT_WRITABLE, UNAVAILABLE과 확인한 항목명을 반환합니다.")
     @PostMapping("/proposal-sources/inspect")
     public SuccessResponse<ProposalTemplateResponse> inspect(@PathVariable @Min(1) Long detectionId,
             @RequestBody @Valid ProposalWriteRequest request) {
         return SuccessResponse.ok(writer.inspect(detectionId, request));
     }
 
-    @Operation(summary = "선택한 양식의 핵심 항목 최대 4개 초안 생성",
-            description = "명확한 비작성 문서는 NEEDS_TEMPLATE로 반환합니다. 정상 완료 초안은 계정·첨부 양식별로 저장하고 재사용합니다.")
+    @Operation(summary = "선택한 양식 항목별 초안 생성",
+            description = "selectedTitles는 원문 확인을 마친 제목만 허용합니다. 정상 완료 초안은 계정·첨부 양식별로 저장하고 재사용합니다.")
     @PostMapping("/proposal-draft")
     public SuccessResponse<ProposalWriteResponse> write(@AuthenticationPrincipal CustomUserDetails principal,
             @PathVariable @Min(1) Long detectionId,
@@ -61,7 +61,7 @@ public class ProposalWriteController {
         return SuccessResponse.ok(writer.write(principal.user().getId(), detectionId, request));
     }
 
-    @Operation(summary = "선택한 초안 다시 작성", description = "수정 요청은 선택 사항입니다. 성공할 때만 교체하고 직전 초안을 보관합니다.")
+    @Operation(summary = "선택한 초안 다시 작성", description = "selectedTitles 생략 시 저장된 목차를 유지합니다. 성공할 때만 교체하고 직전 초안을 보관합니다.")
     @PostMapping("/proposal-draft/regenerate")
     public SuccessResponse<ProposalWriteResponse> regenerate(@AuthenticationPrincipal CustomUserDetails principal,
             @PathVariable @Min(1) Long detectionId, @RequestBody @Valid ProposalRegenerateRequest request) {

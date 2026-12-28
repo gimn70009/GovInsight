@@ -9,6 +9,10 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum DocumentDetectionResponseCode implements BaseResponseCode {
 
+    PROPOSAL_PREPARATION_CONFLICT("DOCUMENT_DETECTION_409_2", HttpStatus.CONFLICT.value(),
+            "선택 생성 대상이 아니거나 분석 결과가 변경되었습니다. 공고를 다시 열어 주세요."),
+    PROPOSAL_PREPARATION_FAILED("DOCUMENT_DETECTION_502_1", HttpStatus.BAD_GATEWAY.value(),
+            "사업 제안을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     INVALID_DATE_RANGE(
             "DOCUMENT_DETECTION_400_1",
             HttpStatus.BAD_REQUEST.value(),

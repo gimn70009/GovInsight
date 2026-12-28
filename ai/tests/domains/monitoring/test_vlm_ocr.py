@@ -296,7 +296,9 @@ def test_file_deadline_cancels_request_and_preserves_original(parser_logs):
         return response()
 
     parser_logs.set_level("INFO", logger=vlm_ocr.__name__)
-    service = ocr(slow, timeout_seconds=0.02)
+    # Allow the mock transport to start even with Windows timer granularity.
+    # The file deadline must still cancel the one-second response in flight.
+    service = ocr(slow, timeout_seconds=0.2)
     reader = PdfReader(io.BytesIO(scan_pdf()))
     pages, warning = service.enhance(reader, ["제출서류 비고"])
     assert pages == ["제출서류 비고"] and "파일 전체 시간 한도" in warning and cancelled

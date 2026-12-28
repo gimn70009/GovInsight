@@ -9,6 +9,10 @@ final class SubmissionPreferenceScope {
     private static final Pattern HEADING = Pattern.compile("(?m)^\\s*(?:[□■]|\\d+[.]\\s+)\\s*[^\\n]+");
     private static final Pattern PREFERENCE = Pattern.compile("(?:우대|가점).{0,60}(?:증빙|서류|신청|받고자)");
 
+    static boolean introducesBonus(String line) {
+        return line.matches(".*(?:가점|우대).{0,25}(?:받고자|신청하는|신청할|희망).{0,40}(?:증빙|서류).*");
+    }
+
     static String target(String current) {
         if (current == null || current.isBlank() || java.util.Set.of("원문에 명시된 제출 대상", "제출 대상 확인 필요", "참여기업").contains(current)) return CONDITION;
         return current.contains(CONDITION) ? current : current + " / " + CONDITION;
@@ -31,6 +35,10 @@ final class SubmissionPreferenceScope {
             int start = Math.max(0, before.length() - 1200);
             while (headings.find()) start = headings.start();
             String block = before.substring(start);
+            int bonus = block.lastIndexOf("[/표]");
+            if (bonus >= 0 && block.substring(bonus).lines().anyMatch(SubmissionPreferenceScope::introducesBonus)) {
+                block = block.substring(bonus);
+            }
             // A shared heading covering project types AND bonuses is not bonus-only.
             if (Pattern.compile("(?:과제|신청|지원)\\s*유형[^\\n]*우대").matcher(block).find()) return false;
             if (!PREFERENCE.matcher(block).find()) return false;

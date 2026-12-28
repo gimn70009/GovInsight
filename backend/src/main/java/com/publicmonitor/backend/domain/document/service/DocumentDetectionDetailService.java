@@ -1,6 +1,7 @@
 package com.publicmonitor.backend.domain.document.service;
 
 import com.publicmonitor.backend.domain.analysis.entity.AnalysisTask;
+import com.publicmonitor.backend.domain.analysis.service.OpportunitySettingsMetadata;
 import com.publicmonitor.backend.domain.analysis.entity.DocumentAnalysis;
 import com.publicmonitor.backend.domain.analysis.repository.AnalysisTaskRepository;
 import com.publicmonitor.backend.domain.analysis.repository.DocumentAnalysisRepository;
@@ -78,6 +79,9 @@ public class DocumentDetectionDetailService {
                 analysisResponse,
                 analysisPending,
                 analysisStatus,
+                DocumentAnalysisStatusResolver.action(detection.getAnalysisAction(), analysis != null,
+                        detection.getMonitoringRunSource().getMonitoringRun().getId(), processing.runId(),
+                        processing.runStatus(), processing.taskState()),
                 analysisStatus == DocumentAnalysisStatus.FAILED ? failureReason(version) : null,
                 attachments,
                 saved.responsibleOrganizations(),
@@ -93,13 +97,13 @@ public class DocumentDetectionDetailService {
                 .orElse(detection);
         MonitoringRun run = latestDetection.getMonitoringRunSource().getMonitoringRun();
         if (!MonitoringRunStatus.inProgress().contains(run.getStatus())) {
-            return new ProcessingState(run.getStatus(), null);
+            return new ProcessingState(run.getId(), run.getStatus(), null);
         }
-        return new ProcessingState(run.getStatus(), analysisTaskRepository.findByRunId(run.getId())
+        return new ProcessingState(run.getId(), run.getStatus(), analysisTaskRepository.findByRunId(run.getId())
                 .map(AnalysisTask::getState).orElse(null));
     }
 
-    private record ProcessingState(MonitoringRunStatus runStatus, AnalysisTask.State taskState) {}
+    private record ProcessingState(Long runId, MonitoringRunStatus runStatus, AnalysisTask.State taskState) {}
 
     private String failureReason(DocumentVersion version) {
         boolean hasText = version.getContentText() != null && !version.getContentText().isBlank();
@@ -190,9 +194,11 @@ public class DocumentDetectionDetailService {
                 analysis.getOpportunityAssessment(),
                 StoredOpportunity.class
         );
+        String missedDeadline = OpportunitySettingsMetadata.missedDeadline(
+                analysis.getOpportunityAssessment(), analysis.getComparisonSummary(), objectMapper);
         List<DocumentDetectionDetailResponse.OpportunityDimension> dimensions =
                 stored.dimensions().stream()
-                        .map(this::toOpportunityDimension)
+                        .map(item -> toOpportunityDimension(item, missedDeadline))
                         .filter(Objects::nonNull)
                         .toList();
         Map<OpportunityDimensionType, Integer> scores = dimensions.stream()
@@ -200,7 +206,7 @@ public class DocumentDetectionDetailService {
                         DocumentDetectionDetailResponse.OpportunityDimension::type,
                         DocumentDetectionDetailResponse.OpportunityDimension::score
                 ));
-        var preset = com.publicmonitor.backend.domain.analysis.service.OpportunitySettingsMetadata.preset(
+        var preset = OpportunitySettingsMetadata.preset(
                 objectMapper.readTree(analysis.getOpportunityAssessment()));
         int totalScore = OpportunityScoreCalculator.calculate(scores, preset);
         int companyFitScore = scores.getOrDefault(OpportunityDimensionType.COMPANY_FIT, 0);
@@ -221,13 +227,25 @@ public class DocumentDetectionDetailService {
     }
 
     private DocumentDetectionDetailResponse.OpportunityDimension toOpportunityDimension(
-            StoredDimension stored
+            StoredDimension stored, String missedDeadline
     ) {
         try {
+            var type = OpportunityDimensionType.valueOf(stored.type());
+            String reason = stored.reason();
+            if (missedDeadline != null && type == OpportunityDimensionType.URGENCY) {
+                reason = missedDeadline + (missedDeadline.endsWith(".") ? " " : ". ")
+                        + "기존 긴급도 점수에는 이 기한이 반영되지 않았습니다.";
+            } else if (missedDeadline != null && type == OpportunityDimensionType.FEASIBILITY) {
+                reason = reason.replaceAll("마감일 또는 최소 준비 기간이 미정이므로 준비 기간의 충족 여부를 확인해야 합니다\\."
+                                + "|신청 기한이 불분명해 최소 준비 기간 \\d+일을 보장하기 어렵습니다\\."
+                                + "|신청 기한이 정해져야 준비에 쓸 수 있는 기간을 계산할 수 있습니다\\.",
+                        "기존 분석에서는 제출 기한을 준비 기간에 반영하지 못했습니다.");
+            }
             return new DocumentDetectionDetailResponse.OpportunityDimension(
-                    OpportunityDimensionType.valueOf(stored.type()),
+                    type,
                     stored.score(),
-                    stored.reason()
+                    reason,
+                    stored.breakdown()
             );
         } catch (IllegalArgumentException exception) {
             return null;
@@ -237,7 +255,8 @@ public class DocumentDetectionDetailService {
     private record StoredOpportunity(List<StoredDimension> dimensions, Long settingsRevision, String preset) {
     }
 
-    private record StoredDimension(String type, Integer score, String reason) {
+    private record StoredDimension(String type, Integer score, String reason,
+                                   List<DocumentDetectionDetailResponse.ScoreComponent> breakdown) {
     }
 
     private DocumentDetectionDetailResponse.Attachment toAttachment(DocumentAttachmentRepository.Metadata attachment) {

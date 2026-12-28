@@ -39,6 +39,17 @@ class Model:
         )], unresolved_source_ids=[])
 
 
+def test_only_a_section_title_needs_review_without_calling_model():
+    req = request()
+    req.sources[0] = Source(id="a", excerpt="4-1. 신청자격\n", group_label="신청자격")
+    model = Model()
+    result = asyncio.run(focused.extract(req, model))
+    assert model.calls == 0
+    assert result.status == "UNAVAILABLE"
+    assert result.evidence_only_ids == ["a"]
+    assert result.diagnostics == {"HEADING_ONLY": 1}
+
+
 def test_same_delayed_response_survives_new_call_and_document_deadlines(monkeypatch):
     # Scale seconds by 100 so the 65-second response exercises both old ceilings quickly.
     real_timeout = asyncio.timeout
