@@ -1,17 +1,19 @@
 # GovInsight AI 모듈 개발 지침
 
+[공통 지침](../AGENTS.md) · [실행과 API](README.md) · [근거 조사와 검증](../docs/AI.md)
+
 ## 적용 범위
 
 - 이 문서는 `ai/` 아래의 모든 파일에 적용한다.
 - 루트 `AGENTS.md`의 공통 규칙과 `docs/DESIGN.md`의 기능 설계를 함께 따른다.
-- 기능 요구사항과 작업 순서는 각각 `docs/DESIGN.md`, `docs/PLAN.md`에서 관리한다.
+- [시스템 설계](../docs/DESIGN.md)와 [작업 계획](../docs/PLAN.md)을 확인한다.
 
 ## 모듈 책임
 
-- 수집·다운로드·텍스트 파싱·변경 감지는 예측 가능한 일반 Python 코드로 구현한다.
+- 수집·다운로드·텍스트 파싱과 비교용 입력 준비는 Python 코드로 구현한다. 공고 변경의 최종 판정과 버전 저장은 백엔드가 담당한다.
 - 문서별 분석 도구 선택과 분석 순서 결정은 AI 에이전트가 담당한다.
 - Oracle 저장과 조회는 Spring Boot가 담당하며 AI 모듈에서 Oracle에 직접 접근하지 않는다.
-- Spring Boot와의 비동기 HTTP 요청·응답 형식은 `docs/DESIGN.md`를 따른다.
+- 비동기 HTTP 계약은 [결과 수신과 복구](../backend/README.md#결과-수신과-복구)와 양쪽의 DTO·스키마를 함께 확인한다.
 
 ## 에이전트 구성
 
