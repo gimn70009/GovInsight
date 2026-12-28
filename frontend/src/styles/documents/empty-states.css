@@ -1,0 +1,16 @@
+.preparation-checklist__action>p { overflow-wrap: anywhere; }
+
+.preparation-empty {
+  margin: 18px 24px;
+  color: #6b7684;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* Notice analysis and attachment empty states. */
+
+.analysis-failure { text-align: center; padding-bottom: 12px; }
+
+.analysis-failure .empty-state__icon { color: #d75b5b; background: #fff0f0; }
+
+.analysis-failure .empty-state p { word-break: keep-all; overflow-wrap: break-word; }
