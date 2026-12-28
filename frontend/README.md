@@ -45,7 +45,8 @@ npm run dev
 
 - **신청 자격**은 [회사 조건 표시 로직](src/utils/companyParticipation.ts)에서 서버가 검증한 문장을 추리고 [신청 자격 화면](src/components/ParticipationConditions.tsx)에서 표시합니다. 기존 저장본과의 호환성은 [단위 테스트](tests/companyParticipation.test.mjs)와 [브라우저 테스트](tests/participationRewrite.browser.py)에서 확인합니다.
 - **점수와 순위**는 서버에 저장된 값과 분석 당시 가중치를 표시합니다. 화면의 강조 규칙이 점수를 바꾸지 않습니다.
-- **사업 제안**은 [ProposalBrief](src/components/ProposalBrief.tsx)에서 진행 중, 선택 생성, 기존 저장본, 생성 완료를 구분합니다. 후속 응답이 도착해도 선택한 양식과 작성 중인 내용을 유지합니다.
+- **사업 제안**은 [상세 탭](src/components/documents/DocumentContent.tsx)에서 생성 상태에 따라 대기 화면, 선택 생성, 이전 저장본, [참여 전략과 실행 계획](src/components/ProposalBrief.tsx)을 표시합니다.
+- **제안서 초안**은 [ProposalWriter](src/components/ProposalWriter.tsx)에서 양식별 작성 항목과 수정 요청을 관리합니다. [브라우저 테스트](tests/proposalAttachments.browser.py)로 탭 전환 후 입력값 유지와 새 첨부 판독 결과가 도착했을 때의 동작을 확인합니다.
 - **인증·자격**은 [SettingsCertifications](src/components/SettingsCertifications.tsx)와 [카드 스타일](src/components/SettingsRecordCards.css)에서 관리합니다. 상태 선택란은 오른쪽 12px에 화살표를 두고 강제 색상 모드에서 기본 화살표를 사용합니다.
 - **접근성**은 키보드 이동, 포커스 복원, 작은 화면의 줄바꿈, 동작 줄이기 설정까지 확인합니다.
 

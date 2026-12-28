@@ -101,7 +101,7 @@ npm run dev
 
 ## 외부 연결 없이 검증하기
 
-의존성과 Gradle 캐시를 준비한 뒤 루트에서 아래 명령을 실행합니다. 백엔드 테스트는 H2를 사용하며 외부 서비스는 대체 객체로 검증합니다.
+의존성과 Gradle 캐시를 준비한 뒤 저장소 루트에서 실행합니다. 백엔드 테스트는 H2를 사용하며 외부 서비스는 대체 객체로 검증합니다. AI 수집기 테스트에는 앞서 설치한 Chromium이 필요합니다.
 
 ```powershell
 npm --prefix frontend run lint
@@ -109,13 +109,40 @@ npm --prefix frontend test
 npm --prefix frontend run build
 
 Push-Location backend
-.\gradlew.bat test
-Pop-Location
+try {
+    .\gradlew.bat test --offline
+} finally {
+    Pop-Location
+}
 
 Push-Location ai
-.\.venv\Scripts\python.exe -m pytest -q
-Pop-Location
+try {
+    .\.venv\Scripts\ruff.exe check .
+    .\.venv\Scripts\python.exe -m pytest -q
+} finally {
+    Pop-Location
+}
 ```
+
+Gradle 캐시가 비어 있다면 네트워크에 연결한 상태에서 `backend` 폴더의 `.\gradlew.bat test`를 먼저 실행합니다. [프런트엔드 브라우저 테스트](../frontend/README.md#검증)는 모의 API와 배포용 빌드를 사용해 별도로 실행합니다.
+
+### 한글 문서 렌더링 통합 테스트
+
+기본 pytest 실행에서는 HWP·HWPX 렌더링 검증을 건너뜁니다. Chromium과 [한글 렌더러](../ai/scripts/install_hwp_renderer.py)를 설치한 뒤 저장소 루트에서 아래 명령을 실행합니다. 실행이 끝나면 환경변수를 원래 값으로 되돌립니다.
+
+```powershell
+Push-Location ai
+$previousRendererSetting = $env:HWP_RENDERER_INTEGRATION
+try {
+    $env:HWP_RENDERER_INTEGRATION = '1'
+    .\.venv\Scripts\python.exe -m pytest -q tests/domains/monitoring/test_hwp_renderer_integration.py
+} finally {
+    $env:HWP_RENDERER_INTEGRATION = $previousRendererSetting
+    Pop-Location
+}
+```
+
+## 문제 해결
 
 | 증상 | 먼저 확인할 곳 |
 | --- | --- |

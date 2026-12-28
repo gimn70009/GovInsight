@@ -85,17 +85,15 @@ Python 3.12를 사용합니다. 처음이라면 [의존성과 설정 파일](../
 
 ## 테스트와 문제 해결
 
+아래 명령은 `ai` 폴더에서 실행합니다. 마지막 명령은 기회 점수 계산만 따로 확인할 때 사용합니다.
+
 ```powershell
+.\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m pytest -q tests/domains/analysis/workflow/test_configured_scoring.py
 ```
 
-한글 원본의 표·쪽수·렌더링 검증은 기본 실행에서 건너뜁니다. Chromium과 렌더러를 설치한 환경에서는 아래 명령으로 별도 실행합니다.
-
-```powershell
-$env:HWP_RENDERER_INTEGRATION = '1'
-.\.venv\Scripts\python.exe -m pytest -q tests/domains/monitoring/test_hwp_renderer_integration.py
-```
+한글 원본의 표와 쪽수는 Chromium과 렌더러를 설치한 뒤 [한글 문서 렌더링 통합 테스트](../docs/SETUP.md#한글-문서-렌더링-통합-테스트)로 검증합니다. 이 테스트는 기본 실행에서 제외됩니다.
 
 | 증상 | 확인 순서 |
 | --- | --- |
